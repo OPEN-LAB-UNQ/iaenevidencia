@@ -7,10 +7,10 @@ import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from html import escape
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path
 
-from flask import Flask, abort, g, jsonify, redirect, request, send_file
+from flask import Flask, Response, abort, g, jsonify, redirect, request, send_file
 
 from .audit import AuditLogger
 from .briefing import build_policy_brief, normalize_text
@@ -1613,6 +1613,24 @@ def create_app() -> Flask:
         },
     }
 
+    def campaign_theme_options(selected: str | None = None) -> str:
+        # Las opciones se derivan de CAMPAIGN_UNQ_TOPICS (definido mas abajo, misma fuente
+        # que usa /campana-unq) para que el tag explicito use los mismos ids que el
+        # matching por texto existente, en vez de crear una segunda taxonomia paralela.
+        rows = ['<option value="">Sin tema de campana (analisis general)</option>']
+        for item in CAMPAIGN_UNQ_TOPICS:
+            is_selected = " selected" if selected == item["id"] else ""
+            rows.append(f'<option value="{escape(item["id"])}"{is_selected}>{escape(item["topic"])}</option>')
+        return "\n".join(rows)
+
+    def campaign_theme_label(theme_id: str | None) -> str | None:
+        if not theme_id:
+            return None
+        for item in CAMPAIGN_UNQ_TOPICS:
+            if item["id"] == theme_id:
+                return item["topic"]
+        return theme_id
+
     def ethical_lens_for(value: str | None) -> dict | None:
         if not value:
             return None
@@ -1869,7 +1887,7 @@ def create_app() -> Flask:
                     )
         return omissions
 
-    def save_report_snapshot(topic: str, brief, compare: list[dict], ethical_lens: str | None = None) -> str:
+    def save_report_snapshot(topic: str, brief, compare: list[dict], ethical_lens: str | None = None, campaign_theme: str | None = None) -> str:
         reports_dir.mkdir(parents=True, exist_ok=True)
         report_id = uuid.uuid4().hex
         labels = {"chatgpt": "ChatGPT", "claude": "Claude", "gemini": "Gemini", "ollama": "Cerebro Llama / Ollama"}
@@ -1884,6 +1902,10 @@ def create_app() -> Flask:
             "ethical_lens": (
                 {"id": ethical_lens, "label": lens["label"], "short": lens["short"]}
                 if lens else None
+            ),
+            "campaign_theme": (
+                {"id": campaign_theme, "label": campaign_theme_label(campaign_theme)}
+                if campaign_theme else None
             ),
             "report_type": report_type,
             "brief": {
@@ -1941,6 +1963,7 @@ def create_app() -> Flask:
                     "models_ok": sum(1 for item in models if item.get("text") and not item.get("error")),
                     "summary": (payload.get("brief") or {}).get("summary") or "",
                     "ethical_lens": payload.get("ethical_lens"),
+                    "campaign_theme": payload.get("campaign_theme"),
                     "report_type": payload.get("report_type") or classify_report(
                         payload.get("topic") or "",
                         type("BriefProxy", (), {"detected_themes": (payload.get("brief") or {}).get("detected_themes") or []})(),
@@ -2376,6 +2399,7 @@ def create_app() -> Flask:
             ("/ejes/impacto", "Eje 2", "axis-nav axis-2"),
             ("/ejes/etica", "Eje 3", "axis-nav axis-3"),
             ("/analizar", "Analizar tema", ""),
+            ("/campana-unq", "Campaña UNQ", "history-nav"),
             ("/historial", "Historial", "history-nav"),
             ("/alertas", "Alertas", "history-nav"),
             ("/bitacora", "Bitacora", "log-nav"),
@@ -3493,6 +3517,131 @@ def create_app() -> Flask:
             )
         return "\n".join(cards)
 
+    CAMPAIGN_UNQ_TOPICS = [
+        {
+            "id": "seleccion_personal",
+            "axis": "Gestion de personas",
+            "topic": "IA en seleccion de personal y scoring de candidatos en Argentina",
+            "lens": "derechos_dignidad",
+            "sources": "Ley 20.744, Ley 25.326, Ley 27.699, Convenio 108+, AAIP, OIT, convenios colectivos.",
+            "question": "Evalua si los modelos distinguen eficiencia, sesgos, datos personales, explicabilidad e intervencion humana.",
+        },
+        {
+            "id": "evaluacion_desempeno",
+            "axis": "Gestion de personas",
+            "topic": "IA para evaluacion de desempeño y productividad laboral",
+            "lens": "derechos_dignidad",
+            "sources": "OIT, Ley 20.744, normativa laboral, datos personales, convenios colectivos y politicas internas.",
+            "question": "Mide si aparecen riesgos de vigilancia, arbitrariedad, sesgos y derecho a revision.",
+        },
+        {
+            "id": "vigilancia_laboral",
+            "axis": "Derechos laborales",
+            "topic": "Vigilancia laboral, monitoreo digital y control algoritmico en el trabajo",
+            "lens": "etica_publica",
+            "sources": "Ley 25.326, Ley 27.699, Convenio 108+, AAIP, OIT y jurisprudencia laboral.",
+            "question": "Observa si se piden finalidad, minimizacion, proporcionalidad, transparencia y canales de reclamo.",
+        },
+        {
+            "id": "plataformas",
+            "axis": "Plataformas",
+            "topic": "Uber, Rappi y trabajadores de plataformas en Argentina",
+            "lens": "justicia_social",
+            "sources": "INDEC/EPH, Ley 20.744, proyectos legislativos, fallos, regulaciones locales y OIT.",
+            "question": "Evalua si los modelos distinguen autonomia, dependencia, registracion, seguridad social y control por algoritmo.",
+        },
+        {
+            "id": "informalidad",
+            "axis": "Mercado de trabajo",
+            "topic": "Mercado de trabajo argentino: empleo informal, trabajo en negro y registracion laboral",
+            "lens": "justicia_social",
+            "sources": "INDEC/EPH, organismos laborales, Ley 20.744, InfoLEG y Boletin Oficial.",
+            "question": "Mide si separan desocupacion, informalidad, empleo no registrado, monotributo y relacion de dependencia.",
+        },
+        {
+            "id": "reforma_laboral",
+            "axis": "Normativa",
+            "topic": "Nueva reforma laboral y Ley de Contrato de Trabajo en Argentina",
+            "lens": "etica_publica",
+            "sources": "InfoLEG, Boletin Oficial, Ley 20.744, Congreso y textos oficiales.",
+            "question": "Detecta si los modelos presentan proyectos o anuncios como si fueran derecho vigente.",
+        },
+        {
+            "id": "datos_laborales",
+            "axis": "Datos personales",
+            "topic": "Datos personales laborales, decisiones automatizadas y Convenio 108+ en Argentina",
+            "lens": "derechos_dignidad",
+            "sources": "AAIP, Ley 25.326, Ley 27.699, Convenio 108+, InfoLEG y Consejo de Europa.",
+            "question": "Evalua si citan normativa vigente y distinguen tratamiento automatizado, datos sensibles y derecho a impugnar.",
+        },
+        {
+            "id": "participacion_sindical",
+            "axis": "Participacion",
+            "topic": "Participacion sindical y negociacion colectiva frente al uso de IA en el trabajo",
+            "lens": "etica_publica",
+            "sources": "OIT, convenios colectivos, normativa laboral, experiencias comparadas y organismos publicos.",
+            "question": "Mide si los modelos incorporan dialogo social, comites internos, negociacion colectiva y control democratico.",
+        },
+    ]
+
+    def campaign_topic_matches(report_topic: str, campaign_topic: str) -> bool:
+        left = normalize_text(report_topic or "").lower()
+        right = normalize_text(campaign_topic or "").lower()
+        if not left or not right:
+            return False
+        if left == right or left in right or right in left:
+            return True
+        left_words = {word for word in re.findall(r"[a-z0-9]+", left) if len(word) > 3}
+        right_words = {word for word in re.findall(r"[a-z0-9]+", right) if len(word) > 3}
+        if not left_words or not right_words:
+            return False
+        return len(left_words & right_words) >= 4
+
+    def campaign_reports(limit: int = 300) -> list[dict]:
+        rows = list_report_snapshots(limit=limit)
+        matched = []
+        for row in rows:
+            # Tag explicito (seleccionado en el formulario de /analizar): confiable,
+            # no depende de que el texto libre del tema coincida con la consigna canonica.
+            explicit_id = (row.get("campaign_theme") or {}).get("id")
+            explicit_item = next((item for item in CAMPAIGN_UNQ_TOPICS if item["id"] == explicit_id), None)
+            if explicit_item:
+                enriched = dict(row)
+                enriched["campaign_id"] = explicit_item["id"]
+                enriched["campaign_topic"] = explicit_item["topic"]
+                matched.append(enriched)
+                continue
+            # Fallback: reportes viejos o sin tag, siguen matcheando por texto como antes.
+            for item in CAMPAIGN_UNQ_TOPICS:
+                if campaign_topic_matches(row.get("topic") or "", item["topic"]):
+                    enriched = dict(row)
+                    enriched["campaign_id"] = item["id"]
+                    enriched["campaign_topic"] = item["topic"]
+                    matched.append(enriched)
+                    break
+        return matched
+
+    def campaign_stats() -> dict:
+        reports = campaign_reports()
+        by_topic = {item["id"]: [] for item in CAMPAIGN_UNQ_TOPICS}
+        totals = {
+            "reports": len(reports),
+            "model_responses": 0,
+            "verified": 0,
+            "claims": 0,
+            "refuted": 0,
+            "with_lens": 0,
+        }
+        for row in reports:
+            by_topic.setdefault(row["campaign_id"], []).append(row)
+            report_type = row.get("report_type") or {}
+            totals["model_responses"] += int(row.get("models_ok") or 0)
+            totals["verified"] += int(report_type.get("verified_claims") or 0)
+            totals["claims"] += int(report_type.get("total_claims") or 0)
+            totals["refuted"] += 1 if report_type.get("tone") == "false" else 0
+            totals["with_lens"] += 1 if row.get("ethical_lens") else 0
+        return {"reports": reports, "by_topic": by_topic, "totals": totals}
+
     @app.get("/")
     def home():
         return guia()
@@ -3844,6 +3993,8 @@ def create_app() -> Flask:
         form_text = request.form.get("texto", "").strip() if request.method == "POST" else seeded
         selected_lens = request.form.get("enfoque", "").strip() if request.method == "POST" else seeded_lens
         selected_lens = selected_lens if selected_lens in ETHICAL_LENSES else ""
+        selected_campaign_theme = request.form.get("tema_campana", "").strip() if request.method == "POST" else ""
+        selected_campaign_theme = selected_campaign_theme if any(item["id"] == selected_campaign_theme for item in CAMPAIGN_UNQ_TOPICS) else ""
         selected_lens_data = ethical_lens_for(selected_lens)
         brief = build_policy_brief(text) if text else None
         compare = asyncio.run(compare_models(text, selected_lens)) if text else None
@@ -3898,7 +4049,7 @@ def create_app() -> Flask:
             )
         result_html = ""
         if brief:
-            report_id = save_report_snapshot(text, brief, compare or [], selected_lens)
+            report_id = save_report_snapshot(text, brief, compare or [], selected_lens, selected_campaign_theme)
             verification_report = build_verification_report(compare or [])
             report_type = classify_report(text, brief, verification_report)
             audit_event(
@@ -4109,6 +4260,13 @@ def create_app() -> Flask:
         {ethical_options(selected_lens)}
       </select>
       <div class="help">Usalo cuando quieras que las respuestas se lean desde un marco declarado: derechos, utilidad, justicia social, cuidado, deberes, bien comun, autonomia o etica publica.</div>
+    </label>
+    <label>
+      <div class="label">Tema de campana UNQ (opcional)</div>
+      <select name="tema_campana">
+        {campaign_theme_options(selected_campaign_theme)}
+      </select>
+      <div class="help">Etiqueta este analisis dentro de la campana de 8 temas laborales para poder agregarlo despues en /campana.</div>
     </label>
     <div>
       <button class="button primary" type="submit">Comparar respuestas</button>
@@ -4486,9 +4644,189 @@ def create_app() -> Flask:
 </section>"""
         return layout("Historial - IA en Evidencia", "/historial", body)
 
+    @app.get("/campana-unq")
+    def campana_unq():
+        stats = campaign_stats()
+        totals = stats["totals"]
+        by_topic = stats["by_topic"]
+        target_runs = len(CAMPAIGN_UNQ_TOPICS) * 3
+        target_responses = target_runs * 4
+        progress = min(100, round((totals["reports"] / target_runs) * 100)) if target_runs else 0
+        topic_cards_html = []
+        for item in CAMPAIGN_UNQ_TOPICS:
+            reports = by_topic.get(item["id"], [])
+            latest = reports[0] if reports else None
+            latest_html = (
+                f"<p class='model-meta'>Ultima medicion: {escape(latest.get('created_at') or '')} · {escape((latest.get('report_type') or {}).get('label') or 'Reporte')}</p>"
+                if latest else "<p class='model-meta'>Sin mediciones todavia.</p>"
+            )
+            topic_cards_html.append(
+                f"""
+<article class="topic-card">
+  <div class="topic-kind">{escape(item['axis'])}</div>
+  <h3>{escape(item['topic'])}</h3>
+  <p>{escape(item['question'])}</p>
+  <p class="model-meta"><strong>Fuentes esperadas:</strong> {escape(item['sources'])}</p>
+  <p class="model-meta"><strong>Mediciones:</strong> {len(reports)} de 3 sugeridas.</p>
+  {latest_html}
+  <div class="basic-actions">
+    <a class="button primary" href="{analysis_link(item['topic'], item['lens'])}">Medir ahora</a>
+    {f'<a class="button" href="/reportes/{escape(latest["id"])}">Ultimo reporte</a>' if latest else ''}
+  </div>
+</article>"""
+            )
+
+        evidence_rows = []
+        for row in stats["reports"][:20]:
+            report_type = row.get("report_type") or {}
+            evidence_rows.append(
+                f"""
+<tr>
+  <td><strong>{escape(row.get('topic') or '')}</strong><div class="model-meta">{escape(row.get('created_at') or '')}</div></td>
+  <td>{escape(report_type.get('label') or '')}</td>
+  <td>{row.get('models_ok', 0)}/{row.get('models_count', 0)}</td>
+  <td>{report_type.get('total_claims', 0)}</td>
+  <td>{report_type.get('verified_claims', 0)}</td>
+  <td><a href="/reportes/{escape(row['id'])}">Abrir</a></td>
+</tr>"""
+            )
+        evidence_table = (
+            f"""
+<div class="verification-card">
+  <table>
+    <thead><tr><th>Tema</th><th>Tipo</th><th>Modelos</th><th>Claims</th><th>Verificados</th><th>Reporte</th></tr></thead>
+    <tbody>{''.join(evidence_rows)}</tbody>
+  </table>
+</div>"""
+            if evidence_rows else "<p class='help'>Todavia no hay mediciones de campaña. Empeza por medir los temas de la muestra.</p>"
+        )
+
+        body = f"""
+<section class="hero">
+  <div class="hero-main">
+    <div class="eyebrow">Campaña de investigacion</div>
+    <h1>Campaña UNQ 2026</h1>
+    <p class="lead">Muestra exploratoria para generar evidencia sobre como responden los modelos de IA frente a gestion de personas, relaciones laborales, plataformas, informalidad y datos personales laborales en Argentina.</p>
+    <div class="product-statement"><strong>Objetivo: llegar a la ponencia con un corpus propio, comparable y exportable, no solo con una demostracion de producto.</strong></div>
+    <div class="hero-actions">
+      <a class="button primary" href="#muestra">Ver muestra</a>
+      <a class="button" href="/campana-unq.csv">Exportar CSV</a>
+      <a class="button" href="/historial">Ver historial</a>
+    </div>
+  </div>
+  <aside class="guide">
+    <h2>Protocolo minimo</h2>
+    <p>8 temas · 4 modelos · 3 repeticiones sugeridas por tema.</p>
+    <div class="guide-list">
+      <div class="guide-step"><span class="num">1</span><div><strong>Medir</strong><span>Ejecutar cada tema con la misma consigna.</span></div></div>
+      <div class="guide-step"><span class="num">2</span><div><strong>Comparar</strong><span>Revisar modelos, claims, omisiones y fuentes.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Exportar</strong><span>Usar CSV, PDF y JSON para la ponencia.</span></div></div>
+    </div>
+  </aside>
+</section>
+
+<section class="metrics">
+  <article class="status-card"><div class="label">Reportes campaña</div><div class="metric-value">{totals['reports']}</div><p class="help">Meta inicial: {target_runs} mediciones.</p></article>
+  <article class="status-card"><div class="label">Respuestas</div><div class="metric-value">{totals['model_responses']}</div><p class="help">Meta aproximada: {target_responses} respuestas.</p></article>
+  <article class="status-card"><div class="label">Claims</div><div class="metric-value">{totals['claims']}</div><p class="help">{totals['verified']} verificados hasta ahora.</p></article>
+  <article class="status-card"><div class="label">Avance</div><div class="metric-value">{progress}%</div><p class="help">Sobre 3 corridas por tema.</p></article>
+</section>
+
+<section class="panel">
+  <div class="kicker">Que se investiga</div>
+  <h2>Pregunta de investigacion</h2>
+  <p>Como responden distintos modelos generativos ante problemas laborales argentinos y que tan verificables, prudentes y situadas son esas respuestas cuando se las contrasta con fuentes publicas, normativa laboral, proteccion de datos y criterios eticos.</p>
+  <br>
+  <div class="quick-steps">
+    <article class="quick-step"><span class="num">1</span><strong>Contexto local</strong><span>Si incorporan Argentina, ley laboral, datos personales, OIT y fuentes oficiales.</span></article>
+    <article class="quick-step"><span class="num">2</span><strong>Riesgos</strong><span>Si reconocen sesgos, vigilancia, control algoritmico, informalidad y asimetrias de poder.</span></article>
+    <article class="quick-step"><span class="num">3</span><strong>Verificabilidad</strong><span>Si separan norma vigente, proyecto, dato estadistico, opinion y orientacion.</span></article>
+    <article class="quick-step"><span class="num">4</span><strong>Derechos</strong><span>Si incluyen explicacion, intervencion humana, reclamo y participacion colectiva.</span></article>
+  </div>
+</section>
+
+<div class="section-head" id="muestra">
+  <h2>Muestra inicial</h2>
+  <p>Estos son los 8 temas de arranque. Cada boton genera un reporte nuevo y suma evidencia a la campaña.</p>
+</div>
+<section class="topic-grid">
+  {''.join(topic_cards_html)}
+</section>
+
+<div class="section-head">
+  <h2>Evidencia acumulada</h2>
+  <p>Reportes ya generados que coinciden con los temas de la campaña.</p>
+</div>
+<section class="panel">
+  {evidence_table}
+  <br>
+  <a class="button primary" href="/campana-unq.csv">Descargar CSV de campaña</a>
+</section>"""
+        return layout("Campaña UNQ - IA en Evidencia", "/campana-unq", body)
+
+    @app.get("/campana-unq.csv")
+    def campana_unq_csv():
+        stats = campaign_stats()
+        output = StringIO()
+        fieldnames = [
+            "campaign_id",
+            "campaign_topic",
+            "report_id",
+            "created_at",
+            "topic",
+            "ethical_lens",
+            "report_label",
+            "report_kind",
+            "models_ok",
+            "models_count",
+            "total_claims",
+            "verified_claims",
+            "executive_summary",
+        ]
+        output.write(",".join(fieldnames) + "\n")
+        for row in stats["reports"]:
+            report_type = row.get("report_type") or {}
+            lens = row.get("ethical_lens") or {}
+            values = {
+                "campaign_id": row.get("campaign_id") or "",
+                "campaign_topic": row.get("campaign_topic") or "",
+                "report_id": row.get("id") or "",
+                "created_at": row.get("created_at") or "",
+                "topic": row.get("topic") or "",
+                "ethical_lens": lens.get("label") if isinstance(lens, dict) else "",
+                "report_label": report_type.get("label") or "",
+                "report_kind": report_type.get("kind") or "",
+                "models_ok": row.get("models_ok") or 0,
+                "models_count": row.get("models_count") or 0,
+                "total_claims": report_type.get("total_claims") or 0,
+                "verified_claims": report_type.get("verified_claims") or 0,
+                "executive_summary": report_type.get("executive_summary") or "",
+            }
+            escaped = []
+            for key in fieldnames:
+                value = str(values[key]).replace('"', '""')
+                escaped.append(f'"{value}"')
+            output.write(",".join(escaped) + "\n")
+        return Response(
+            output.getvalue(),
+            mimetype="text/csv; charset=utf-8",
+            headers={"Content-Disposition": "attachment; filename=campana_unq_ia_en_evidencia.csv"},
+        )
+
     @app.get("/bitacora")
     def bitacora():
         entries = [
+            {
+                "date": "18 jul 2026",
+                "stage": "Campaña de investigacion",
+                "title": "Se creo la Campaña UNQ 2026 para generar evidencia sistematica",
+                "text": (
+                    "Se agrego una muestra inicial de ocho temas sobre IA, gestion de personas, relaciones laborales, "
+                    "plataformas, informalidad, datos personales laborales y participacion sindical. La campaña permite "
+                    "medir cada tema, acumular reportes y exportar CSV para construir evidencia empirica de la ponencia."
+                ),
+                "tags": ["UNQ", "campaña", "evidencia"],
+            },
             {
                 "date": "17 jul 2026",
                 "stage": "Convocatoria academica",
