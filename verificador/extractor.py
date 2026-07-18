@@ -1,0 +1,251 @@
+from __future__ import annotations
+
+import json
+import re
+
+from openai import AsyncOpenAI
+
+from .models import Claim
+
+
+MONTHS = {
+    "enero": "01",
+    "febrero": "02",
+    "marzo": "03",
+    "abril": "04",
+    "mayo": "05",
+    "junio": "06",
+    "julio": "07",
+    "agosto": "08",
+    "septiembre": "09",
+    "setiembre": "09",
+    "octubre": "10",
+    "noviembre": "11",
+    "diciembre": "12",
+}
+
+
+class ClaimExtractor:
+    def __init__(self, openai_api_key: str | None) -> None:
+        self.client = AsyncOpenAI(api_key=openai_api_key) if openai_api_key else None
+
+    async def extract(self, text: str) -> list[Claim]:
+        if self.client:
+            try:
+                return await self._extract_with_llm(text)
+            except Exception:
+                return self._extract_locally(text)
+        return self._extract_locally(text)
+
+    async def _extract_with_llm(self, text: str) -> list[Claim]:
+        prompt = """
+Extrae afirmaciones verificables del texto. Devuelve solo JSON valido:
+[
+  {
+    "text": "afirmacion literal breve",
+    "topic": "inflacion|ley|bcra|boletin|historia|politica_publica|otro",
+    "value": 4.2,
+    "unit": "porcentaje",
+    "period": "YYYY-MM",
+    "metric": "inflacion_mensual|inflacion_interanual|norma|monetaria|boletin_oficial|otro"
+  }
+]
+Usa null cuando no haya dato. Para inflacion argentina, normaliza comas decimales a punto.
+Texto:
+"""
+        response = await self.client.responses.create(
+            model="gpt-4o-mini",
+            input=prompt + text,
+        )
+        data = json.loads(response.output_text)
+        return [Claim(**item) for item in data]
+
+    def _extract_locally(self, text: str) -> list[Claim]:
+        claims: list[Claim] = []
+        last_period: str | None = None
+        for sentence in self._sentences(text):
+            if not self._looks_like_claim(sentence):
+                continue
+            lower = sentence.lower()
+            period = self._period_in_text(lower)
+            if period:
+                last_period = period
+            elif "ese mes" in lower or "dicho mes" in lower:
+                period = last_period
+
+            if period:
+                for value in self._percentages(sentence):
+                    claims.append(
+                        Claim(
+                            text=sentence.strip(),
+                            topic="inflacion",
+                            value=value,
+                            unit="porcentaje",
+                            period=period,
+                            metric=self._metric_for_window(sentence, value),
+                        )
+                    )
+            if self._is_law_claim(lower):
+                claims.append(
+                    Claim(
+                        text=sentence.strip(),
+                        topic="ley",
+                        value=self._law_value(sentence),
+                        unit="ley",
+                        period=period,
+                        metric="norma",
+                    )
+                )
+            if self._is_bcra_claim(lower):
+                claims.append(
+                    Claim(
+                        text=sentence.strip(),
+                        topic="bcra",
+                        value=self._first_number(sentence),
+                        unit="variable_monetaria",
+                        period=period,
+                        metric="monetaria",
+                    )
+                )
+            if self._is_boletin_claim(lower):
+                claims.append(
+                    Claim(
+                        text=sentence.strip(),
+                        topic="boletin",
+                        value=self._first_number(sentence),
+                        unit="acto_administrativo",
+                        period=period,
+                        metric="boletin_oficial",
+                    )
+                )
+        return self._dedupe(claims)
+
+    def _sentences(self, text: str) -> list[str]:
+        return [part.strip() for part in re.split(r"(?<=[.!?])\s+|\n+", text) if part.strip()]
+
+    def _looks_like_claim(self, sentence: str) -> bool:
+        stripped = sentence.strip()
+        normalized = re.sub(r"^[\s>*\-•]+", "", stripped).strip()
+        lower = normalized.lower().strip("*:")
+        if not stripped or stripped.endswith("?"):
+            return False
+        if stripped.startswith("#"):
+            return False
+        if normalized.startswith("**") and normalized.endswith("**"):
+            return False
+        has_percentage = bool(re.search(r"\d{1,3}(?:[,.]\d+)?\s*%", normalized))
+        if len(normalized) < 28 and not has_percentage:
+            return False
+        non_claim_starts = (
+            "datos o fuentes",
+            "datos/fuentes",
+            "fuentes a verificar",
+            "fuentes verificables",
+            "para analizar",
+            "texto completo",
+            "opiniones y analisis",
+            "lectura sugerida",
+        )
+        if lower.startswith(non_claim_starts):
+            return False
+        non_claim_fragments = (
+            "texto completo del dnu",
+            "para analizar el texto original",
+            "boletin oficial: para",
+            "fuente oficial:",
+            "fuentes oficiales:",
+        )
+        if any(fragment in lower for fragment in non_claim_fragments):
+            return False
+        return True
+
+    def _period_in_text(self, lower: str) -> str | None:
+        for month_name, month_number in MONTHS.items():
+            match = re.search(rf"{month_name}\s+de\s+(20\d{{2}})", lower)
+            if match:
+                return f"{match.group(1)}-{month_number}"
+        return None
+
+    def _percentages(self, text: str) -> list[float]:
+        values = []
+        for raw in re.findall(r"(\d{1,3}(?:[,.]\d+)?)\s*%", text):
+            values.append(float(raw.replace(",", ".")))
+        return values
+
+    def _metric_for_window(self, window: str, value: float) -> str:
+        lower = window.lower()
+        value_token = str(value).replace(".", r"[,.]")
+        pattern = re.compile(value_token + r"\s*%")
+        match = pattern.search(lower)
+        around = lower if not match else lower[max(0, match.start() - 80) : match.end() + 80]
+        if "interanual" in around or "anual" in around:
+            return "inflacion_interanual"
+        return "inflacion_mensual"
+
+    def _is_law_claim(self, lower: str) -> bool:
+        return (
+            self._has_word(lower, "ley")
+            or self._has_word(lower, "infoleg")
+            or "educacion sexual integral" in lower
+            or "interrupcion voluntaria del embarazo" in lower
+            or "datos personales" in lower
+            or "proteccion de datos" in lower
+            or "convenio 108" in lower
+            or re.search(r"\b\d{2}\.?\d{3}\b", lower) is not None
+        )
+
+    def _is_bcra_claim(self, lower: str) -> bool:
+        has_bcra_domain = (
+            self._has_word(lower, "bcra")
+            or "banco central" in lower
+            or "tipo de cambio" in lower
+            or self._has_word(lower, "dolar")
+            or self._has_word(lower, "reservas")
+            or "tasa de interes" in lower
+            or "tasa de politica monetaria" in lower
+        )
+        if not has_bcra_domain:
+            return False
+        if self._first_number(lower) is not None or "%" in lower:
+            return True
+        return any(
+            token in lower
+            for token in ["publica", "informa", "fija", "establece", "reporta", "dispone"]
+        )
+
+    def _is_boletin_claim(self, lower: str) -> bool:
+        return (
+            "boletin oficial" in lower
+            or self._has_word(lower, "decreto")
+            or self._has_word(lower, "dnu")
+            or self._has_word(lower, "resolucion")
+        )
+
+    def _has_word(self, lower: str, word: str) -> bool:
+        return re.search(rf"\b{re.escape(word)}\b", lower) is not None
+
+    def _first_number(self, text: str) -> float | None:
+        match = re.search(r"(\d{1,6}(?:[,.]\d+)?)", text)
+        return float(match.group(1).replace(",", ".")) if match else None
+
+    def _law_value(self, text: str) -> float | None:
+        match = re.search(r"\b(?:ley\s*)?(\d{2})\.?(\d{3})\b", text.lower())
+        return float(f"{match.group(1)}{match.group(2)}") if match else None
+
+    def _sentence_around(self, text: str, index: int) -> str:
+        start = max(text.rfind(".", 0, index), text.rfind("\n", 0, index)) + 1
+        end_candidates = [pos for pos in [text.find(".", index), text.find("\n", index)] if pos != -1]
+        end = min(end_candidates) if end_candidates else len(text)
+        return text[start:end].strip()
+
+    def _dedupe(self, claims: list[Claim]) -> list[Claim]:
+        """Colapsa afirmaciones que refieren al mismo dato (topic+period+metric+value),
+        incluso si el texto literal difiere (ej: "ese mes" retomando el mes anterior)."""
+        seen = set()
+        result = []
+        for claim in claims:
+            key = (claim.topic, claim.period, claim.metric, claim.value)
+            if key not in seen:
+                seen.add(key)
+                result.append(claim)
+        return result

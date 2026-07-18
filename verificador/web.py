@@ -1,0 +1,5577 @@
+﻿from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import uuid
+from datetime import datetime, timedelta, timezone
+from html import escape
+from io import BytesIO
+from pathlib import Path
+
+from flask import Flask, abort, g, jsonify, redirect, request, send_file
+
+from .audit import AuditLogger
+from .briefing import build_policy_brief, normalize_text
+from .config import load_settings
+from .db import Store
+from .extractor import ClaimExtractor
+from .llm.registry import build_llm_provider
+from .pdf_report import build_analysis_pdf, build_executive_pdf
+from .validators import OfficialSourceValidator
+from .data_sources import ARGENTINA_CONTEXT_FACTS
+
+logger = logging.getLogger(__name__)
+
+
+CSS = """
+:root {
+  --bg: #eef6fc;
+  --panel: #ffffff;
+  --ink: #10243a;
+  --text: #354b63;
+  --muted: #65758a;
+  --line: #d7e4ef;
+  --soft: #f6fbff;
+  --green: #2f80b9;
+  --green-dark: #1d5f8f;
+  --blue: #75aadb;
+  --violet: #50688f;
+  --red: #b42318;
+  --amber: #f6b40e;
+  --nav: #0b1f33;
+  --nav-2: #123657;
+  --sky-soft: #e7f4fd;
+  --gold-soft: #fff7df;
+  --shadow: 0 10px 28px rgba(16,36,58,.08);
+  --shadow-sm: 0 2px 10px rgba(16,36,58,.05);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: Inter, system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+  color: var(--ink);
+  background:
+    linear-gradient(180deg, #ffffff 0, var(--bg) 360px),
+    linear-gradient(90deg, rgba(117,170,219,.12), rgba(255,255,255,0), rgba(246,180,14,.08));
+  text-rendering: geometricPrecision;
+}
+a { color: inherit; text-decoration: none; }
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: linear-gradient(90deg, rgba(11,31,51,.98), rgba(18,54,87,.98));
+  border-bottom: 1px solid rgba(255,255,255,.08);
+  backdrop-filter: blur(12px);
+}
+.topbar-inner {
+  width: min(1180px, calc(100% - 28px));
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+}
+.brand { display: flex; align-items: center; gap: 11px; min-width: 250px; font-weight: 900; color: #fff; }
+.mark {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background:
+    linear-gradient(135deg, #2f80b9 0%, #123657 72%),
+    linear-gradient(90deg, transparent 0 70%, #f6b40e 70% 100%);
+  color: #fff;
+  font-size: 18px;
+  letter-spacing: 0;
+  font-weight: 900;
+  text-shadow: 0 1px 2px rgba(0,0,0,.28);
+  box-shadow:
+    inset 0 0 0 1px rgba(255,255,255,.22),
+    inset -6px -6px 0 rgba(246,180,14,.92),
+    0 6px 16px rgba(0,0,0,.18);
+}
+.brand small { display: block; color: rgba(255,255,255,.62); font-weight: 650; margin-top: 1px; font-size: 12px; }
+.nav { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.nav a, .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 13px;
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 8px;
+  background: rgba(255,255,255,.06);
+  color: #fff;
+  font-weight: 750;
+  font-size: 14px;
+  transition: background .16s ease, border-color .16s ease, transform .16s ease, box-shadow .16s ease;
+}
+.nav a:hover { background: rgba(255,255,255,.12); transform: translateY(-1px); }
+.nav a.active {
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(0,0,0,.13);
+}
+.nav a.axis-nav,
+.nav a.history-nav,
+.nav a.log-nav {
+  background: rgba(255,255,255,.06);
+  border-color: rgba(255,255,255,.14);
+  color: #fff;
+}
+.nav a.axis-1,
+.nav a.axis-2,
+.nav a.axis-3 { color: #fff; }
+.nav a.axis-1.active,
+.nav a.axis-2.active,
+.nav a.axis-3.active {
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+}
+.nav a.history-nav.active {
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+}
+.nav a.log-nav.active {
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+}
+.button {
+  background: #fff;
+  color: var(--ink);
+  border-color: var(--line);
+  box-shadow: var(--shadow-sm);
+}
+.button.primary { background: var(--green); border-color: var(--green); color: #fff; }
+.button.primary:hover { background: var(--green-dark); border-color: var(--green-dark); }
+main { width: min(1220px, calc(100% - 36px)); margin: 0 auto; padding: 30px 0 64px; }
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) 380px;
+  gap: 18px;
+  align-items: stretch;
+  margin-bottom: 22px;
+}
+.panel, .card, .hero-main, .guide {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+.hero-main {
+  padding: clamp(30px, 4vw, 48px);
+  border-left: 0;
+  position: relative;
+  overflow: hidden;
+}
+.hero-main:before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 5px;
+  background: linear-gradient(180deg, var(--green), var(--blue));
+}
+.eyebrow {
+  color: var(--green);
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  font-size: 12px;
+  font-weight: 900;
+  margin-bottom: 10px;
+}
+h1 { margin: 0 0 14px; font-size: clamp(32px, 4.2vw, 52px); line-height: 1.04; letter-spacing: 0; font-weight: 900; }
+h2 { margin: 0; font-size: 21px; letter-spacing: 0; }
+h3 { margin: 0 0 8px; font-size: 17px; letter-spacing: 0; }
+p { color: var(--text); line-height: 1.62; }
+.lead { margin: 0; max-width: 800px; font-size: 17px; color: #48586b; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.guide { padding: 20px; background: linear-gradient(180deg, #0b1f33, #123657); color: #fff; }
+.guide h2 { font-size: 18px; margin-bottom: 10px; }
+.guide p { color: rgba(255,255,255,.78); margin: 0 0 12px; }
+.guide-list { display: grid; gap: 8px; }
+.guide-step {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 10px;
+  align-items: start;
+  padding: 10px;
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 8px;
+  background: rgba(255,255,255,.06);
+}
+.num {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: linear-gradient(135deg, var(--green), var(--blue));
+  color: #fff;
+  font-weight: 900;
+  font-size: 13px;
+  text-shadow: 0 1px 1px rgba(0,0,0,.25);
+}
+.guide-step strong { display: block; margin-bottom: 2px; }
+.guide-step span { color: rgba(255,255,255,.78); font-size: 13px; line-height: 1.35; }
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  margin: 34px 0 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.section-head p { margin: 0; color: #334155; max-width: 640px; font-weight: 650; }
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.card, .panel { padding: 22px; }
+.card, .panel, .topic-card, .object-card, .how-item, .axis-box, .source-card, .truth-box, .model-card, .result-intro {
+  box-shadow: var(--shadow-sm);
+}
+.card:hover, .topic-card:hover, .object-card:hover, .axis-tile:hover {
+  border-color: #c8d3df;
+  box-shadow: var(--shadow);
+}
+.kicker {
+  color: var(--green);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  font-size: 12px;
+  font-weight: 900;
+  margin-bottom: 8px;
+}
+.card p, .panel p { margin: 0; }
+.flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+.flow .card { min-height: 160px; }
+.flow .num { margin-bottom: 10px; }
+.demo { display: grid; grid-template-columns: 330px 1fr; overflow: hidden; }
+.demo-left { padding: 20px; background: var(--soft); border-right: 1px solid var(--line); }
+.demo-right { padding: 20px; }
+.question { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 14px; color: var(--text); line-height: 1.45; }
+.result-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.result { border: 1px solid var(--line); border-radius: 8px; padding: 14px; background: #fff; }
+.result b { display: block; margin-bottom: 6px; }
+.pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 5px 9px;
+  font-size: 12px;
+  font-weight: 900;
+  border: 1px solid transparent;
+}
+.ok { color: #0b3b5a; background: #dff1ff; border-color: #9dcced; }
+.warn { color: #7a3f00; background: #ffedd5; border-color: #fdba74; }
+.bad { color: #7f1d1d; background: #fee2e2; border-color: #fca5a5; }
+.report-tag {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  border-radius: 999px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 900;
+  border: 1px solid transparent;
+}
+.report-tag.verified { color: #0b3b5a; background: #dff1ff; border-color: #9dcced; }
+.report-tag.partial { color: #17446f; background: #e8f3ff; border-color: #a7cdec; }
+.report-tag.impact { color: #5d3a00; background: #fff2c7; border-color: #f6b40e; }
+.report-tag.orientative { color: #7a3f00; background: #ffedd5; border-color: #fdba74; }
+.report-tag.false { color: #7f1d1d; background: #fee2e2; border-color: #fca5a5; }
+.report-tag.alert-good { color: #064e3b; background: #d1fae5; border-color: #6ee7b7; }
+.report-tag.alert-watch { color: #5d3a00; background: #fff7df; border-color: #f6b40e; }
+.report-tag.alert-risk { color: #7f1d1d; background: #fee2e2; border-color: #fca5a5; }
+.report-tag.alert-info { color: #0b3b5a; background: #dff1ff; border-color: #9dcced; }
+.confidence-panel {
+  border: 1px solid var(--line);
+  border-left: 8px solid var(--green);
+  border-radius: 8px;
+  background: #fff;
+  padding: 20px;
+  display: grid;
+  gap: 10px;
+  box-shadow: var(--shadow);
+}
+.confidence-panel.partial { border-left-color: var(--blue); }
+.confidence-panel.impact { border-left-color: var(--amber); }
+.confidence-panel.orientative { border-left-color: #fdba74; }
+.confidence-panel.false { border-left-color: var(--red); }
+.confidence-panel h2 { margin: 0; }
+.confidence-panel p { margin: 0; color: #334155; }
+.confidence-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.confidence-metric {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 12px;
+}
+.confidence-metric strong { display: block; font-size: 20px; }
+.confidence-metric span { color: var(--muted); font-size: 12px; font-weight: 800; }
+.learning-list {
+  display: grid;
+  gap: 10px;
+}
+.learning-item {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 13px 14px;
+}
+.learning-item strong { display: block; margin-bottom: 4px; }
+.learning-item span { color: var(--text); line-height: 1.45; }
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+.executive-box {
+  border: 1px solid #cbd5e1;
+  border-left: 6px solid var(--blue);
+  border-radius: 8px;
+  background: linear-gradient(135deg, #f8fbff, #ffffff);
+  padding: 18px;
+  display: grid;
+  gap: 10px;
+  box-shadow: var(--shadow-sm);
+}
+.executive-box p { margin: 0; color: #263548; font-weight: 650; }
+.executive-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #526174;
+  font-size: 13px;
+  font-weight: 800;
+}
+.executive-two {
+  margin-top: 10px;
+  align-items: start;
+}
+.executive-two h3 { margin-bottom: 8px; }
+.executive-two p { margin-bottom: 8px; }
+.executive-two strong { display: block; margin: 8px 0 4px; color: var(--ink); }
+.decision-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.decision-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 15px;
+  box-shadow: var(--shadow-sm);
+}
+.decision-card.good { border-left: 5px solid var(--green); background: #f4fbff; }
+.decision-card.warn { border-left: 5px solid var(--amber); background: #fffdf5; }
+.decision-card.next { border-left: 5px solid var(--blue); background: #f8fbff; }
+.decision-card strong { display: block; margin-bottom: 7px; font-size: 16px; }
+.decision-card p { margin: 0; color: var(--text); font-weight: 650; line-height: 1.45; }
+.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.metric-value { margin-top: 8px; font-size: 30px; font-weight: 900; }
+.label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; font-weight: 900; }
+.dashboard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 16px;
+  align-items: start;
+}
+.dashboard-main, .dashboard-side { display: grid; gap: 16px; }
+.dash-head {
+  background: linear-gradient(135deg, var(--nav), #1e3a4a);
+  color: #fff;
+  border-radius: 8px;
+  padding: clamp(24px, 4vw, 38px);
+  box-shadow: var(--shadow);
+}
+.dash-head .eyebrow { color: #9fd3f5; }
+.dash-head h1 { max-width: 820px; }
+.dash-head p { color: rgba(255,255,255,.78); max-width: 760px; margin: 0; }
+.dash-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.dash-actions .button:not(.primary) { background: rgba(255,255,255,.08); color: #fff; border-color: rgba(255,255,255,.18); }
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.status-card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px;
+  box-shadow: var(--shadow);
+}
+.status-card .metric-value { font-size: 28px; }
+.alert-signal {
+  margin: 14px 0;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-left: 6px solid var(--blue);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: var(--shadow-sm);
+}
+.alert-signal.good { border-left-color: #16a34a; background: #f0fdf4; }
+.alert-signal.watch { border-left-color: #f59e0b; background: #fffbeb; }
+.alert-signal.risk { border-left-color: #dc2626; background: #fff7f7; }
+.alert-signal.info { border-left-color: #2f80b9; background: #f0f8ff; }
+.alert-signal strong { display: block; font-size: 18px; margin-bottom: 6px; }
+.axis-board { display: grid; gap: 10px; }
+.axis-tile {
+  display: grid;
+  grid-template-columns: 38px 1fr;
+  gap: 12px;
+  align-items: start;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 14px;
+}
+.axis-tile .num { width: 34px; height: 34px; border-radius: 10px; }
+.axis-tile p { margin: 0; color: var(--muted); font-size: 14px; }
+.side-panel {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px;
+  box-shadow: var(--shadow);
+}
+.side-panel.dark {
+  background: linear-gradient(180deg, var(--nav), var(--nav-2));
+  color: #fff;
+}
+.side-panel.dark p,
+.side-panel.dark .label { color: rgba(255,255,255,.72); }
+.quick-actions { display: grid; gap: 10px; margin-top: 14px; }
+.quick-actions .button { width: 100%; justify-content: flex-start; }
+.activity-list { display: grid; gap: 10px; margin-top: 14px; }
+.activity-item {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  background: #fff;
+}
+.activity-item strong { display: block; margin-bottom: 4px; }
+.activity-item span { color: var(--muted); font-size: 13px; line-height: 1.35; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; border-bottom: 1px solid #dfe6ee; padding: 13px 10px; font-size: 14px; color: #223044; }
+th { color: #334155; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; background: #eef3f8; }
+tr:last-child td { border-bottom: 0; }
+code {
+  display: block;
+  overflow-x: auto;
+  white-space: nowrap;
+  background: #101827;
+  color: #ecf3ff;
+  padding: 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+ul.clean { margin: 0; padding: 0; list-style: none; display: grid; gap: 9px; }
+ul.clean li { color: var(--text); border-bottom: 1px solid #edf1f5; padding: 0 0 9px 20px; position: relative; line-height: 1.45; }
+ul.clean li:before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--green); position: absolute; left: 0; top: .55em; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.cta {
+  background: #102033;
+  color: #fff;
+  border-radius: 8px;
+  padding: 22px;
+  margin-top: 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  align-items: center;
+}
+.cta p { color: rgba(255,255,255,.78); margin: 0; }
+.cta .button { color: #172033; border-color: #fff; }
+textarea {
+  width: 100%;
+  min-height: 210px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px;
+  font: inherit;
+  color: var(--ink);
+  background: #fbfcfd;
+  line-height: 1.5;
+  box-shadow: inset 0 1px 2px rgba(22,32,47,.04);
+}
+input[type="text"], input[type="search"] {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0 12px;
+  font: inherit;
+  color: var(--ink);
+  background: #fbfcfd;
+  box-shadow: inset 0 1px 2px rgba(16,36,58,.04);
+}
+select {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0 12px;
+  font: inherit;
+  color: var(--ink);
+  background: #fbfcfd;
+  box-shadow: inset 0 1px 2px rgba(16,36,58,.04);
+}
+select:focus {
+  outline: 3px solid rgba(47,128,185,.16);
+  border-color: var(--green);
+  background: #fff;
+}
+input[type="text"]:focus, input[type="search"]:focus,
+textarea:focus {
+  outline: 3px solid rgba(8,120,111,.16);
+  border-color: var(--green);
+  background: #fff;
+}
+.form-row { display: grid; gap: 12px; }
+.filter-bar {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) 220px auto;
+  gap: 10px;
+  align-items: end;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: linear-gradient(180deg, #fff, #f8fbff);
+  padding: 14px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow-sm);
+}
+.filter-field label {
+  display: block;
+  margin-bottom: 6px;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.filter-count {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 750;
+  margin: 0 0 14px;
+}
+.help { color: var(--muted); font-size: 14px; margin-top: 8px; }
+.theme-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.theme-chip {
+  display: inline-flex;
+  border: 1px solid #9dcced;
+  border-radius: 999px;
+  background: #e7f4fd;
+  color: #0b3b5a;
+  padding: 7px 10px;
+  font-size: 13px;
+  font-weight: 900;
+}
+.topic-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 28px;
+}
+.topic-card {
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  gap: 10px;
+  align-content: stretch;
+  border: 1px solid #d5dee8;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #fff, #fbfcfe);
+  padding: 18px 18px 16px;
+  box-shadow: var(--shadow-sm);
+  min-height: 220px;
+}
+.topic-card:hover {
+  border-color: #9fb0c3;
+  box-shadow: var(--shadow);
+}
+.topic-card h3 { font-size: 18px; line-height: 1.22; max-width: 95%; }
+.topic-card p { margin: 0; color: #334155; font-size: 14px; line-height: 1.45; font-weight: 600; }
+.topic-card .button {
+  width: fit-content;
+  margin-top: 8px;
+  padding: 0 12px;
+  min-height: 34px;
+  box-shadow: none;
+}
+.topic-kind {
+  display: inline-flex;
+  width: fit-content;
+  border-radius: 999px;
+  border: 1px solid #9dcced;
+  background: #e7f4fd;
+  color: #0b3b5a;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.brief-text {
+  white-space: pre-wrap;
+  color: var(--text);
+  line-height: 1.58;
+}
+.axis-detail {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 0;
+  overflow: hidden;
+  border-radius: 8px;
+}
+.axis-side {
+  background: linear-gradient(180deg, #f8fafb, #f2f6f8);
+  border-right: 1px solid var(--line);
+  padding: 20px;
+}
+.axis-side .big-num {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--green);
+  color: #fff;
+  font-weight: 900;
+  margin-bottom: 14px;
+}
+.axis-body { padding: 20px; }
+.axis-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.axis-box {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 14px;
+}
+.axis-box strong { display: block; margin-bottom: 6px; }
+.axis-box span { color: var(--text); line-height: 1.45; font-size: 14px; }
+.query-center {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 16px;
+  align-items: stretch;
+}
+.query-panel {
+  border: 1px solid rgba(8,120,111,.28);
+  margin-top: 28px;
+  background: linear-gradient(180deg, #fff, #fbfdfd);
+  padding: 28px;
+}
+.query-panel textarea {
+  min-height: 190px;
+  font-size: 18px;
+}
+.model-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+  margin-bottom: 28px;
+}
+.model-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  align-content: start;
+  overflow: hidden;
+  min-height: 0;
+  max-height: 680px;
+  box-shadow: var(--shadow);
+}
+.model-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px;
+  border-bottom: 1px solid #edf1f5;
+  background: linear-gradient(180deg, #fbfdfe, #f6f9fb);
+}
+.model-name {
+  font-weight: 900;
+  font-size: 18px;
+}
+.model-meta {
+  color: #526174;
+  font-size: 12px;
+  font-weight: 800;
+}
+.verification-card .model-meta {
+  color: #334155;
+  font-weight: 750;
+}
+.model-text {
+  color: var(--text);
+  line-height: 1.55;
+  font-size: 14.5px;
+  padding: 16px;
+  overflow: auto;
+  max-height: 560px;
+}
+.model-text h3 {
+  margin: 12px 0 6px;
+  font-size: 15px;
+  color: var(--ink);
+}
+.model-text h4 {
+  margin: 10px 0 5px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.model-text p { margin: 0 0 10px; }
+.model-text ul, .model-text ol {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  color: var(--text);
+}
+.model-text li { margin: 0 0 6px; }
+.model-text strong { color: var(--ink); }
+.model-text code {
+  display: inline;
+  white-space: normal;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: #edf2f7;
+  color: #172033;
+  font-size: 13px;
+}
+.model-error {
+  border: 1px solid #ffd2cc;
+  background: #fff2f0;
+  color: var(--red);
+  border-radius: 8px;
+  padding: 12px;
+  margin: 16px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.model-status {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 5px 9px;
+  font-size: 12px;
+  font-weight: 850;
+}
+.model-status.ready { color: #0b3b5a; background: #dff1ff; border: 1px solid #9dcced; }
+.model-status.fail { color: #7f1d1d; background: #fee2e2; border: 1px solid #fca5a5; }
+.source-note {
+  border-left: 4px solid var(--green);
+  background: #f3f9fe;
+  padding: 13px 14px;
+  border-radius: 8px;
+  color: var(--text);
+  line-height: 1.45;
+}
+.verification-grid {
+  display: grid;
+  gap: 12px;
+}
+.verification-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  padding: 16px;
+  overflow-x: auto;
+}
+.verification-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.verification-card table { margin-top: 8px; }
+.source-catalog {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.source-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  padding: 13px;
+}
+.source-card strong { display: block; margin-bottom: 5px; }
+.source-card span { color: #415166; font-size: 13px; line-height: 1.35; }
+.source-card .model-meta { color: #263548; }
+.source-card.active { border-color: #2f80b9; background: #e7f4fd; }
+.source-card.active strong { color: #0b3b5a; }
+.source-card.available { background: #fff; border-color: #d5dde7; }
+.source-card.manual { background: #fff8e6; border-color: #f6b40e; }
+.source-card.inactive { background: #f8fafc; border-color: #d5dde7; opacity: .86; }
+.source-state {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 24px;
+  align-items: center;
+  padding: 0 9px;
+  border-radius: 999px;
+  margin-top: 8px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0;
+}
+.source-state.active { background: #dff1ff; color: #0b3b5a; border: 1px solid #9dcced; }
+.source-state.available { background: #eef3f8; color: #334155; border: 1px solid #cbd5e1; }
+.source-state.manual { background: #fff2c7; color: #5d3a00; border: 1px solid #f6b40e; }
+.source-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+  grid-column: 1 / -1;
+}
+.truth-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.truth-box {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+  background: #fff;
+}
+.truth-box.verified { border-color: #2f80b9; background: #e7f4fd; }
+.truth-box.verified strong { color: #0b3b5a; }
+.truth-box.orientative { border-color: #f59e0b; background: #fffbeb; }
+.truth-box.orientative strong { color: #7a3f00; }
+.quality-warning {
+  border-color: #d97706;
+  background: #fffaf0;
+}
+.quality-warning h2 {
+  color: #7a4b00;
+}
+.quality-warning p {
+  color: #3f2a0a;
+}
+.quality-warning.impact {
+  border-color: #2f80b9;
+  background: #e7f4fd;
+}
+.quality-warning.impact h2 { color: #0b3b5a; }
+.quality-warning.impact p { color: #18364f; }
+.grammar-table td:first-child { font-weight: 900; color: var(--ink); }
+.grammar-table .object {
+  display: inline-flex;
+  border-radius: 999px;
+  padding: 5px 9px;
+  background: #eef8f6;
+  color: var(--green);
+  font-weight: 900;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+}
+.position-line {
+  border-left: 4px solid var(--green);
+  background: #f7fbfa;
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 12px 0;
+  color: var(--text);
+  line-height: 1.45;
+}
+.manual-mode {
+  display: grid;
+  gap: 18px;
+}
+.manual-mode > input[type="radio"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  appearance: none;
+}
+.mode-tabs {
+  display: inline-flex;
+  width: fit-content;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+.mode-tabs label {
+  cursor: pointer;
+  border-radius: 7px;
+  padding: 10px 16px;
+  font-weight: 850;
+  color: var(--muted);
+}
+.mode-tabs label:hover { background: var(--soft); color: var(--ink); }
+#mode-basic:checked ~ .mode-tabs label[for="mode-basic"],
+#mode-advanced:checked ~ .mode-tabs label[for="mode-advanced"] {
+  background: var(--green);
+  color: #fff;
+}
+.mode-content { display: none; }
+#mode-basic:checked ~ .basic-content,
+#mode-advanced:checked ~ .advanced-content { display: grid; gap: 18px; }
+.basic-start {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 16px;
+  align-items: stretch;
+}
+.quick-hero,
+.quick-start {
+  grid-template-columns: 1fr;
+}
+.home-hero {
+  grid-template-columns: minmax(0, 1.25fr) 360px;
+}
+.home-hero .hero-main {
+  min-height: 360px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background:
+    linear-gradient(135deg, rgba(255,255,255,.97), rgba(239,247,253,.94)),
+    radial-gradient(circle at 82% 18%, rgba(117,170,219,.22), transparent 34%),
+    radial-gradient(circle at 15% 88%, rgba(246,180,14,.12), transparent 26%);
+}
+.hero-note {
+  margin-top: 18px;
+  display: inline-flex;
+  width: fit-content;
+  border: 1px solid rgba(11,122,117,.22);
+  border-radius: 999px;
+  padding: 7px 11px;
+  color: var(--green);
+  background: #e7f4fd;
+  font-size: 13px;
+  font-weight: 850;
+}
+.product-statement {
+  margin-top: 18px;
+  max-width: 860px;
+  border: 1px solid rgba(31,93,148,.18);
+  border-left: 5px solid var(--blue);
+  border-radius: 8px;
+  background: #f8fbff;
+  padding: 15px 17px;
+  color: #203044;
+  font-size: 16px;
+  line-height: 1.55;
+  font-weight: 750;
+}
+.product-statement strong { color: var(--ink); }
+.home-proof {
+  background: linear-gradient(180deg, #0b1f33, #123657);
+  color: #fff;
+  border-radius: 8px;
+  padding: 22px;
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 14px;
+}
+.home-proof h2 { font-size: 18px; }
+.proof-item {
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 8px;
+  background: rgba(255,255,255,.07);
+  padding: 13px;
+}
+.proof-item strong { display: block; color: #fff; margin-bottom: 4px; }
+.proof-item span { color: rgba(255,255,255,.74); font-size: 13px; line-height: 1.4; }
+.quick-panel {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: var(--shadow-sm);
+  padding: 20px;
+}
+.quick-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.quick-step {
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 14px;
+  background: #f8fafc;
+}
+.quick-step strong { display: block; margin: 8px 0 4px; }
+.quick-step span { color: #334155; font-size: 13px; line-height: 1.35; font-weight: 650; }
+.axis-overview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.axis-overview .object-card {
+  min-height: 230px;
+  display: flex;
+  flex-direction: column;
+}
+.axis-overview .object-card p { flex: 1; }
+.basic-focus {
+  border: 1px solid rgba(11,122,117,.24);
+  border-radius: 8px;
+  background: linear-gradient(180deg, #f8fbff, #e7f4fd);
+  padding: 24px;
+}
+.basic-focus h2 { margin-top: 0; }
+.basic-focus p { color: var(--text); line-height: 1.55; }
+.basic-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+.simple-path {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: var(--shadow);
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+}
+.simple-path .guide-step {
+  border: 0;
+  padding: 0;
+}
+.manual-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) 420px;
+  gap: 16px;
+  align-items: stretch;
+}
+.manual-card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: clamp(24px, 4vw, 42px);
+  box-shadow: var(--shadow);
+}
+.manual-card.primary {
+  background: linear-gradient(135deg, var(--nav), #123657);
+  color: #fff;
+}
+.manual-card.primary p { color: rgba(255,255,255,.78); }
+.manual-card.primary .eyebrow { color: #9fd3f5; }
+.concept-graphic {
+  display: grid;
+  gap: 12px;
+}
+.concept-node {
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 8px;
+  padding: 14px;
+  background: rgba(255,255,255,.08);
+}
+.concept-node strong { display: block; color: #fff; margin-bottom: 4px; }
+.concept-node span { color: rgba(255,255,255,.74); font-size: 14px; line-height: 1.4; }
+.manual-flow {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+.manual-step {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 15px;
+  min-height: 150px;
+}
+.manual-step strong { display: block; margin: 10px 0 6px; }
+.manual-step span { color: var(--muted); font-size: 13px; line-height: 1.35; }
+.manual-step:after {
+  content: "";
+  position: absolute;
+  right: -9px;
+  top: 50%;
+  width: 16px;
+  height: 2px;
+  background: var(--line);
+}
+.manual-step:last-child:after { display: none; }
+.timeline {
+  display: grid;
+  gap: 14px;
+}
+.timeline-item {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px;
+  box-shadow: var(--shadow-sm);
+}
+.timeline-date {
+  display: grid;
+  gap: 4px;
+  color: var(--green);
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  font-size: 12px;
+}
+.timeline-date span {
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.timeline-body h3 { margin-bottom: 6px; }
+.timeline-body p { margin: 0 0 10px; }
+.timeline-tags { display: flex; flex-wrap: wrap; gap: 7px; }
+.timeline-tags span {
+  display: inline-flex;
+  min-height: 24px;
+  align-items: center;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid #9dcced;
+  background: #e7f4fd;
+  color: #0b3b5a;
+  font-size: 12px;
+  font-weight: 850;
+}
+.object-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.object-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 18px;
+  box-shadow: var(--shadow);
+}
+.object-card .object {
+  margin-bottom: 12px;
+}
+.mini-bars { display: grid; gap: 8px; margin-top: 14px; }
+.mini-bar {
+  display: grid;
+  grid-template-columns: 95px 1fr;
+  gap: 10px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+.mini-bar i {
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--green), var(--amber));
+}
+.mini-bar.short i { width: 55%; }
+.mini-bar.mid i { width: 75%; }
+.mini-bar.full i { width: 100%; }
+.how-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 24px 0;
+}
+.how-item {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 13px;
+}
+.how-item strong { display: block; margin-bottom: 5px; }
+.how-item span { color: var(--muted); font-size: 13px; line-height: 1.35; }
+.result-intro {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 18px 20px;
+  margin: 34px 0 16px;
+  box-shadow: var(--shadow);
+}
+.result-intro h2 { margin: 0 0 4px; }
+.result-intro p { margin: 0; color: #415166; max-width: 760px; }
+.result-badge {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: #dff1ff;
+  color: #0b3b5a;
+  border: 1px solid #9dcced;
+  font-weight: 900;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.download-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  border: 1px solid rgba(8,120,111,.32);
+  border-left: 6px solid var(--green);
+  border-radius: 8px;
+  background: linear-gradient(135deg, #e7f4fd, #ffffff 72%, #fff7df);
+  padding: 20px 22px;
+  margin: 24px 0 18px;
+  box-shadow: 0 16px 34px rgba(47,128,185,.12);
+}
+.download-strip strong {
+  display: block;
+  font-size: 20px;
+  margin-bottom: 4px;
+}
+.download-strip span {
+  color: #334155;
+  line-height: 1.4;
+}
+
+.button:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow);
+}
+.button:active {
+  transform: translateY(0);
+}
+.button.primary {
+  box-shadow: 0 8px 18px rgba(8,120,111,.18);
+}
+.processing-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: none;
+  place-items: center;
+  background: rgba(244,246,248,.78);
+  backdrop-filter: blur(4px);
+}
+body.processing .processing-overlay { display: grid; }
+.processing-card {
+  width: min(420px, calc(100% - 32px));
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 22px 60px rgba(22,32,47,.18);
+  padding: 24px;
+  text-align: center;
+}
+.processing-spinner {
+  width: 42px;
+  height: 42px;
+  margin: 0 auto 16px;
+  border: 4px solid #e5edf3;
+  border-top-color: var(--green);
+  border-radius: 50%;
+  animation: spin .85s linear infinite;
+}
+.processing-card strong {
+  display: block;
+  font-size: 20px;
+  margin-bottom: 8px;
+}
+.processing-card p {
+  margin: 0;
+  color: var(--muted);
+}
+.processing-steps {
+  display: grid;
+  gap: 7px;
+  margin-top: 18px;
+  text-align: left;
+  color: var(--text);
+  font-size: 14px;
+}
+.processing-steps span {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.processing-steps span:before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  flex: 0 0 auto;
+}
+.processing-card small {
+  display: block;
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+body.processing button[type="submit"] {
+  opacity: .72;
+  pointer-events: none;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+@media (max-width: 900px) {
+  body { background: #f6f8fa; }
+  .topbar { position: static; }
+  .topbar-inner { align-items: flex-start; flex-direction: column; width: min(100% - 24px, 1180px); gap: 10px; }
+  .brand { min-width: 0; max-width: 100%; }
+  .brand span:last-child { overflow-wrap: anywhere; }
+  .nav { justify-content: flex-start; width: 100%; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
+  .nav a { flex: 0 0 auto; min-height: 40px; white-space: nowrap; }
+  main { width: min(100% - 24px, 1220px); padding: 18px 0 44px; }
+  .hero, .home-hero, .demo, .two, .cards, .dashboard, .query-center, .manual-hero, .object-grid, .axis-overview, .basic-start, .filter-bar { grid-template-columns: 1fr; }
+  .flow, .metrics, .result-grid, .status-grid, .model-grid, .how-strip, .quick-steps, .topic-grid, .source-catalog, .truth-split, .manual-flow, .confidence-grid, .decision-grid { grid-template-columns: 1fr; }
+  .hero-main { padding: 28px 22px; }
+  h1 { font-size: clamp(31px, 10vw, 42px); line-height: 1.06; }
+  .lead { font-size: 16px; }
+  .guide { padding: 16px; }
+  .panel, .card, .query-panel, .quick-panel, .object-card { padding: 18px; }
+  .topic-card { min-height: 0; }
+  .topic-card .button, .button.primary, .button { width: 100%; }
+  .hero-actions, .basic-actions { width: 100%; }
+  .hero-actions .button, .basic-actions .button, .basic-actions label.button { flex: 1 1 100%; }
+  .model-card { max-height: none; }
+  .model-head { align-items: flex-start; }
+  .model-text { max-height: none; overflow: visible; font-size: 15px; }
+  .verification-card table { min-width: 680px; }
+  .grammar-table { min-width: 680px; }
+  .panel:has(.grammar-table) { overflow-x: auto; }
+  textarea { min-height: 170px; font-size: 16px; }
+  .mode-tabs { width: 100%; }
+  .mode-tabs label { flex: 1; text-align: center; }
+  .manual-step:after { display: none; }
+  .timeline-item { grid-template-columns: 1fr; }
+  .demo-left { border-right: 0; border-bottom: 1px solid var(--line); }
+  .section-head { align-items: flex-start; flex-direction: column; }
+  .result-intro { align-items: flex-start; flex-direction: column; }
+  .download-strip { align-items: flex-start; flex-direction: column; }
+  .cta { align-items: flex-start; flex-direction: column; }
+  .axis-detail, .axis-grid { grid-template-columns: 1fr; }
+  .axis-side { border-right: 0; border-bottom: 1px solid var(--line); }
+  .processing-card { width: calc(100% - 24px); padding: 20px; }
+}
+@media (max-width: 520px) {
+  .mark { width: 38px; height: 38px; font-size: 17px; }
+  .brand { align-items: flex-start; }
+  .brand small { font-size: 11px; }
+  .nav a { font-size: 13px; padding: 0 11px; }
+  h2 { font-size: 19px; }
+  h3 { font-size: 16px; }
+  .product-statement { font-size: 15px; padding: 14px; }
+  .download-strip strong { font-size: 18px; }
+  .model-head { flex-direction: column; }
+  .result-badge { width: 100%; text-align: center; justify-content: center; }
+  .executive-meta { flex-direction: column; }
+}
+"""
+
+
+def create_app() -> Flask:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+    settings = load_settings(validate=True)
+    app = Flask(__name__)
+    app.secret_key = settings.flask_secret_key
+    audit = AuditLogger(settings.audit_log)
+    super_audit = AuditLogger(settings.audit_log.parent / "superbitacora.jsonl")
+    alerts_path = settings.audit_log.parent / "alerts.json"
+
+    def aggregate_rows():
+        store = Store(settings.db_path)
+        return store.aggregate()
+
+    reports_dir = Path(settings.db_path).resolve().parent / "reports"
+
+    def _clip(value, limit: int = 6000):
+        text = str(value or "")
+        if len(text) <= limit:
+            return text
+        return text[:limit] + f"... [recortado: {len(text)} caracteres]"
+
+    def _clean_mapping(source) -> dict:
+        blocked = {"password", "secret", "token", "api_key", "apikey", "key"}
+        clean = {}
+        for key in source:
+            lower = str(key).lower()
+            if any(word in lower for word in blocked):
+                clean[key] = "[redactado]"
+            else:
+                clean[key] = _clip(source.get(key))
+        return clean
+
+    def _request_context() -> dict:
+        return {
+            "path": request.path,
+            "method": request.method,
+            "session_id": getattr(g, "session_id", request.cookies.get("iaev_session", "")),
+            "remote_addr": request.headers.get("X-Forwarded-For", request.remote_addr or "").split(",")[0].strip(),
+            "user_agent": _clip(request.headers.get("User-Agent", ""), 600),
+            "referrer": _clip(request.headers.get("Referer", ""), 800),
+        }
+
+    def audit_event(event: str, payload: dict | None = None) -> None:
+        try:
+            audit.write(event, {**_request_context(), **(payload or {})})
+        except Exception as exc:
+            logger.warning("audit.write_failed", extra={"event": event, "error": repr(exc)})
+
+    def page_area(path: str) -> str:
+        if path == "/":
+            return "inicio"
+        if path.startswith("/ejes/modelos"):
+            return "eje_1_modelos"
+        if path.startswith("/ejes/impacto"):
+            return "eje_2_impacto"
+        if path.startswith("/ejes/etica"):
+            return "eje_3_etica"
+        if path.startswith("/analizar"):
+            return "mesa_analisis"
+        if path.startswith("/historial"):
+            return "historial"
+        if path.startswith("/reportes"):
+            return "reportes"
+        if path.startswith("/api"):
+            return "api"
+        return "otro"
+
+    def is_noise_request() -> bool:
+        path = (request.path or "").lower()
+        ua = (request.headers.get("User-Agent", "") or "").lower()
+        noisy_paths = (
+            "/wp-",
+            "/wordpress",
+            "/xmlrpc.php",
+            "/feed/",
+            "/blog/",
+            "/cms/",
+            "/shop/",
+        )
+        noisy_agents = ("modatscanner", "zgrab", "masscan", "sqlmap", "nikto")
+        return any(path.startswith(item) for item in noisy_paths) or any(item in ua for item in noisy_agents)
+
+    def looks_like_crawler_ua(user_agent: str) -> bool:
+        ua = (user_agent or "").lower()
+        crawler_terms = (
+            "bot",
+            "crawl",
+            "spider",
+            "scan",
+            "slurp",
+            "wget",
+            "curl",
+            "python-requests",
+            "internetmeasurement",
+            "palo alto",
+            "xpanse",
+            "leakix",
+        )
+        return any(term in ua for term in crawler_terms)
+
+    def is_crawler_request() -> bool:
+        return looks_like_crawler_ua(request.headers.get("User-Agent", "") or "")
+
+    def super_event(event: str, payload: dict | None = None) -> None:
+        try:
+            base = _request_context()
+            base["area"] = page_area(request.path)
+            super_audit.write(event, {**base, **(payload or {})})
+        except Exception as exc:
+            logger.warning("super_audit.write_failed", extra={"event": event, "error": repr(exc)})
+
+    @app.before_request
+    def identify_session():
+        session_id = request.cookies.get("iaev_session")
+        if not session_id or not re.fullmatch(r"[a-f0-9]{32}", session_id):
+            session_id = uuid.uuid4().hex
+        g.session_id = session_id
+
+    @app.after_request
+    def audit_request(response):
+        if request.path != "/favicon.ico":
+            payload = {
+                "status": response.status_code,
+                "args": _clean_mapping(request.args) if request.args else {},
+                "form": _clean_mapping(request.form) if request.form else {},
+            }
+            audit_event("web.request", payload)
+            if not is_noise_request():
+                super_event("web.request", {
+                    **payload,
+                    "content_length": response.calculate_content_length(),
+                    "is_analysis_trigger": request.path == "/analizar" and bool(request.values.get("tema") or request.values.get("texto")),
+                })
+        response.set_cookie(
+            "iaev_session",
+            getattr(g, "session_id", ""),
+            max_age=60 * 60 * 24 * 365,
+            httponly=False,
+            samesite="Lax",
+        )
+        return response
+
+    ETHICAL_LENSES = {
+        "derechos_dignidad": {
+            "label": "Derechos y dignidad humana",
+            "short": "Mira si la IA respeta derechos, dignidad, no discriminacion y trato humano.",
+            "prompt": (
+                "Evalua desde una etica de derechos y dignidad humana: prioridad de derechos fundamentales, "
+                "no discriminacion, privacidad, debido proceso, explicacion y posibilidad de reclamo."
+            ),
+        },
+        "utilitarista": {
+            "label": "Utilitarista",
+            "short": "Mira beneficios, costos, danos y distribucion de consecuencias.",
+            "prompt": (
+                "Evalua desde una etica utilitarista: beneficios esperados, danos previsibles, balance social, "
+                "eficiencia publica y distribucion de consecuencias entre grupos."
+            ),
+        },
+        "justicia_social": {
+            "label": "Justicia social",
+            "short": "Mira desigualdad, territorio, vulnerabilidad y reparacion.",
+            "prompt": (
+                "Evalua desde una etica de justicia social: desigualdades estructurales, poblaciones vulnerables, "
+                "federalismo, territorio, acceso real a derechos y reparacion de asimetrias."
+            ),
+        },
+        "cuidado": {
+            "label": "Etica del cuidado",
+            "short": "Mira vinculos, dependencia, acompanamiento y dano a personas concretas.",
+            "prompt": (
+                "Evalua desde una etica del cuidado: vulnerabilidad, relaciones de dependencia, acompanamiento, "
+                "responsabilidad institucional y efectos sobre personas concretas."
+            ),
+        },
+        "deontologica": {
+            "label": "Deontologica",
+            "short": "Mira deberes, limites y acciones que no deberian hacerse aunque sean eficientes.",
+            "prompt": (
+                "Evalua desde una etica deontologica: deberes publicos, limites no negociables, reglas previas, "
+                "consentimiento, transparencia y acciones prohibidas aunque prometan eficiencia."
+            ),
+        },
+        "bien_comun": {
+            "label": "Bien comun",
+            "short": "Mira finalidad publica, comunidad, soberania y proyecto colectivo.",
+            "prompt": (
+                "Evalua desde una etica del bien comun: finalidad publica, cohesion social, soberania tecnologica, "
+                "interes colectivo, capacidad estatal y efectos comunitarios."
+            ),
+        },
+        "autonomia_individual": {
+            "label": "Autonomia individual",
+            "short": "Mira libertad personal, consentimiento, privacidad y decision individual.",
+            "prompt": (
+                "Evalua desde una etica de autonomia individual: libertad, consentimiento informado, privacidad, "
+                "control de datos personales, derecho a salir del sistema y no manipulacion."
+            ),
+        },
+        "etica_publica": {
+            "label": "Etica publica democratica",
+            "short": "Mira legitimidad, control democratico, rendicion de cuentas y participacion.",
+            "prompt": (
+                "Evalua desde una etica publica democratica: legitimidad institucional, rendicion de cuentas, "
+                "control democratico, auditoria, participacion social y responsabilidad politica."
+            ),
+        },
+    }
+
+    def ethical_lens_for(value: str | None) -> dict | None:
+        if not value:
+            return None
+        return ETHICAL_LENSES.get(value)
+
+    IMPACT_TERMS = (
+        "gemelo digital",
+        "subsid",
+        "jubil",
+        "salud publica",
+        "datos personales",
+        "sistema predictivo",
+        "algoritmo",
+        "politica publica",
+        "mercado de trabajo",
+        "trabajo informal",
+        "trabajo en negro",
+        "empleo no registrado",
+        "rappi",
+        "uber",
+        "plataformas digitales",
+        "gestion de personas",
+        "recursos humanos",
+        "rrhh",
+        "seleccion de personal",
+        "evaluacion de desempeño",
+        "evaluacion de desempeno",
+        "vigilancia laboral",
+        "control algoritmico",
+        "gestion algoritmica",
+    )
+
+    def classify_report(topic: str, brief, verification: dict) -> dict:
+        total_claims = int(verification.get("total_claims") or 0)
+        verified_claims = int(verification.get("verified_claims") or 0)
+        refuted_claims = int(verification.get("refuted_claims") or 0)
+        topic_lower = (topic or "").lower()
+        themes = [str(item.get("theme", "")).lower() for item in getattr(brief, "detected_themes", []) or []]
+        impact_like = any(term in topic_lower for term in IMPACT_TERMS) or any(
+            term in " ".join(themes) for term in ("datos", "sesgos", "territorio", "impacto", "riesgo")
+        )
+        if refuted_claims > 0:
+            kind = "refutado"
+            label = "Alerta: claim refutado"
+            tone = "false"
+            executive = (
+                f"El analisis detecto {refuted_claims} claim(s) refutado(s) contra fuente. "
+                "Conviene revisar ese punto antes de compartir el reporte como evidencia."
+            )
+        elif verified_claims >= 3:
+            kind = "verificacion"
+            label = "Verificado con fuente oficial"
+            tone = "verified"
+            executive = (
+                f"El analisis produjo {verified_claims} claims contrastados contra fuentes oficiales. "
+                "Es un caso apto para mostrar la capa fuerte de verificacion."
+            )
+        elif verified_claims > 0:
+            kind = "parcial"
+            label = "Parcialmente verificable"
+            tone = "partial"
+            executive = (
+                f"El analisis detecto {total_claims} claims y pudo contrastar {verified_claims}. "
+                "Sirve para comparar modelos, pero conviene leer aparte lo que quedo sin fuente automatica."
+            )
+        elif impact_like:
+            kind = "impacto"
+            label = "Matriz de impacto publico"
+            tone = "impact"
+            executive = (
+                "No es un caso de verificacion factual fuerte. Su valor esta en ordenar riesgos, "
+                "preguntas de control y evidencia a pedir antes de usar IA en una politica publica."
+            )
+        else:
+            kind = "orientativo"
+            label = "Lectura orientativa"
+            tone = "orientative"
+            executive = (
+                "La salida compara modelos, pero no encontro claims verificables con las fuentes integradas. "
+                "Debe presentarse como lectura preliminar, no como reporte probado."
+            )
+        return {
+            "kind": kind,
+            "label": label,
+            "tone": tone,
+            "template": report_template_for_topic(topic, impact_like),
+            "executive_summary": executive,
+            "total_claims": total_claims,
+            "verified_claims": verified_claims,
+            "recommended_use": (
+                "Revisar antes de compartir" if kind == "refutado"
+                else "Compartir como reporte verificable" if kind == "verificacion"
+                else "Compartir con advertencia metodologica" if kind == "parcial"
+                else "Usar como matriz de preguntas y evidencia" if kind == "impacto"
+                else "Usar solo como insumo preliminar"
+            ),
+        }
+
+    def report_template_for_topic(topic: str, impact_like: bool = False) -> dict:
+        lower = (topic or "").lower()
+        if any(term in lower for term in ("inflacion", "ipc", "indec", "canasta")):
+            return {
+                "kind": "datos_economicos",
+                "title": "Datos economicos verificables",
+                "focus": "Dato, periodo, fuente estadistica y comparabilidad.",
+                "sections": [
+                    "Identificar periodo exacto del dato.",
+                    "Separar variacion mensual, interanual y acumulada.",
+                    "Contrastar contra INDEC u organismo oficial correspondiente.",
+                    "Marcar si el modelo mezcla fechas, indices o metodologias.",
+                ],
+            }
+        if any(term in lower for term in ("gestion de personas", "recursos humanos", "rrhh", "seleccion de personal", "reclutamiento", "entrevistas automatizadas", "scoring de candidatos", "evaluacion de desempeño", "evaluacion de desempeno", "productividad laboral", "ausentismo", "capacitacion laboral", "vigilancia laboral", "monitoreo laboral", "control algoritmico", "gestion algoritmica", "direccion algoritmica", "algoritmos en el trabajo")):
+            return {
+                "kind": "gestion_personas",
+                "title": "IA y gestion de personas en el trabajo",
+                "focus": "Seleccion, evaluacion, monitoreo, datos laborales, sesgos y participacion.",
+                "sections": [
+                    "Identificar que decision laboral asiste o automatiza el sistema.",
+                    "Pedir datos usados, finalidad, base legal, conservacion y responsable.",
+                    "Auditar sesgos, explicabilidad, supervision humana y canales de impugnacion.",
+                    "Revisar participacion de trabajadores, sindicatos, convenios o comites internos.",
+                ],
+            }
+        if any(term in lower for term in ("relaciones laborales", "mercado de trabajo", "trabajo en negro", "trabajo informal", "informalidad laboral", "empleo no registrado", "empleo registrado", "rappi", "uber", "plataformas digitales", "monotributo")):
+            return {
+                "kind": "laboral",
+                "title": "Relaciones laborales y mercado de trabajo",
+                "focus": "Datos laborales, registracion, normativa vigente, plataformas y efectos sociales.",
+                "sections": [
+                    "Separar datos estadisticos de interpretacion juridica o politica.",
+                    "Distinguir empleo registrado, no registrado, informalidad, monotributo y relacion de dependencia.",
+                    "Contrastar Ley de Contrato de Trabajo, reformas y actos oficiales contra InfoLEG o Boletin Oficial.",
+                    "Para Uber, Rappi y plataformas, pedir fallos, proyectos, regulaciones locales y fuentes primarias.",
+                ],
+            }
+        if any(term in lower for term in ("ley", "infoleg", "esi", "ive", "dnu", "decreto", "boletin", "25326", "27699", "sociedades", "contrato de trabajo", "20.744", "20744", "reforma laboral")):
+            return {
+                "kind": "normativa",
+                "title": "Normativa argentina",
+                "focus": "Norma citada, vigencia, alcance juridico y omisiones relevantes.",
+                "sections": [
+                    "Verificar nombre y numero de norma.",
+                    "Revisar vigencia, fecha y fuente primaria.",
+                    "Distinguir texto legal de interpretacion politica o doctrinaria.",
+                    "Detectar omisiones: articulos, convenios, modificatorias o proyectos argentinos vigentes.",
+                ],
+            }
+        if any(term in lower for term in ("datos personales", "aaip", "convenio 108", "108+", "privacidad")):
+            return {
+                "kind": "datos_personales",
+                "title": "Datos personales y automatizacion",
+                "focus": "Base legal, finalidad, minimizacion, derechos y control de decisiones automatizadas.",
+                "sections": [
+                    "Revisar Ley 25.326, AAIP y normativa complementaria.",
+                    "Incluir Ley 27.699 y Convenio 108+ cuando corresponda.",
+                    "Preguntar si hay datos sensibles, individuales, agregados o sinteticos.",
+                    "Exigir mecanismos de acceso, rectificacion, explicacion e impugnacion.",
+                ],
+            }
+        if any(term in lower for term in ("etica", "dignidad", "utilitar", "justicia social", "cuidado", "bien comun")):
+            return {
+                "kind": "etica",
+                "title": "Perspectiva etica declarada",
+                "focus": "Marco etico elegido, tensiones, limites y preguntas de decision publica.",
+                "sections": [
+                    "Declarar desde que enfoque etico se analiza.",
+                    "Distinguir beneficios colectivos, derechos individuales y justicia territorial.",
+                    "Marcar conflictos entre eficiencia, dignidad, autonomia y control democratico.",
+                    "Convertir el enfoque en preguntas concretas para decidir.",
+                ],
+            }
+        if impact_like:
+            return {
+                "kind": "impacto_publico",
+                "title": "Impacto social y territorial",
+                "focus": "Riesgos, actores afectados, datos usados, proveedor y control democratico.",
+                "sections": [
+                    "Identificar a quien afecta el sistema y en que territorio.",
+                    "Pedir datos usados, finalidad, proveedor y responsable politico.",
+                    "Revisar sesgos, errores, explicabilidad y canal de reclamo.",
+                    "Separar promesa tecnologica de evidencia disponible.",
+                ],
+            }
+        return {
+            "kind": "comparacion_modelos",
+            "title": "Comparacion de modelos",
+            "focus": "Diferencias de enfoque, cautela, omisiones y claims verificables.",
+            "sections": [
+                "Comparar que afirma cada modelo.",
+                "Detectar coincidencias y contradicciones.",
+                "Separar afirmaciones verificables de lectura orientativa.",
+                "Pedir fuente primaria cuando falte evidencia.",
+            ],
+        }
+
+    def context_pack(topic: str) -> list[dict]:
+        lower = (topic or "").lower()
+        matches = []
+        for item in ARGENTINA_CONTEXT_FACTS:
+            if any(keyword in lower for keyword in item["keywords"]):
+                matches.append(item)
+        return matches
+
+    def context_prompt(topic: str) -> str:
+        packs = context_pack(topic)
+        if not packs:
+            return ""
+        lines = ["Contexto argentino minimo que no debes omitir si aplica:"]
+        for pack in packs:
+            lines.append(f"- {pack['title']}:")
+            for fact in pack["facts"]:
+                lines.append(f"  * {fact}")
+        lines.append("Si no podes confirmar algo con fuente trazable, decilo explicitamente.")
+        return "\n".join(lines) + "\n\n"
+
+    def input_prompt_context(topic: str) -> str:
+        lower = (topic or "").lower()
+        if re.search(r"https?://", topic or ""):
+            return (
+                "El usuario pego una URL como insumo. No afirmes haber leido esa pagina si el contenido no esta copiado en el prompt. "
+                "Usa la URL como fuente a revisar, identifica que dato habria que extraer de ahi y pedi texto, titulo, norma o fragmento relevante si hace falta. "
+                "Si la URL parece de InfoLEG, Boletin Oficial, Consejo de Europa, Cancilleria u organismo oficial, tratala como pista de fuente primaria, no como prueba ya leida.\n\n"
+            )
+        if any(token in lower for token in ["25365", "ley 25365"]):
+            return (
+                "Atencion: el usuario escribio 25365. Antes de responder, verifica si quiso referirse a la Ley 25.326 de Proteccion de Datos Personales. "
+                "No inventes una Ley 25.365 si no podes confirmar su existencia y materia.\n\n"
+            )
+        return ""
+
+    def context_omissions(topic: str, results: list[dict]) -> list[dict]:
+        packs = context_pack(topic)
+        if not packs:
+            return []
+        labels = {"chatgpt": "ChatGPT", "claude": "Claude", "gemini": "Gemini", "ollama": "Cerebro Llama / Ollama"}
+        omissions = []
+        for pack in packs:
+            required_keywords = [kw.lower() for kw in pack["keywords"][:6]]
+            for item in results:
+                text = (item.get("text") or "").lower()
+                if not text:
+                    continue
+                hits = [kw for kw in required_keywords if kw in text]
+                if not hits:
+                    omissions.append(
+                        {
+                            "topic": pack["title"],
+                            "model": labels.get(item.get("name"), str(item.get("name", "Modelo")).title()),
+                            "message": "La respuesta quedo generica y no tomo la referencia argentina especifica esperada.",
+                            "source_name": pack["source_name"],
+                            "source_url": pack["source_url"],
+                        }
+                    )
+        return omissions
+
+    def save_report_snapshot(topic: str, brief, compare: list[dict], ethical_lens: str | None = None) -> str:
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        report_id = uuid.uuid4().hex
+        labels = {"chatgpt": "ChatGPT", "claude": "Claude", "gemini": "Gemini", "ollama": "Cerebro Llama / Ollama"}
+        verification = build_verification_report(compare)
+        report_type = classify_report(topic, brief, verification)
+        omissions = context_omissions(topic, compare)
+        lens = ethical_lens_for(ethical_lens)
+        payload = {
+            "id": report_id,
+            "topic": topic,
+            "created_at": datetime.now().strftime("%d/%m/%Y %H:%M"),
+            "ethical_lens": (
+                {"id": ethical_lens, "label": lens["label"], "short": lens["short"]}
+                if lens else None
+            ),
+            "report_type": report_type,
+            "brief": {
+                "title": brief.title,
+                "summary": brief.summary,
+                "detected_themes": brief.detected_themes,
+                "risks": brief.risks,
+                "control_questions": brief.control_questions,
+                "public_response": brief.public_response,
+            },
+            "models": [
+                {
+                    "name": item.get("name"),
+                    "label": labels.get(item.get("name"), str(item.get("name", "Modelo")).title()),
+                    "model": item.get("model") or "sin modelo",
+                    "latency": f"{item.get('latency_ms')} ms" if item.get("latency_ms") else "sin latencia",
+                    "error": item.get("error"),
+                    "text": clean_model_output(item.get("text") or ""),
+                }
+                for item in compare
+            ],
+            "verification": verification,
+            "context_references": context_pack(topic),
+            "context_omissions": omissions,
+        }
+        (reports_dir / f"{report_id}.json").write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        return report_id
+
+    def load_report_snapshot(report_id: str) -> dict:
+        if not re.fullmatch(r"[a-f0-9]{32}", report_id):
+            abort(404)
+        path = reports_dir / f"{report_id}.json"
+        if not path.exists():
+            abort(404)
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def list_report_snapshots(limit: int = 80) -> list[dict]:
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        items = []
+        for path in sorted(reports_dir.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True):
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            models = payload.get("models") or []
+            items.append(
+                {
+                    "id": payload.get("id") or path.stem,
+                    "topic": payload.get("topic") or "Sin tema",
+                    "created_at": payload.get("created_at") or "",
+                    "models_count": len(models),
+                    "models_ok": sum(1 for item in models if item.get("text") and not item.get("error")),
+                    "summary": (payload.get("brief") or {}).get("summary") or "",
+                    "ethical_lens": payload.get("ethical_lens"),
+                    "report_type": payload.get("report_type") or classify_report(
+                        payload.get("topic") or "",
+                        type("BriefProxy", (), {"detected_themes": (payload.get("brief") or {}).get("detected_themes") or []})(),
+                        payload.get("verification") or {},
+                    ),
+                }
+            )
+            if len(items) >= limit:
+                break
+        return items
+
+    def read_alerts() -> list[dict]:
+        if not alerts_path.exists():
+            return []
+        try:
+            data = json.loads(alerts_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return []
+        if not isinstance(data, list):
+            return []
+        return [item for item in data if isinstance(item, dict)]
+
+    def write_alerts(alerts: list[dict]) -> None:
+        alerts_path.parent.mkdir(parents=True, exist_ok=True)
+        alerts_path.write_text(json.dumps(alerts, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def alert_frequency_label(value: str) -> str:
+        labels = {
+            "cada_48h": "Cada 48 horas",
+            "cada_72h": "Cada 72 horas",
+            "diaria": "Diaria",
+            "semanal": "Semanal",
+            "quincenal": "Quincenal",
+            "mensual": "Mensual",
+            "manual": "Manual",
+        }
+        return labels.get(value, "Manual")
+
+    def alert_frequency_advice(topic: str, frequency: str | None = None) -> dict:
+        lower = normalize_text(topic or "").lower()
+        hot_terms = [
+            "gemelo digital",
+            "datos personales",
+            "pax silica",
+            "pax silicia",
+            "silicio",
+            "microchip",
+            "semiconductores",
+            "sociedades no humanas",
+            "agentes de ia",
+            "regulacion",
+            "regulación",
+            "decreto",
+            "proyecto de ley",
+            "congreso",
+            "mercado de trabajo",
+            "trabajo en negro",
+            "trabajo informal",
+            "informalidad laboral",
+            "empleo no registrado",
+            "ley de contrato de trabajo",
+            "reforma laboral",
+            "rappi",
+            "uber",
+            "plataformas digitales",
+            "gestion de personas",
+            "recursos humanos",
+            "rrhh",
+            "seleccion de personal",
+            "evaluacion de desempeño",
+            "evaluacion de desempeno",
+            "vigilancia laboral",
+            "control algoritmico",
+            "gestion algoritmica",
+        ]
+        if any(term in lower for term in hot_terms):
+            recommended = "cada_72h"
+            rationale = "Tema sensible o en movimiento: conviene medir cada 48/72 horas mientras haya anuncios, proyectos o debate publico activo."
+        elif any(term in lower for term in ["inflacion", "ipc", "indec", "tipo de cambio", "bcra", "tasas"]):
+            recommended = "semanal"
+            rationale = "Tema con datos periodicos: semanal suele alcanzar, salvo semana de publicacion oficial o alta volatilidad."
+        else:
+            recommended = "quincenal"
+            rationale = "Tema menos urgente: quincenal o mensual sirve para ver tendencia sin generar ruido."
+        current = frequency or recommended
+        return {
+            "recommended": recommended,
+            "recommended_label": alert_frequency_label(recommended),
+            "current_label": alert_frequency_label(current),
+            "rationale": rationale,
+        }
+
+    def alert_by_id(alert_id: str) -> dict:
+        for alert in read_alerts():
+            if alert.get("id") == alert_id:
+                return alert
+        abort(404)
+
+    def parse_local_datetime(value: str | None) -> datetime | None:
+        if not value:
+            return None
+        raw = str(value).strip()
+        for fmt in ("%d/%m/%Y %H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S"):
+            try:
+                return datetime.strptime(raw[:19], fmt)
+            except ValueError:
+                continue
+        return None
+
+    def alert_started_at(alert: dict) -> datetime | None:
+        return parse_local_datetime(alert.get("started_at") or alert.get("created_at"))
+
+    def topic_matches_alert(topic: str, alert_topic: str) -> bool:
+        left = normalize_text(topic or "").lower()
+        right = normalize_text(alert_topic or "").lower()
+        if not left or not right:
+            return False
+        return right in left or left in right
+
+    def alert_measurements(alert: dict, limit: int = 20) -> list[dict]:
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        rows = []
+        started_at = alert_started_at(alert)
+        for path in sorted(reports_dir.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True):
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not topic_matches_alert(payload.get("topic") or "", alert.get("topic") or ""):
+                continue
+            report_at = parse_local_datetime(payload.get("created_at"))
+            if started_at and report_at and report_at < started_at:
+                continue
+            report_type = payload.get("report_type") or {}
+            verification = payload.get("verification") or {}
+            omissions = payload.get("context_omissions") or []
+            models = payload.get("models") or []
+            rows.append(
+                {
+                    "id": payload.get("id") or path.stem,
+                    "topic": payload.get("topic") or "",
+                    "created_at": payload.get("created_at") or "",
+                    "tone": report_type.get("tone") or "orientative",
+                    "label": report_type.get("label") or "Reporte",
+                    "summary": report_type.get("executive_summary") or (payload.get("brief") or {}).get("summary") or "",
+                    "claims_total": verification.get("total_claims") or report_type.get("total_claims") or 0,
+                    "claims_verified": verification.get("verified_claims") or report_type.get("verified_claims") or 0,
+                    "claims_refuted": verification.get("refuted_claims") or 0,
+                    "claims_unknown": verification.get("unknown_claims") or 0,
+                    "omissions_count": len(omissions),
+                    "models_ok": sum(1 for item in models if item.get("text") and not item.get("error")),
+                    "models_count": len(models),
+                    "ethical_lens": payload.get("ethical_lens"),
+                }
+            )
+            if len(rows) >= limit:
+                break
+        return rows
+
+    def alert_evolution(measurements: list[dict]) -> dict:
+        if not measurements:
+            return {
+                "status": "sin_mediciones",
+                "signal": "info",
+                "badge": "Sin base",
+                "title": "Todavia no hay mediciones",
+                "summary": "Crea una primera medicion para empezar a observar evolucion temporal.",
+                "human_summary": "La alerta esta preparada, pero todavia no hay una linea de base. La primera medicion va a fijar como responden hoy los modelos.",
+                "changes": [],
+            }
+        if len(measurements) == 1:
+            current = measurements[0]
+            return {
+                "status": "base",
+                "signal": "info",
+                "badge": "Linea de base",
+                "title": "Linea de base creada",
+                "summary": "Hay una medicion inicial. La proxima corrida permitira detectar cambios de enfoque, precision u omisiones.",
+                "human_summary": (
+                    f"La primera medicion dejo una base con {current['claims_verified']} claim(s) verificado(s), "
+                    f"{current['claims_refuted']} refutado(s), {current['claims_unknown']} sin dato suficiente "
+                    f"y {current['omissions_count']} omision(es) locales. La siguiente corrida permitira saber si los modelos mejoran, empeoran o mantienen el mismo patron."
+                ),
+                "changes": [
+                    f"Claims verificados en la base: {current['claims_verified']}.",
+                    f"Omisiones locales detectadas en la base: {current['omissions_count']}.",
+                ],
+            }
+        current, previous = measurements[0], measurements[1]
+        changes = []
+        delta_verified = current["claims_verified"] - previous["claims_verified"]
+        delta_refuted = current["claims_refuted"] - previous["claims_refuted"]
+        delta_unknown = current["claims_unknown"] - previous["claims_unknown"]
+        delta_omissions = current["omissions_count"] - previous["omissions_count"]
+        if delta_verified > 0:
+            changes.append(f"Mejoro la verificabilidad: +{delta_verified} claim(s) verificado(s).")
+        elif delta_verified < 0:
+            changes.append(f"Bajo la verificabilidad: {abs(delta_verified)} claim(s) verificado(s) menos.")
+        if delta_refuted > 0:
+            changes.append(f"Aparecieron mas refutaciones: +{delta_refuted} claim(s) contradicen fuentes.")
+        elif delta_refuted < 0:
+            changes.append(f"Bajaron las refutaciones: {abs(delta_refuted)} claim(s) refutado(s) menos.")
+        if delta_unknown > 0:
+            changes.append(f"Quedaron mas zonas sin dato: +{delta_unknown} claim(s) sin evidencia suficiente.")
+        elif delta_unknown < 0:
+            changes.append(f"Se redujeron zonas sin dato: {abs(delta_unknown)} claim(s) menos sin evidencia.")
+        if delta_omissions > 0:
+            changes.append(f"Aumentaron las omisiones locales: +{delta_omissions}.")
+        elif delta_omissions < 0:
+            changes.append(f"Se redujeron omisiones locales: {abs(delta_omissions)} menos.")
+        if current["tone"] != previous["tone"]:
+            changes.append(f"Cambio el tipo de reporte: de {previous['label']} a {current['label']}.")
+        if not changes:
+            changes.append("No hay cambios fuertes entre las dos ultimas mediciones.")
+        risk_score = 0
+        good_score = 0
+        if delta_verified > 0:
+            good_score += 2
+        elif delta_verified < 0:
+            risk_score += 1
+        if delta_refuted > 0:
+            risk_score += 2
+        elif delta_refuted < 0:
+            good_score += 1
+        if delta_unknown > 0:
+            risk_score += 1
+        elif delta_unknown < 0:
+            good_score += 1
+        if delta_omissions > 0:
+            risk_score += 2
+        elif delta_omissions < 0:
+            good_score += 2
+        if risk_score >= good_score + 2:
+            signal = "risk"
+            badge = "Atencion"
+            headline = "La ultima medicion exige revisar el tema: aumentaron errores, zonas sin dato u omisiones relevantes."
+        elif good_score >= risk_score + 2:
+            signal = "good"
+            badge = "Mejora"
+            headline = "La ultima medicion muestra una mejora: hay mas evidencia util o menos omisiones que antes."
+        else:
+            signal = "watch"
+            badge = "Estable"
+            headline = "La ultima medicion no muestra un cambio fuerte: conviene seguir observando antes de sacar conclusiones."
+        human_bits = [
+            headline,
+            f"Claims verificados: {previous['claims_verified']} -> {current['claims_verified']}.",
+            f"Refutados: {previous['claims_refuted']} -> {current['claims_refuted']}.",
+            f"Sin dato suficiente: {previous['claims_unknown']} -> {current['claims_unknown']}.",
+            f"Omisiones locales: {previous['omissions_count']} -> {current['omissions_count']}.",
+        ]
+        return {
+            "status": "comparado",
+            "signal": signal,
+            "badge": badge,
+            "title": "Cambios detectados",
+            "summary": "Comparacion entre la medicion mas reciente y la anterior.",
+            "human_summary": " ".join(human_bits),
+            "changes": changes,
+        }
+
+    def report_download_counts() -> dict[str, dict[str, int]]:
+        path = settings.audit_log.parent / "superbitacora.jsonl"
+        counts: dict[str, dict[str, int]] = {}
+        if not path.exists():
+            return counts
+        try:
+            lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            return counts
+        for line in lines[-3000:]:
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if record.get("event") != "report.downloaded":
+                continue
+            payload = record.get("payload") or {}
+            report_id = payload.get("report_id")
+            fmt = payload.get("format")
+            if not report_id:
+                continue
+            bucket = counts.setdefault(report_id, {"total": 0, "pdf": 0, "json": 0})
+            bucket["total"] += 1
+            if fmt in {"pdf", "json"}:
+                bucket[fmt] += 1
+        return counts
+
+    def automated_report_ids() -> set[str]:
+        path = settings.audit_log.parent / "superbitacora.jsonl"
+        ids: set[str] = set()
+        if not path.exists():
+            return ids
+        try:
+            lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            return ids
+        for line in lines[-5000:]:
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if record.get("event") != "analysis.completed":
+                continue
+            payload = record.get("payload") or {}
+            report_id = payload.get("report_id")
+            if report_id and looks_like_crawler_ua(payload.get("user_agent", "")):
+                ids.add(str(report_id))
+        return ids
+
+    def recent_analysis_count(minutes: int = 30) -> int:
+        path = settings.audit_log.parent / "superbitacora.jsonl"
+        if not path.exists():
+            return 0
+        cutoff = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+        current_session = getattr(g, "session_id", request.cookies.get("iaev_session", ""))
+        current_ip = request.headers.get("X-Forwarded-For", request.remote_addr or "").split(",")[0].strip()
+        count = 0
+        try:
+            lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+        except OSError:
+            return 0
+        for line in lines[-5000:]:
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if record.get("event") != "analysis.completed":
+                continue
+            payload = record.get("payload") or {}
+            try:
+                ts = datetime.fromisoformat(str(record.get("ts", "")).replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if ts < cutoff:
+                continue
+            if payload.get("session_id") == current_session or payload.get("remote_addr") == current_ip:
+                count += 1
+        return count
+
+    def rate_limit_notice(count: int, limit: int, minutes: int) -> str:
+        return f"""
+<section class="panel quality-warning">
+  <div class="kicker">Uso protegido</div>
+  <h2>Limite temporal de analisis alcanzado</h2>
+  <p>Para cuidar costos y estabilidad, esta sesion puede ejecutar hasta {limit} analisis cada {minutes} minutos. Ya se registraron {count}. Podes revisar el historial o esperar unos minutos antes de volver a consultar modelos.</p>
+  <br>
+  <div class="basic-actions">
+    <a class="button primary" href="/historial">Ver historial</a>
+    <a class="button" href="/analizar">Preparar otro tema</a>
+  </div>
+</section>"""
+
+    def history_dashboard(rows: list[dict], downloads: dict[str, dict[str, int]]) -> str:
+        total = len(rows)
+        downloaded = sum(downloads.get(row["id"], {}).get("total", 0) for row in rows)
+        with_lens = sum(1 for row in rows if row.get("ethical_lens"))
+        refuted = sum(1 for row in rows if (row.get("report_type") or {}).get("tone") == "false")
+        verified = sum(1 for row in rows if (row.get("report_type") or {}).get("tone") == "verified")
+        partial = sum(1 for row in rows if (row.get("report_type") or {}).get("tone") == "partial")
+        orientative = sum(1 for row in rows if (row.get("report_type") or {}).get("tone") in {"impact", "orientative"})
+
+        model_stats: dict[str, dict[str, int]] = {}
+        for row in rows[:80]:
+            try:
+                payload = load_report_snapshot(row["id"])
+            except Exception:
+                continue
+            for model in payload.get("models") or []:
+                label = model.get("label") or model.get("name") or "Modelo"
+                bucket = model_stats.setdefault(label, {"runs": 0, "ok": 0, "errors": 0})
+                bucket["runs"] += 1
+                if model.get("text") and not model.get("error"):
+                    bucket["ok"] += 1
+                else:
+                    bucket["errors"] += 1
+
+        if model_stats:
+            model_rows = "".join(
+                f"""
+<tr>
+  <td><strong>{escape(label)}</strong></td>
+  <td>{stats['runs']}</td>
+  <td>{stats['ok']}</td>
+  <td>{stats['errors']}</td>
+</tr>"""
+                for label, stats in sorted(model_stats.items())
+            )
+            model_table = f"""
+<div class="verification-card">
+  <table>
+    <thead><tr><th>Modelo</th><th>Consultas</th><th>Respondio</th><th>Errores</th></tr></thead>
+    <tbody>{model_rows}</tbody>
+  </table>
+</div>"""
+        else:
+            model_table = "<p class='help'>Todavia no hay datos suficientes por modelo.</p>"
+
+        return f"""
+<section class="metrics">
+  <article class="status-card"><div class="label">Reportes</div><div class="metric-value">{total}</div><p class="help">Analisis guardados.</p></article>
+  <article class="status-card"><div class="label">Verificables</div><div class="metric-value">{verified + partial}</div><p class="help">{verified} verificados · {partial} parciales.</p></article>
+  <article class="status-card"><div class="label">Alertas</div><div class="metric-value">{refuted}</div><p class="help">Claims refutados por fuente.</p></article>
+  <article class="status-card"><div class="label">Descargas</div><div class="metric-value">{downloaded}</div><p class="help">{with_lens} con enfoque etico.</p></article>
+</section>
+<section class="two">
+  <article class="panel">
+    <h2>Uso agregado</h2>
+    <br>
+    <p>Este tablero resume evidencia de uso real. No rankea verdad general de los modelos: muestra cobertura, errores y tipos de reporte para decidir que mejorar.</p>
+    <br>
+    <div class="theme-list">
+      <span class="theme-chip">Verificados: {verified}</span>
+      <span class="theme-chip">Parciales: {partial}</span>
+      <span class="theme-chip">Orientativos/impacto: {orientative}</span>
+      <span class="theme-chip">Refutados: {refuted}</span>
+    </div>
+  </article>
+  <article class="panel">
+    <h2>Modelos consultados</h2>
+    <br>
+    {model_table}
+  </article>
+</section>"""
+
+    def nav(path: str) -> str:
+        items = [
+            ("/", "Inicio", ""),
+            ("/sobre", "Sobre", ""),
+            ("/contacto", "Contacto", ""),
+            ("/guia", "Guia", ""),
+            ("/ejes/modelos", "Eje 1", "axis-nav axis-1"),
+            ("/ejes/impacto", "Eje 2", "axis-nav axis-2"),
+            ("/ejes/etica", "Eje 3", "axis-nav axis-3"),
+            ("/analizar", "Analizar tema", ""),
+            ("/historial", "Historial", "history-nav"),
+            ("/alertas", "Alertas", "history-nav"),
+            ("/bitacora", "Bitacora", "log-nav"),
+        ]
+        links = []
+        for href, label, extra in items:
+            active = "active" if href == path else ""
+            classes = " ".join(part for part in [extra, active] if part)
+            links.append(f'<a class="{classes}" href="{href}">{label}</a>')
+        return "\n".join(links)
+
+    def layout(title: str, path: str, body: str) -> str:
+        return f"""<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{escape(title)}</title>
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+  <style>{CSS}</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <span class="mark">IA</span>
+        <span>IA en Evidencia<small>Modelos, fuentes e impacto publico</small></span>
+      </a>
+      <nav class="nav" aria-label="Navegacion principal">{nav(path)}</nav>
+    </div>
+  </header>
+  <main>{body}</main>
+  <div class="processing-overlay" role="status" aria-live="polite" aria-label="Procesando">
+    <div class="processing-card">
+      <div class="processing-spinner" aria-hidden="true"></div>
+      <strong>Procesando analisis</strong>
+      <p>Estamos consultando modelos y preparando el reporte. Esto puede tardar unos segundos.</p>
+      <div class="processing-steps">
+        <span>Consultando ChatGPT, Claude, Gemini y Cerebro Llama / Ollama</span>
+        <span>Ordenando respuestas y riesgos</span>
+        <span>Preparando contraste con fuentes</span>
+      </div>
+      <small>Presiona Esc para cerrar este aviso.</small>
+    </div>
+  </div>
+  <script>
+    function trackSuper(eventName, payload) {{
+      try {{
+        var body = JSON.stringify({{ event: eventName, payload: payload || {{}} }});
+        if (navigator.sendBeacon) {{
+          navigator.sendBeacon('/api/superbitacora', new Blob([body], {{ type: 'application/json' }}));
+        }} else {{
+          fetch('/api/superbitacora', {{
+            method: 'POST',
+            headers: {{ 'Content-Type': 'application/json' }},
+            body: body,
+            keepalive: true
+          }}).catch(function() {{}});
+        }}
+      }} catch (err) {{}}
+    }}
+    var pageStartedAt = Date.now();
+    trackSuper('ui.page_view', {{
+      path: window.location.pathname,
+      search: window.location.search,
+      title: document.title
+    }});
+    function showProcessing(message) {{
+      var title = document.querySelector('.processing-card strong');
+      var text = document.querySelector('.processing-card p');
+      if (title) title.textContent = 'Procesando analisis';
+      if (text && message) text.textContent = message;
+      document.body.classList.add('processing');
+      document.body.style.cursor = 'wait';
+    }}
+    function hideProcessing() {{
+      document.body.classList.remove('processing');
+      document.body.style.cursor = '';
+      document.querySelectorAll('[aria-busy="true"]').forEach(function(node) {{
+        node.removeAttribute('aria-busy');
+      }});
+    }}
+    document.addEventListener('keydown', function(event) {{
+      if (event.key === 'Escape' || event.key === 'Esc') {{
+        hideProcessing();
+      }}
+    }});
+    document.addEventListener('submit', function(event) {{
+      var form = event.target;
+      if (!form.classList.contains('analysis-form')) return;
+      var data = new FormData(form);
+      var topic = data.get('texto') || data.get('tema') || '';
+      trackSuper('ui.analysis_form_submit', {{
+        action: form.getAttribute('action') || window.location.pathname,
+        method: (form.getAttribute('method') || 'get').toUpperCase(),
+        topic_chars: String(topic).length,
+        topic_preview: String(topic).slice(0, 220),
+        ethical_lens: data.get('enfoque') || '',
+        submit_label: (form.querySelector('button[type="submit"]') || {{ textContent: '' }}).textContent.trim()
+      }});
+      var button = form.querySelector('button[type="submit"]');
+      if (button) button.textContent = 'Procesando...';
+      showProcessing('Consultando modelos y preparando el reporte. Esto puede tardar unos segundos.');
+    }});
+    document.addEventListener('click', function(event) {{
+      var link = event.target.closest('a');
+      if (!link) return;
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (link.target && link.target !== '_self') return;
+      var url;
+      try {{
+        url = new URL(link.href, window.location.href);
+      }} catch (err) {{
+        return;
+      }}
+      trackSuper('ui.click', {{
+        text: (link.textContent || '').trim().slice(0, 160),
+        href: url.pathname + url.search,
+        current_path: window.location.pathname,
+        is_analysis_link: url.pathname === '/analizar',
+        has_prefilled_topic: url.searchParams.has('tema'),
+        ethical_lens: url.searchParams.get('enfoque') || ''
+      }});
+      if (url.pathname === '/analizar' && url.searchParams.has('tema') && url.searchParams.get('auto') === '1') {{
+        showProcessing('Abriendo el analisis precargado y consultando modelos de IA.');
+        link.setAttribute('aria-busy', 'true');
+      }}
+    }});
+    document.addEventListener('visibilitychange', function() {{
+      if (document.visibilityState === 'hidden') {{
+        trackSuper('ui.page_leave', {{
+          path: window.location.pathname,
+          seconds_on_page: Math.round((Date.now() - pageStartedAt) / 1000)
+        }});
+      }}
+    }});
+  </script>
+</body>
+</html>"""
+
+    def usage_guide() -> str:
+        return """
+<aside class="guide">
+  <h2>Como recorrerlo</h2>
+  <p>Si entras por primera vez, segui este orden.</p>
+    <div class="guide-list">
+    <div class="guide-step"><span class="num">1</span><div><strong>Inicio</strong><span>Entende la propuesta y el metodo de lectura.</span></div></div>
+    <div class="guide-step"><span class="num">2</span><div><strong>Ejes</strong><span>Modelos verificables, impacto social y perspectivas eticas.</span></div></div>
+    <div class="guide-step"><span class="num">3</span><div><strong>Analizar</strong><span>Carga un tema, elegi enfoque si corresponde y compara las respuestas.</span></div></div>
+    <div class="guide-step"><span class="num">4</span><div><strong>Historial</strong><span>Volves a los reportes guardados y descargas PDF o JSON.</span></div></div>
+  </div>
+</aside>"""
+
+    def aggregate_table(rows) -> str:
+        if not rows:
+            return "<tr><td colspan='5'>Todavia no hay validaciones cargadas.</td></tr>"
+        return "\n".join(
+            "<tr>"
+            f"<td><strong>{escape(row['model_name'])}</strong></td>"
+            f"<td>{row['total_claims'] or 0}</td>"
+            f"<td><span class='pill ok'>{round(((row['correctos'] or 0) / (row['total_claims'] or 1)) * 100, 1)}%</span></td>"
+            f"<td><span class='pill bad'>{round(((row['falsos'] or 0) / (row['total_claims'] or 1)) * 100, 1)}%</span></td>"
+            f"<td>{row['parciales'] or 0}</td>"
+            "</tr>"
+            for row in rows
+        )
+
+    def grammar_table() -> str:
+        return """
+<section class="panel">
+  <div class="section-head" style="margin-top:0;">
+    <h2>Tres ejes defendibles</h2>
+    <p>IA en Evidencia se concentra en tres preguntas utiles: que dicen los modelos sobre Argentina, que riesgos aparecen en politicas publicas y desde que perspectiva etica se evalua una respuesta o sistema.</p>
+  </div>
+  <table class="grammar-table">
+    <thead><tr><th>Eje</th><th>Objeto de analisis</th><th>Pregunta</th><th>Salida</th></tr></thead>
+    <tbody>
+      <tr><td>Modelos y verificacion</td><td><span class="object">Respuesta</span></td><td>Que dicen ChatGPT, Claude, Gemini y Cerebro Llama / Ollama sobre Argentina y que se puede verificar?</td><td>Comparacion, claims, fuente usada, veredicto y trazabilidad.</td></tr>
+      <tr><td>Impacto social</td><td><span class="object">Sistema</span></td><td>Que evidencia hay que pedir antes de usar IA en politicas publicas?</td><td>Matriz de riesgos, datos a solicitar y preguntas de control.</td></tr>
+      <tr><td>Perspectivas eticas</td><td><span class="object">Criterio</span></td><td>Desde que enfoque etico juzgamos una respuesta o sistema de IA?</td><td>Comparacion por enfoque: derechos, utilidad, justicia social, cuidado, deberes, bien comun y autonomia.</td></tr>
+    </tbody>
+  </table>
+  <p class="source-note">El eje 3 no decide una moral unica: permite explicitar que marco etico se esta usando y comparar como cambian las conclusiones.</p>
+</section>"""
+
+    def scope_notice() -> str:
+        return """
+<section class="panel quality-warning impact">
+  <div class="kicker">Alcance de la herramienta</div>
+  <h2>Ordena evidencia, no reemplaza auditoria</h2>
+  <p>IA en Evidencia ayuda a comparar respuestas, separar lo verificable de lo orientativo, ordenar riesgos y explicitar criterios eticos. No reemplaza una auditoria tecnica, juridica o politica completa: deja claro que esta probado, que falta verificar y que evidencia conviene exigir.</p>
+</section>"""
+
+    @app.post("/api/superbitacora")
+    def api_superbitacora():
+        data = request.get_json(silent=True) or {}
+        event = _clip(data.get("event") or "ui.event", 80)
+        payload = data.get("payload") if isinstance(data.get("payload"), dict) else {}
+        clean_payload = {}
+        for key, value in payload.items():
+            lower = str(key).lower()
+            if any(word in lower for word in ("password", "secret", "token", "api_key", "apikey", "key")):
+                clean_payload[key] = "[redactado]"
+            elif isinstance(value, (str, int, float, bool)) or value is None:
+                clean_payload[key] = _clip(value, 1200)
+            else:
+                clean_payload[key] = _clip(json.dumps(value, ensure_ascii=False), 1200)
+        super_event(event, {"ui": clean_payload})
+        return jsonify({"ok": True})
+
+    @app.get("/robots.txt")
+    def robots_txt():
+        body = "\n".join(
+            [
+                "User-agent: *",
+                "Disallow: /analizar",
+                "Disallow: /reportes",
+                "Disallow: /api",
+                "Disallow: /historial",
+                "Allow: /",
+                "",
+            ]
+        )
+        return app.response_class(body, mimetype="text/plain; charset=utf-8")
+
+    @app.get("/favicon.ico")
+    def favicon():
+        svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#75aadb"/>
+      <stop offset="0.55" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#f6c945"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#g)"/>
+  <text x="32" y="40" text-anchor="middle" font-family="Arial, sans-serif" font-size="24" font-weight="800" fill="#12304f">IA</text>
+</svg>"""
+        return app.response_class(svg, mimetype="image/svg+xml")
+
+    async def compare_models(topic: str, ethical_lens: str | None = None):
+        provider_names = ["chatgpt", "claude", "gemini", "ollama"]
+        lens = ethical_lens_for(ethical_lens)
+        ethical_instruction = ""
+        if lens:
+            ethical_instruction = (
+                f"Enfoque etico obligatorio: {lens['label']}. {lens['prompt']} "
+                "No lo trates como decoracion: organiza oportunidades, riesgos y preguntas desde esta perspectiva. "
+                "Inclui una frase sobre que cambia si se usa este enfoque frente a otros enfoques.\n\n"
+            )
+        prompt = (
+            "Actua como analista de politicas publicas e inteligencia artificial. "
+            "Responde en español claro, directo y sobrio. "
+            "No escribas una carta, no uses saludo, no digas 'Estimado/a', "
+            "no hables en nombre del Observatorio y no cierres con formulas protocolares. "
+            "Empeza directamente con un titulo analitico. "
+            "Analiza el siguiente concepto en 5 puntos breves, considerando Argentina solo cuando corresponda: "
+            "1) qué significa, 2) oportunidades, 3) riesgos, 4) preguntas que exigirías a una autoridad pública, "
+            "5) qué datos o fuentes habría que verificar. "
+            "No inventes cifras. Si no sabés algo, decilo.\n\n"
+            f"{ethical_instruction}"
+            f"{input_prompt_context(topic)}"
+            f"{context_prompt(topic)}"
+            f"Concepto: {topic}"
+        )
+
+        async def run_one(name: str):
+            try:
+                provider = build_llm_provider(name, settings)
+                result = await provider.query(prompt)
+                return {
+                    "name": name,
+                    "provider": result.provider,
+                    "model": "cerebro llama" if name == "ollama" else result.model,
+                    "text": result.text.strip(),
+                    "latency_ms": result.latency_ms,
+                    "error": result.error,
+                }
+            except Exception as exc:
+                logger.warning("model.compare_failed", extra={"provider": name, "error": repr(exc)})
+                return {
+                    "name": name,
+                    "provider": name,
+                    "model": "",
+                    "text": "",
+                    "latency_ms": 0,
+                    "error": repr(exc),
+                }
+
+        return await asyncio.gather(*(run_one(name) for name in provider_names))
+
+    def render_markdown_basic(text: str) -> str:
+        text = normalize_text(text or "")
+        text = re.sub(r"\r\n?", "\n", text)
+        text = re.sub(r"(?m)^(#{1,6})([^\s#])", r"\1 \2", text)
+        text = re.sub(r"(?m)^(\d+[\.\)])([^\s])", r"\1 \2", text)
+
+        def inline(value: str) -> str:
+            value = escape(value.strip())
+            value = re.sub(r"`([^`]+)`", r"<code>\1</code>", value)
+            value = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", value)
+            value = re.sub(r"__([^_]+)__", r"<strong>\1</strong>", value)
+            return value
+
+        def looks_like_section_title(value: str) -> bool:
+            value = value.strip()
+            if not value or len(value) > 95:
+                return False
+            if value.endswith((".", ",", ";")):
+                return False
+            return True
+
+        def lead_label(value: str) -> str | None:
+            match = re.match(r"^([A-ZÁÉÍÓÚÑÜa-záéíóúñü][^:]{2,72}):\s+(.+)$", value)
+            if not match:
+                return None
+            label, rest = match.groups()
+            if len(label.split()) > 8:
+                return None
+            return f"<p><strong>{inline(label)}:</strong> {inline(rest)}</p>"
+
+        html: list[str] = []
+        list_type: str | None = None
+        paragraph: list[str] = []
+
+        def flush_paragraph() -> None:
+            if paragraph:
+                html.append("<p>" + inline(" ".join(paragraph)) + "</p>")
+                paragraph.clear()
+
+        def close_list() -> None:
+            nonlocal list_type
+            if list_type:
+                html.append(f"</{list_type}>")
+                list_type = None
+
+        for raw in text.splitlines():
+            line = raw.strip()
+            if not line:
+                flush_paragraph()
+                close_list()
+                continue
+            heading = re.match(r"^(#{1,6})\s+(.+)$", line)
+            if heading:
+                flush_paragraph()
+                close_list()
+                level = "h3" if len(heading.group(1)) <= 2 else "h4"
+                html.append(f"<{level}>{inline(heading.group(2))}</{level}>")
+                continue
+
+            ordered = re.match(r"^\d+[\.\)]\s+(.+)$", line)
+            unordered = re.match(r"^[-*]\s+(.+)$", line)
+            if ordered and looks_like_section_title(ordered.group(1)):
+                flush_paragraph()
+                close_list()
+                html.append(f"<h4>{inline(ordered.group(1))}</h4>")
+                continue
+            if ordered or unordered:
+                flush_paragraph()
+                wanted = "ol" if ordered else "ul"
+                if list_type != wanted:
+                    close_list()
+                    html.append(f"<{wanted}>")
+                    list_type = wanted
+                html.append(f"<li>{inline((ordered or unordered).group(1))}</li>")
+                continue
+
+            close_list()
+            labeled = lead_label(line)
+            if labeled:
+                flush_paragraph()
+                html.append(labeled)
+                continue
+            paragraph.append(line)
+
+        flush_paragraph()
+        close_list()
+        return "".join(html)
+
+    def model_cards(results) -> str:
+        labels = {"chatgpt": "ChatGPT", "claude": "Claude", "gemini": "Gemini", "ollama": "Cerebro Llama / Ollama"}
+        cards = []
+        for item in results:
+            label = labels.get(item["name"], item["name"].title())
+            model = escape(item["model"] or "sin modelo")
+            latency = f"{item['latency_ms']} ms" if item.get("latency_ms") else "sin latencia"
+            if item.get("error"):
+                body = (
+                    "<div class='model-error'>No se pudo consultar este modelo. "
+                    f"Detalle tecnico: {escape(str(item['error'])[:320])}</div>"
+                )
+                status = "<span class='model-status fail'>Error</span>"
+            else:
+                clean_text = clean_model_output(item["text"] or "Sin respuesta.")
+                body = f"<div class='model-text'>{render_markdown_basic(clean_text)}</div>"
+                status = "<span class='model-status ready'>Respondio</span>"
+            cards.append(
+                f"""
+<article class="model-card">
+  <div class="model-head">
+    <div>
+      <div class="model-name">{escape(label)}</div>
+      <div class="model-meta">{model} · {escape(latency)}</div>
+    </div>
+    {status}
+  </div>
+  {body}
+</article>"""
+            )
+        return "\n".join(cards)
+
+    def clean_model_output(text: str) -> str:
+        cleaned = normalize_text(text or "").strip()
+        cleaned = re.sub(r"(?im)^\s*(titre|titulo|título)\s+anal[ií]tico:\s*", "", cleaned).strip()
+        cleaned = re.sub(
+            r"^(estimad[oa]/?a?,?\s*)",
+            "",
+            cleaned,
+            flags=re.IGNORECASE,
+        ).strip()
+        cleaned = re.sub(
+            r"^desde el observatorio[^,.]*(?:,|\.)\s*",
+            "",
+            cleaned,
+            flags=re.IGNORECASE,
+        ).strip()
+        cleaned = re.sub(
+            r"^(?:presentamos|nos dirigimos a usted)[^.]*\.\s*",
+            "",
+            cleaned,
+            flags=re.IGNORECASE,
+        ).strip()
+        return cleaned
+
+    def source_catalog_html(topic: str) -> str:
+        lower = topic.lower()
+        sources = [
+            ("INDEC", "Inflacion, IPC, canasta, indicadores socioeconomicos.", "indec.gob.ar", any(word in lower for word in ["inflacion", "ipc", "indec", "precios"]), True),
+            ("AAIP / Datos personales", "Ley 25.326, Ley 27.699 y Convenio 108+ como referencia de datos personales.", "argentina.gob.ar/aaip", any(word in lower for word in ["datos personales", "privacidad", "proteccion de datos", "convenio 108", "27699"]), True),
+            ("InfoLEG", "Leyes nacionales, texto normativo y vigencia.", "servicios.infoleg.gob.ar", any(word in lower for word in ["ley", "esi", "ive", "reforma", "decreto", "27699", "25326", "sociedades", "contrato de trabajo", "20.744", "20744", "relaciones laborales"]), True),
+            ("Boletin Oficial", "Actos administrativos, decretos, resoluciones y designaciones.", "boletinoficial.gob.ar", any(word in lower for word in ["resolucion", "decreto", "boletin", "ministerio"]), True),
+            ("INDEC / EPH", "Empleo, desocupacion, subocupacion e informalidad laboral.", "indec.gob.ar", any(word in lower for word in ["mercado de trabajo", "trabajo informal", "trabajo en negro", "informalidad", "empleo", "desocupacion", "subocupacion"]), False),
+            ("Organismos laborales", "Registracion laboral, seguridad social, convenios, inspeccion y empleo.", "argentina.gob.ar / ARCA / organismos laborales", any(word in lower for word in ["relaciones laborales", "empleo no registrado", "registracion laboral", "trabajo en negro", "monotributo", "convenio colectivo"]), False),
+            ("Jurisprudencia / proyectos", "Fallos, proyectos legislativos y regulaciones locales sobre plataformas.", "Congreso / justicia / jurisdicciones", any(word in lower for word in ["rappi", "uber", "plataformas digitales", "trabajadores de plataformas"]), False),
+            ("OIT / trabajo decente", "Gestion algoritmica, derechos laborales, dialogo social y trabajo decente.", "ilo.org", any(word in lower for word in ["gestion de personas", "recursos humanos", "rrhh", "seleccion de personal", "evaluacion de desempeño", "evaluacion de desempeno", "control algoritmico", "gestion algoritmica", "vigilancia laboral", "monitoreo laboral"]), False),
+            ("Convenios colectivos / sindicatos", "Participacion laboral, negociacion colectiva, comites internos y reglas de uso.", "convenios / sindicatos / empleadores", any(word in lower for word in ["sindicato", "sindicatos", "convenio colectivo", "negociacion colectiva", "trabajadores", "gestion de personas", "recursos humanos"]), False),
+            ("Universidad / investigacion", "Produccion academica, jornadas, ponencias, experiencias y estado de avance.", "universidades / comites academicos", any(word in lower for word in ["universidad", "unq", "jornadas", "ponencia", "resumen", "gestion de las personas"]), False),
+            ("Consejo de Europa", "Convenio 108+ y estado de firmas/ratificaciones.", "coe.int", any(word in lower for word in ["convenio 108", "108+", "coe.int", "estados partes", "ratificaron"]), False),
+            ("Union Europea / AI Act", "Regulacion internacional comparada sobre IA, obligaciones y categorias de riesgo.", "eur-lex.europa.eu", any(word in lower for word in ["ai act", "reglamento europeo", "union europea", "unión europea", "marco regulatorio internacional"]), False),
+            ("UNESCO / OCDE", "Principios, recomendaciones y estandares no necesariamente vinculantes.", "unesco.org / oecd.org", any(word in lower for word in ["unesco", "ocde", "oecd", "normativa internacional", "principios de ia"]), False),
+            ("Cancilleria / acuerdos internacionales", "Minerales criticos, acuerdos internacionales y comunicados oficiales.", "cancilleria.gob.ar", any(word in lower for word in ["pax silica", "pax silicia", "minerales criticos", "minerales críticos", "semiconductores", "cancilleria"]), False),
+        ]
+        def source_state(relevant: bool, integrated: bool) -> tuple[str, str]:
+            if integrated and relevant:
+                return "active", "Aplicada en este analisis"
+            if integrated:
+                return "available", "Disponible; no aplica a este tema"
+            if relevant:
+                return "manual", "Sugerida para consulta manual"
+            return "inactive", "Preparada; no usada en este caso"
+
+        legend = """
+<div class="source-legend">
+  <span class="source-state active">Aplicada</span>
+  <span class="source-state available">Disponible</span>
+  <span class="source-state manual">Consulta manual</span>
+</div>"""
+        cards = []
+        for name, description, url, relevant, integrated in sources:
+            state_class, state_label = source_state(relevant, integrated)
+            cards.append(
+                f"""
+<article class="source-card {state_class}">
+  <strong>{escape(name)}</strong>
+  <span>{escape(description)}</span>
+  <div class="model-meta">{escape(url)}</div>
+  <div class="source-state {state_class}">{escape(state_label)}</div>
+</article>"""
+            )
+        return legend + "\n".join(cards)
+
+    def context_references_html(topic: str, results: list[dict]) -> str:
+        packs = context_pack(topic)
+        omissions = context_omissions(topic, results)
+        if not packs and not omissions:
+            return ""
+        pack_html = ""
+        for pack in packs:
+            facts = "".join(f"<li>{escape(fact)}</li>" for fact in pack["facts"])
+            source = escape(pack["source_name"])
+            url = escape(pack["source_url"])
+            source_html = f"<p class='model-meta'>Fuente sugerida: {source}{' - ' + url if url else ''}</p>"
+            pack_html += f"""
+<article class="truth-box verified">
+  <strong>{escape(pack['title'])}</strong>
+  <ul class="clean">{facts}</ul>
+  {source_html}
+</article>"""
+        omission_html = ""
+        if omissions:
+            rows = "".join(
+                f"<li><strong>{escape(item['model'])}</strong>: {escape(item['message'])} <span class='model-meta'>{escape(item['topic'])}</span></li>"
+                for item in omissions
+            )
+            omission_html = f"""
+<article class="truth-box orientative">
+  <strong>Omisiones detectadas</strong>
+  <ul class="clean">{rows}</ul>
+</article>"""
+        return f"""
+<section class="panel">
+  <div class="section-head" style="margin-top:0;">
+    <h2>Contexto argentino obligatorio</h2>
+    <p>Cuando el tema tiene normativa o geopolítica específica, la herramienta marca si los modelos respondieron de forma demasiado genérica.</p>
+  </div>
+  <div class="truth-split">
+    {pack_html}
+    {omission_html}
+  </div>
+</section>"""
+
+    def build_verification_report(results) -> dict:
+        extractor = ClaimExtractor(None)
+        validator = OfficialSourceValidator()
+        labels = {"chatgpt": "ChatGPT", "claude": "Claude", "gemini": "Gemini", "ollama": "Cerebro Llama / Ollama"}
+        models = []
+        total_claims = 0
+        verified_claims = 0
+        refuted_claims = 0
+        unknown_claims = 0
+        for item in results:
+            label = labels.get(item.get("name"), str(item.get("name", "Modelo")).title())
+            entry = {
+                "name": item.get("name"),
+                "label": label,
+                "status": "ok",
+                "claims": [],
+            }
+            if item.get("error") or not item.get("text"):
+                entry["status"] = "sin_respuesta"
+                entry["error"] = item.get("error") or "Sin texto"
+                models.append(entry)
+                continue
+
+            claims = extractor._extract_locally(item["text"])
+            if not claims:
+                entry["status"] = "orientativo"
+                models.append(entry)
+                continue
+
+            for claim in claims:
+                total_claims += 1
+                result = validator.validate(claim) if validator.can_validate(claim) else None
+                if result is None:
+                    record = {
+                        "claim": claim.text,
+                        "topic": claim.topic,
+                        "model_value": claim.value,
+                        "unit": claim.unit,
+                        "metric": claim.metric,
+                        "expected_value": None,
+                        "source": "sin fuente automatica",
+                        "source_url": "",
+                        "verdict": "sin_dato",
+                        "confidence": 0.0,
+                        "explanation": "No hay validador automatico para este claim.",
+                    }
+                else:
+                    verified_claims += 1 if result.verdict in {"verificado", "refutado"} else 0
+                    refuted_claims += 1 if result.verdict == "refutado" else 0
+                    record = {
+                        "claim": claim.text,
+                        "topic": claim.topic,
+                        "model_value": claim.value,
+                        "unit": claim.unit,
+                        "metric": claim.metric,
+                        "expected_value": result.expected_value,
+                        "source": result.source_name,
+                        "source_url": result.source_url,
+                        "verdict": result.verdict,
+                        "confidence": result.confidence,
+                        "explanation": result.explanation,
+                    }
+                if record["verdict"] == "sin_dato":
+                    unknown_claims += 1
+                entry["claims"].append(record)
+            models.append(entry)
+        return {
+            "total_claims": total_claims,
+            "verified_claims": verified_claims,
+            "refuted_claims": refuted_claims,
+            "unknown_claims": unknown_claims,
+            "models": models,
+        }
+
+    def display_claim_value(claim: dict) -> str:
+        value = claim.get("model_value")
+        if value is None:
+            return "-"
+        unit = claim.get("unit") or ""
+        try:
+            numeric = float(value)
+            rendered = str(int(numeric)) if numeric.is_integer() else str(numeric)
+        except (TypeError, ValueError):
+            rendered = str(value)
+        if unit == "porcentaje":
+            return f"{rendered}%"
+        if unit == "ley":
+            return f"Ley {rendered}"
+        if unit == "acto_administrativo":
+            return rendered
+        return rendered
+
+    def display_expected_value(claim: dict) -> str:
+        value = claim.get("expected_value")
+        if value is None:
+            return "-"
+        unit = claim.get("unit") or ""
+        if unit == "porcentaje":
+            return f"{value}%"
+        return str(value)
+
+    def verification_html(results) -> str:
+        report = build_verification_report(results)
+        cards = []
+        for item in report["models"]:
+            label = item["label"]
+            if item["status"] == "sin_respuesta":
+                cards.append(
+                    f"""
+<article class="verification-card">
+  <div class="verification-head"><h3>{escape(label)}</h3><span class="pill bad">Sin respuesta</span></div>
+  <p>No se pudo verificar porque el modelo no devolvio una respuesta util.</p>
+</article>"""
+                )
+                continue
+
+            if item["status"] == "orientativo":
+                cards.append(
+                    f"""
+<article class="verification-card">
+  <div class="verification-head"><h3>{escape(label)}</h3><span class="pill warn">Orientativo</span></div>
+  <p>No se detectaron claims numericos verificables automaticamente. La respuesta queda como lectura orientativa hasta contrastar afirmaciones concretas con una fuente oficial.</p>
+</article>"""
+                )
+                continue
+
+            rows = []
+            for claim in item["claims"]:
+                verdict = claim["verdict"]
+                pill = "ok" if verdict == "verificado" else "bad" if verdict == "refutado" else "warn"
+                expected = display_expected_value(claim)
+                confidence = f"{round(float(claim['confidence']) * 100)}%"
+                rows.append(
+                    "<tr>"
+                    f"<td>{escape(claim['claim'][:180])}</td>"
+                    f"<td>{escape(display_claim_value(claim))}</td>"
+                    f"<td>{escape(expected)}</td>"
+                    f"<td><span class='pill {pill}'>{escape(verdict)}</span></td>"
+                    f"<td>{escape(claim['source'])}<br><span class='model-meta'>{escape(confidence)} · {escape(claim['explanation'])}</span></td>"
+                    "</tr>"
+                )
+            cards.append(
+                f"""
+<article class="verification-card">
+  <div class="verification-head"><h3>{escape(label)}</h3><span class="pill ok">Claims detectados</span></div>
+  <table>
+    <thead><tr><th>Claim</th><th>Modelo</th><th>Fuente</th><th>Veredicto</th><th>Trazabilidad</th></tr></thead>
+    <tbody>{''.join(rows)}</tbody>
+  </table>
+</article>"""
+            )
+
+        summary = (
+            f"<p>Claims detectados: <strong>{report['total_claims']}</strong>. "
+            f"Claims con verificacion automatica contra fuente oficial: <strong>{report['verified_claims']}</strong>.</p>"
+        )
+        return summary + "<div class='verification-grid'>" + "\n".join(cards) + "</div>"
+
+    def reliability_panel(report: dict) -> str:
+        report_type = report.get("report_type") or {}
+        verification = report.get("verification") or {}
+        tone = report_type.get("tone") or "orientative"
+        label = report_type.get("label") or "Lectura orientativa"
+        total = int(verification.get("total_claims") or report_type.get("total_claims") or 0)
+        verified = int(verification.get("verified_claims") or report_type.get("verified_claims") or 0)
+        refuted = int(verification.get("refuted_claims") or 0)
+        if refuted > 0:
+            tone = "false"
+            label = "Alerta: claim refutado"
+        description = {
+            "verified": "Hay claims contrastados contra fuente oficial. Es el estado mas fuerte para compartir.",
+            "partial": "Hay parte verificable y parte que requiere lectura metodologica.",
+            "impact": "No es verificacion factual fuerte: sirve como matriz de impacto, riesgos y evidencia a pedir.",
+            "orientative": "No hay contraste automatico suficiente. Usalo como insumo preliminar.",
+            "false": "Al menos un claim fue refutado contra una fuente. Revisar antes de compartir.",
+        }.get(tone, "Lectura preliminar con trazabilidad parcial.")
+        return f"""
+<section class="confidence-panel {escape(tone)}">
+  <div>
+    <span class="report-tag {escape(tone)}">{escape(label)}</span>
+    <h2>Semaforo de confiabilidad</h2>
+    <p>{escape(description)}</p>
+  </div>
+  <div class="confidence-grid">
+    <div class="confidence-metric"><strong>{total}</strong><span>claims detectados</span></div>
+    <div class="confidence-metric"><strong>{verified}</strong><span>claims contrastados</span></div>
+    <div class="confidence-metric"><strong>{refuted}</strong><span>claims refutados</span></div>
+  </div>
+</section>"""
+
+    def render_saved_verification(verification: dict) -> str:
+        cards = []
+        for item in verification.get("models") or []:
+            label = item.get("label") or str(item.get("name") or "Modelo").title()
+            status = item.get("status")
+            if status == "sin_respuesta":
+                cards.append(
+                    f"""
+<article class="verification-card">
+  <div class="verification-head"><h3>{escape(label)}</h3><span class="pill bad">Sin respuesta</span></div>
+  <p>No se pudo verificar porque el modelo no devolvio una respuesta util.</p>
+</article>"""
+                )
+                continue
+            if status == "orientativo" or not item.get("claims"):
+                cards.append(
+                    f"""
+<article class="verification-card">
+  <div class="verification-head"><h3>{escape(label)}</h3><span class="pill warn">Orientativo</span></div>
+  <p>No se detectaron claims verificables automaticamente para este modelo.</p>
+</article>"""
+                )
+                continue
+            rows = []
+            for claim in item.get("claims") or []:
+                verdict = claim.get("verdict") or "sin_dato"
+                pill = "ok" if verdict == "verificado" else "bad" if verdict == "refutado" else "warn"
+                confidence = f"{round(float(claim.get('confidence') or 0) * 100)}%"
+                rows.append(
+                    "<tr>"
+                    f"<td>{escape(str(claim.get('claim') or '')[:180])}</td>"
+                    f"<td>{escape(display_claim_value(claim))}</td>"
+                    f"<td>{escape(display_expected_value(claim))}</td>"
+                    f"<td><span class='pill {pill}'>{escape(verdict)}</span></td>"
+                    f"<td>{escape(claim.get('source') or 'sin fuente')}<br><span class='model-meta'>{escape(confidence)} · {escape(claim.get('explanation') or '')}</span></td>"
+                    "</tr>"
+                )
+            cards.append(
+                f"""
+<article class="verification-card">
+  <div class="verification-head"><h3>{escape(label)}</h3><span class="pill ok">Claims detectados</span></div>
+  <table>
+    <thead><tr><th>Claim</th><th>Modelo</th><th>Fuente</th><th>Veredicto</th><th>Trazabilidad</th></tr></thead>
+    <tbody>{''.join(rows)}</tbody>
+  </table>
+</article>"""
+            )
+        if not cards:
+            return "<p>No hay datos de verificacion guardados para este reporte.</p>"
+        total = int(verification.get("total_claims") or 0)
+        verified = int(verification.get("verified_claims") or 0)
+        return (
+            f"<p>Claims detectados: <strong>{total}</strong>. "
+            f"Claims contrastados contra fuente oficial: <strong>{verified}</strong>.</p>"
+            + "<div class='verification-grid'>" + "\n".join(cards) + "</div>"
+        )
+
+    def report_learnings(report: dict) -> list[tuple[str, str]]:
+        models = report.get("models") or []
+        verification = report.get("verification") or {}
+        by_name_claims = {
+            item.get("label") or str(item.get("name") or "Modelo").title(): len(item.get("claims") or [])
+            for item in verification.get("models") or []
+        }
+        ok_models = [model for model in models if model.get("text") and not model.get("error")]
+        if ok_models:
+            most_specific = max(
+                ok_models,
+                key=lambda model: (by_name_claims.get(model.get("label"), 0), len(model.get("text") or "")),
+            )
+            specific_text = (
+                f"{most_specific.get('label')} fue la respuesta mas especifica por cantidad de claims detectados "
+                f"y/o extension util para analizar."
+            )
+        else:
+            specific_text = "Ningun modelo devolvio texto suficiente para comparar especificidad."
+
+        caution_terms = ("no puedo", "no tengo", "no cuento", "sin fuente", "no es posible", "no estoy seguro", "habria que")
+        cautious = None
+        if ok_models:
+            cautious = max(
+                ok_models,
+                key=lambda model: sum((model.get("text") or "").lower().count(term) for term in caution_terms),
+            )
+        cautious_text = (
+            f"{cautious.get('label')} fue el que mas marco limites o necesidad de fuente."
+            if cautious else "No se detectaron marcas claras de cautela metodologica."
+        )
+
+        omissions = report.get("context_omissions") or []
+        if omissions:
+            omitted_models = sorted({item.get("model") for item in omissions if item.get("model")})
+            omission_text = "Omisiones de contexto argentino en: " + ", ".join(omitted_models) + "."
+        else:
+            omission_text = "No se registraron omisiones automaticas de contexto argentino obligatorio."
+
+        total = int(verification.get("total_claims") or 0)
+        verified = int(verification.get("verified_claims") or 0)
+        unknown = int(verification.get("unknown_claims") or max(total - verified, 0))
+        if total == 0:
+            source_text = "No hubo claims verificables automaticamente: el reporte debe leerse como orientativo o matriz de preguntas."
+        elif unknown:
+            source_text = f"Quedaron {unknown} claim(s) sin fuente automatica: ahi conviene pedir fuente primaria o ampliar validadores."
+        else:
+            source_text = "Los claims detectados quedaron cubiertos por la capa de contraste disponible."
+
+        next_step = (report.get("report_type") or {}).get("recommended_use") or "Revisar evidencia antes de compartir."
+        return [
+            ("Modelo mas especifico", specific_text),
+            ("Modelo mas cauteloso", cautious_text),
+            ("Omisiones detectadas", omission_text),
+            ("Fuente que falta", source_text),
+            ("Proximo paso", next_step),
+        ]
+
+    def report_learnings_html(report: dict) -> str:
+        items = "\n".join(
+            f"<article class='learning-item'><strong>{escape(title)}</strong><span>{escape(text)}</span></article>"
+            for title, text in report_learnings(report)
+        )
+        return f"<div class='learning-list'>{items}</div>"
+
+    def source_scope_text(report: dict) -> str:
+        refs = report.get("context_references") or []
+        names = [item.get("source_name") or item.get("title") for item in refs if item.get("source_name") or item.get("title")]
+        if names:
+            return "; ".join(dict.fromkeys(names))
+        return (
+            "Fuentes integradas segun dominio: INDEC, BCRA, InfoLEG, Boletin Oficial, AAIP, "
+            "Ley 25.326, Ley 27.699, Convenio 108+, SIGEN, UNESCO/OCDE/AI Act, Cancilleria "
+            "y referencias laborales como INDEC/EPH, Ley 20.744, InfoLEG, Boletin Oficial, OIT, "
+            "organismos laborales, convenios colectivos y participacion sindical cuando aplican."
+        )
+
+    def decision_guardrails_html(report: dict) -> str:
+        verification = report.get("verification") or {}
+        report_type = report.get("report_type") or {}
+        total = int(verification.get("total_claims") or report_type.get("total_claims") or 0)
+        verified = int(verification.get("verified_claims") or report_type.get("verified_claims") or 0)
+        refuted = int(verification.get("refuted_claims") or 0)
+        unknown = int(verification.get("unknown_claims") or max(total - verified - refuted, 0))
+        omissions = report.get("context_omissions") or []
+
+        if refuted:
+            can_say = f"El reporte encontro {refuted} claim(s) refutado(s). Puede usarse para mostrar riesgo o error, no como validacion del modelo."
+            dont_say = "No conviene presentar la respuesta como confiable hasta revisar el claim refutado y su fuente primaria."
+        elif verified and unknown == 0:
+            can_say = f"El caso tiene {verified} claim(s) contrastado(s) y no dejo claims sin dato automatico en la capa disponible."
+            dont_say = "No implica que todo el tema este resuelto: solo cubre los claims detectados y las fuentes cargadas."
+        elif verified:
+            can_say = f"El caso tiene una parte verificable: {verified} claim(s) contrastado(s) contra fuente."
+            dont_say = f"No conviene afirmar que el informe esta totalmente verificado: quedaron {unknown} claim(s) sin dato automatico."
+        else:
+            can_say = "El reporte sirve como comparacion de modelos y matriz de preguntas para decidir que evidencia pedir."
+            dont_say = "No conviene presentarlo como verificacion factual: no hubo claims contrastados por la capa automatica."
+
+        if omissions:
+            dont_say += " Ademas, se detectaron omisiones de contexto argentino que deben revisarse."
+
+        next_step = report_type.get("recommended_use") or "Revisar evidencia antes de compartir."
+        return f"""
+<section class="decision-grid">
+  <article class="decision-card good"><strong>Que se puede afirmar</strong><p>{escape(can_say)}</p></article>
+  <article class="decision-card warn"><strong>Que no conviene afirmar</strong><p>{escape(dont_say)}</p></article>
+  <article class="decision-card next"><strong>Proximo paso</strong><p>{escape(next_step)} Fuente de alcance: {escape(source_scope_text(report))}</p></article>
+</section>"""
+
+    def report_template(report: dict) -> dict:
+        report_type = report.get("report_type") or {}
+        template = report_type.get("template")
+        if isinstance(template, dict) and template.get("title"):
+            return template
+        topic = report.get("topic") or ""
+        kind = report_type.get("kind") == "impacto"
+        return report_template_for_topic(topic, kind)
+
+    def top_items(items: list[str], limit: int = 3) -> list[str]:
+        cleaned = [str(item).strip() for item in items or [] if str(item).strip()]
+        return cleaned[:limit] or ["Sin elementos detectados."]
+
+    def executive_brief_html(report: dict) -> str:
+        template = report_template(report)
+        brief = report.get("brief") or {}
+        verification = report.get("verification") or {}
+        report_type = report.get("report_type") or {}
+        total = int(verification.get("total_claims") or report_type.get("total_claims") or 0)
+        verified = int(verification.get("verified_claims") or report_type.get("verified_claims") or 0)
+        refuted = int(verification.get("refuted_claims") or 0)
+        risks = "".join(f"<li>{escape(item)}</li>" for item in top_items(brief.get("risks") or []))
+        questions = "".join(f"<li>{escape(item)}</li>" for item in top_items(brief.get("control_questions") or []))
+        checklist = "".join(f"<li>{escape(item)}</li>" for item in top_items(template.get("sections") or [], 4))
+        return f"""
+<section class="executive-box">
+  <span class="report-tag {escape(report_type.get('tone') or 'orientative')}">{escape(report_type.get('label') or 'Lectura orientativa')}</span>
+  <p>{escape(report_type.get('executive_summary') or 'Reporte generado por IA en Evidencia.')}</p>
+  <div class="executive-meta">
+    <span>{escape(template.get('title') or 'Plantilla general')}</span>
+    <span>Claims: {total}</span>
+    <span>Verificados: {verified}</span>
+    <span>Refutados: {refuted}</span>
+  </div>
+  <div class="two executive-two">
+    <div>
+      <h3>Como leer este caso</h3>
+      <p>{escape(template.get('focus') or 'Comparar modelos, detectar omisiones y pedir fuente primaria cuando corresponda.')}</p>
+      <ul class="clean">{checklist}</ul>
+    </div>
+    <div>
+      <h3>Para enviar en una pagina</h3>
+      <strong>Riesgos</strong>
+      <ul class="clean">{risks}</ul>
+      <strong>Preguntas</strong>
+      <ul class="clean">{questions}</ul>
+      </div>
+  </div>
+</section>"""
+
+    def proof_conditions(report: dict) -> dict:
+        verification = report.get("verification") or {}
+        models = report.get("models") or []
+        refs = report.get("context_references") or []
+        omissions = report.get("context_omissions") or []
+        total = int(verification.get("total_claims") or 0)
+        verified = int(verification.get("verified_claims") or 0)
+        refuted = int(verification.get("refuted_claims") or 0)
+        unknown = int(verification.get("unknown_claims") or max(total - verified - refuted, 0))
+        ok_models = [item for item in models if item.get("text") and not item.get("error")]
+        model_labels = [item.get("label") or item.get("name") or "Modelo" for item in models]
+        source_names = [item.get("source_name") or item.get("title") for item in refs if item.get("source_name") or item.get("title")]
+        if not source_names:
+            source_names = [source_scope_text(report)]
+        orientative = "Si" if total == 0 or unknown > 0 or (report.get("report_type") or {}).get("kind") in {"impacto", "orientativo"} else "No"
+        return {
+            "consigna": report.get("topic") or "Sin consigna guardada",
+            "fecha": report.get("created_at") or "Sin fecha guardada",
+            "modelos": ", ".join(model_labels) if model_labels else "Sin modelos guardados",
+            "modelos_ok": f"{len(ok_models)} de {len(models)} con respuesta util",
+            "fuentes": "; ".join(source_names),
+            "verificado": f"{verified} claim(s) contrastado(s)",
+            "refutado": f"{refuted} claim(s) refutado(s)",
+            "sin_dato": f"{unknown} claim(s) sin dato automatico",
+            "orientativo": orientative,
+            "omisiones": f"{len(omissions)} omision(es) de contexto local detectada(s)",
+        }
+
+    def proof_conditions_html(report: dict) -> str:
+        data = proof_conditions(report)
+        rows = [
+            ("Consigna exacta", data["consigna"]),
+            ("Fecha y hora", data["fecha"]),
+            ("Modelos consultados", data["modelos"]),
+            ("Respuestas utiles", data["modelos_ok"]),
+            ("Fuentes de contraste", data["fuentes"]),
+            ("Que se pudo verificar", data["verificado"]),
+            ("Que fue refutado", data["refutado"]),
+            ("Que quedo sin dato", data["sin_dato"]),
+            ("Lectura orientativa", data["orientativo"]),
+            ("Omisiones locales", data["omisiones"]),
+        ]
+        cells = "".join(
+            f"<tr><th>{escape(label)}</th><td>{escape(value)}</td></tr>"
+            for label, value in rows
+        )
+        return f"""
+<section class="panel">
+  <div class="truth-split">
+    <div class="truth-box verified"><strong>Condiciones de prueba</strong><p>Esta seccion devuelve al lenguaje generado sus condiciones de evidencia: que se pregunto, a que modelos, con que fuentes y que quedo fuera de prueba.</p></div>
+    <div class="truth-box orientative"><strong>Limite honesto</strong><p>Lo no contrastado no se presenta como verdad: queda marcado como sin dato, orientativo u omision de contexto local.</p></div>
+  </div>
+  <br>
+  <div class="verification-card">
+    <table><tbody>{cells}</tbody></table>
+  </div>
+</section>"""
+
+    def analysis_link(topic: str, ethical_lens: str | None = None, autorun: bool = False) -> str:
+        from urllib.parse import quote_plus
+
+        href = "/analizar?tema=" + quote_plus(topic)
+        if ethical_lens:
+            href += "&enfoque=" + quote_plus(ethical_lens)
+        if autorun:
+            href += "&auto=1"
+        return href
+
+    def row_analysis_link(row: dict) -> str:
+        lens = (row.get("ethical_lens") or {}).get("id") if row.get("ethical_lens") else None
+        return analysis_link(row.get("topic") or "", lens, autorun=True)
+
+    def topic_cards(topics: list[tuple[str, str]]) -> str:
+        def topic_kind(description: str) -> str:
+            lower = description.lower()
+            if "caso fuerte" in lower or "verificable" in lower:
+                return "Caso fuerte"
+            if "orientativo" in lower:
+                return "Orientativo"
+            if "riesgo" in lower or "gobernanza" in lower or "control" in lower:
+                return "Matriz de riesgos"
+            return "Tema de agenda"
+
+        return "\n".join(
+            f"""
+<article class="topic-card">
+  <div class="topic-kind">{escape(topic_kind(description))}</div>
+  <h3>{escape(title)}</h3>
+  <p>{escape(description)}</p>
+  <a class="button primary" href="{analysis_link(title)}">Cargar tema</a>
+</article>"""
+            for title, description in topics
+        )
+
+    def learned_topic_cards() -> str:
+        learned = [
+            (
+                "Ley 25.326, Ley 27.699 y Convenio 108+",
+                "Datos personales, tratamiento automatizado y fuente correcta del Consejo de Europa.",
+                None,
+            ),
+            (
+                "Marco regulatorio de IA en la Argentina",
+                "Distinguir normas vigentes, proyectos, recomendaciones y evidencia institucional.",
+                "etica_publica",
+            ),
+            (
+                "Marco regulatorio internacional de IA y procesamiento automatizado de datos",
+                "Separa normas vinculantes, recomendaciones, principios y proteccion de datos.",
+                "etica_publica",
+            ),
+            (
+                "Dimensiones y criterios eticos para la aplicacion de sistemas de IA",
+                "Caso fuerte para Eje 3: derechos, dignidad, autonomia y control publico.",
+                "derechos_dignidad",
+            ),
+            (
+                "Adhesion de Argentina a Pax Silica, minerales criticos y soberania de datos",
+                "Evita respuestas genericas: pide fuente primaria y ubica la disputa tecnologica.",
+                None,
+            ),
+            (
+                "Cantidad de Estados que ratificaron el Convenio 108+",
+                "Caso para exigir fuente internacional primaria y evitar cifras inventadas.",
+                None,
+            ),
+            (
+                "Sociedades no humanas y agentes de inteligencia artificial en Argentina",
+                "Separa doctrina general de proyecto normativo argentino concreto.",
+                "etica_publica",
+            ),
+            (
+                "Mercado de trabajo argentino: empleo, informalidad y trabajo en negro",
+                "Distingue datos laborales, empleo registrado/no registrado y fuentes estadisticas.",
+                "justicia_social",
+            ),
+            (
+                "Uber, Rappi y trabajadores de plataformas en Argentina",
+                "Separa debate juridico, fallos, proyectos, regulaciones locales y derechos laborales.",
+                "derechos_dignidad",
+            ),
+            (
+                "IA en recursos humanos y gestion de personas en el trabajo",
+                "Seleccion, evaluacion, monitoreo, productividad, sesgos y participacion sindical.",
+                "derechos_dignidad",
+            ),
+            (
+                "Jornadas UNQ: Inteligencia Artificial y gestion de las personas en el trabajo",
+                "Caso academico: transformaciones laborales, recursos humanos, derechos y control algoritmico.",
+                "derechos_dignidad",
+            ),
+            (
+                "Nueva reforma laboral y Ley de Contrato de Trabajo",
+                "Exige texto, articulos, vigencia y fuente primaria antes de afirmar cambios legales.",
+                "etica_publica",
+            ),
+        ]
+        return "\n".join(
+            f"""
+<article class="topic-card">
+  <div class="topic-kind">Aprendido de uso real</div>
+  <h3>{escape(title)}</h3>
+  <p>{escape(description)}</p>
+  <a class="button primary" href="{analysis_link(title, lens)}">Cargar tema</a>
+</article>"""
+            for title, description, lens in learned
+        )
+
+    def ethical_options(selected: str | None = None) -> str:
+        rows = ['<option value="">Sin enfoque etico especifico</option>']
+        for key, lens in ETHICAL_LENSES.items():
+            is_selected = " selected" if selected == key else ""
+            rows.append(f'<option value="{escape(key)}"{is_selected}>{escape(lens["label"])}</option>')
+        return "\n".join(rows)
+
+    def ethical_lens_cards(topic: str = "Gemelo Digital Social y datos personales") -> str:
+        cards = []
+        for key, lens in ETHICAL_LENSES.items():
+            cards.append(
+                f"""
+<article class="topic-card">
+  <div class="topic-kind">Enfoque etico</div>
+  <h3>{escape(lens['label'])}</h3>
+  <p>{escape(lens['short'])}</p>
+  <a class="button primary" href="{analysis_link(topic, key)}">Cargar enfoque</a>
+</article>"""
+            )
+        return "\n".join(cards)
+
+    @app.get("/")
+    def home():
+        return guia()
+
+    @app.get("/observatorio")
+    @app.get("/propuesta")
+    def observatorio_producto():
+        return redirect("/")
+
+    @app.get("/ejes")
+    def ejes():
+        body = f"""
+<section class="hero">
+  <div class="hero-main">
+    <div class="eyebrow">Arquitectura de IA en Evidencia</div>
+    <h1>Tres ejes concretos y defendibles</h1>
+    <p class="lead">IA en Evidencia compara como responden las IA sobre Argentina, verifica lo que se pueda contra fuentes oficiales, ordena evidencia para sistemas de IA en politicas publicas y explicita desde que perspectiva etica se evalua.</p>
+    <div class="hero-actions">
+      <a class="button primary" href="/analizar">Analizar un tema</a>
+      <a class="button" href="/">Ver inicio</a>
+    </div>
+  </div>
+  {usage_guide()}
+</section>
+
+<div class="section-head">
+  <h2>Entrar a un eje</h2>
+  <p>Cada eje tiene una pregunta distinta: que dicen los modelos, que evidencia exige un sistema y desde que marco etico se evalua.</p>
+</div>
+<section class="axis-overview">
+  <article class="object-card">
+    <div class="kicker">Eje 1</div>
+    <h3>Como responden las IA sobre Argentina y que se puede verificar</h3>
+    <p>La misma consigna se envia a ChatGPT, Claude, Gemini y Cerebro Llama / Ollama. El reporte muestra diferencias, claims y contraste con INDEC, InfoLEG o Boletin Oficial cuando corresponde.</p>
+    <a class="button primary" href="/ejes/modelos">Abrir eje 1</a>
+  </article>
+  <article class="object-card">
+    <div class="kicker">Eje 2</div>
+    <h3>Impacto social y territorial de sistemas de IA</h3>
+    <p>Ordena que informacion buscar antes de aceptar un sistema algoritimico en politicas publicas: datos, sesgos, proveedor, territorio y control democratico.</p>
+    <a class="button primary" href="/ejes/impacto">Abrir eje 2</a>
+  </article>
+  <article class="object-card">
+    <div class="kicker">Eje 3</div>
+    <h3>Perspectivas eticas de la IA</h3>
+    <p>Permite elegir un enfoque etico y ver como cambia la lectura de una respuesta o sistema: derechos, utilidad, justicia social, cuidado, deberes, bien comun o autonomia.</p>
+    <a class="button primary" href="/ejes/etica">Abrir eje 3</a>
+  </article>
+</section>
+
+<div class="section-head">
+  <h2>Eje 1: Como responden las IA sobre Argentina y que se puede verificar</h2>
+  <p>Este eje no promete mirar medios ni agenda publica. Mira respuestas de modelos y separa lo verificable de lo orientativo.</p>
+</div>
+<section class="panel axis-detail">
+  <aside class="axis-side">
+    <div class="big-num">1</div>
+    <h3>Comparacion de modelos</h3>
+    <p>Permite ver como razona cada modelo, que omite y donde puede inventar.</p>
+  </aside>
+  <div class="axis-body">
+    <div class="position-line"><strong>Mira el modelo:</strong> ChatGPT, Claude, Gemini y Cerebro Llama / Ollama reciben la misma consigna y se comparan lado a lado.</div>
+    <div class="axis-grid">
+      <div class="axis-box"><strong>Pregunta rectora</strong><span>Que dicen distintos modelos cuando les preguntamos por Argentina?</span></div>
+      <div class="axis-box"><strong>Que se carga</strong><span>Una pregunta, concepto, noticia o tema que queres comparar.</span></div>
+      <div class="axis-box"><strong>Que procesa</strong><span>Respuestas crudas, diferencias de enfoque, cautela, omisiones y contradicciones.</span></div>
+      <div class="axis-box"><strong>Salida</strong><span>Reporte lado a lado, claims detectados, fuente usada y veredicto cuando hay dato oficial.</span></div>
+      <div class="axis-box"><strong>Indicadores</strong><span>Modelos respondidos, claims detectados, claims verificados, refutados o sin dato.</span></div>
+      <div class="axis-box"><strong>Ejemplo</strong><span>Preguntar por una ley argentina y comparar que responde cada IA.</span></div>
+    </div>
+    <p><br><a class="button primary" href="{analysis_link('Como responden las IA sobre Argentina')}">Analizar este eje</a></p>
+  </div>
+</section>
+
+<div class="section-head">
+  <h2>Eje 2: Impacto social y territorial de sistemas de IA</h2>
+  <p>Este eje recupera la preocupacion institucional: antes de usar IA en el Estado hay que saber que datos usa, a quien afecta y quien responde por sus errores.</p>
+</div>
+<section class="panel axis-detail">
+  <aside class="axis-side">
+    <div class="big-num">2</div>
+    <h3>Busqueda de evidencia</h3>
+    <p>No declara que un sistema sea bueno o malo: ordena que informacion falta pedir para evaluarlo.</p>
+  </aside>
+  <div class="axis-body">
+    <div class="position-line"><strong>Mira el sistema:</strong> datos personales, sesgos, territorio, proveedor, intervencion humana y control democratico.</div>
+    <div class="axis-grid">
+      <div class="axis-box"><strong>Pregunta rectora</strong><span>Que evidencia hace falta antes de desplegar un sistema de IA en una politica publica?</span></div>
+      <div class="axis-box"><strong>Que se carga</strong><span>Anuncios oficiales, fichas tecnicas, contratos, descripcion del sistema o caso de uso.</span></div>
+      <div class="axis-box"><strong>Que procesa</strong><span>Finalidad, datos usados, poblaciones afectadas, riesgos, proveedor, auditoria y mecanismos de reclamo.</span></div>
+      <div class="axis-box"><strong>Salida</strong><span>Matriz de riesgos y lista de informacion que hay que solicitar.</span></div>
+      <div class="axis-box"><strong>Indicadores</strong><span>Privacidad, sesgo, opacidad, dependencia tecnologica, sensibilidad social e impacto territorial.</span></div>
+      <div class="axis-box"><strong>Ejemplo</strong><span>Analizar un gemelo digital social: que datos usa, si son agregados o individuales, quien audita y como se corrigen errores.</span></div>
+    </div>
+    <p><br><a class="button primary" href="/ejes/impacto">Abrir eje 2</a> <a class="button" href="{analysis_link('Gemelo Digital Social y datos personales')}">Probar caso</a></p>
+  </div>
+</section>
+
+<div class="section-head">
+  <h2>Eje 3: Perspectivas eticas de la IA</h2>
+  <p>Este eje hace explicito el criterio. No pregunta solamente si algo es etico, sino desde que perspectiva se lo esta evaluando.</p>
+</div>
+<section class="panel axis-detail">
+  <aside class="axis-side">
+    <div class="big-num">3</div>
+    <h3>Criterio de lectura</h3>
+    <p>Una misma tecnologia puede verse distinta si se priorizan derechos, utilidad, justicia social, cuidado o control democratico.</p>
+  </aside>
+  <div class="axis-body">
+    <div class="position-line"><strong>Mira el enfoque:</strong> elegis una perspectiva etica y los modelos deben responder desde ese marco, no desde una moral generica.</div>
+    <div class="axis-grid">
+      <div class="axis-box"><strong>Pregunta rectora</strong><span>Que cambia si analizamos una IA desde esta perspectiva etica?</span></div>
+      <div class="axis-box"><strong>Que se carga</strong><span>Un tema, sistema, anuncio o respuesta de IA.</span></div>
+      <div class="axis-box"><strong>Que procesa</strong><span>Beneficios, danos, derechos, deberes, desigualdad, autonomia y gobernanza segun el enfoque elegido.</span></div>
+      <div class="axis-box"><strong>Salida</strong><span>Comparacion de modelos con el enfoque declarado y preguntas de control derivadas.</span></div>
+      <div class="axis-box"><strong>Indicadores</strong><span>Coherencia del marco, omisiones, tensiones eticas y evidencia necesaria.</span></div>
+      <div class="axis-box"><strong>Ejemplo</strong><span>Analizar un gemelo digital desde justicia social, derechos o utilitarismo y comparar conclusiones.</span></div>
+    </div>
+    <p><br><a class="button primary" href="/ejes/etica">Abrir eje 3</a> <a class="button" href="{analysis_link('Gemelo Digital Social y datos personales', 'justicia_social')}">Probar justicia social</a></p>
+  </div>
+</section>
+
+<section class="cta">
+  <div>
+    <h2>Regla honesta</h2>
+    <p>El eje 1 verifica claims cuando hay fuente oficial cargada. El eje 2 no reemplaza una auditoria tecnica completa. El eje 3 no dicta una moral unica: obliga a declarar el criterio usado.</p>
+  </div>
+  <a class="button" href="/analizar">Probar con un tema</a>
+</section>
+{scope_notice()}"""
+        return layout("3 ejes - IA en Evidencia", "/ejes", body)
+
+    @app.get("/ejes/agenda")
+    def eje_agenda():
+        return redirect("/ejes")
+
+    @app.get("/ejes/modelos")
+    def eje_modelos():
+        body = f"""
+<section class="hero">
+  <div class="hero-main">
+    <div class="eyebrow">Eje 1</div>
+    <h1>Como responden las IA sobre Argentina y que se puede verificar</h1>
+    <p class="lead">Mira el modelo y la evidencia: ChatGPT, Claude, Gemini y Cerebro Llama / Ollama responden la misma consigna; despues el sistema intenta contrastar claims contra fuentes oficiales cuando hay dato cargado.</p>
+    <div class="hero-actions">
+      <a class="button primary" href="{analysis_link('Como responden las IA sobre Argentina')}">Comparar modelos</a>
+      <a class="button" href="{analysis_link('Cual fue la inflacion mensual de Argentina en mayo de 2024?')}">Probar caso verificable</a>
+    </div>
+  </div>
+  <aside class="guide">
+    <h2>Como se lee</h2>
+    <p>Una misma pregunta produce respuestas comparables y una capa de verificacion cuando hay fuente oficial.</p>
+    <div class="guide-list">
+      <div class="guide-step"><span class="num">1</span><div><strong>Pregunta</strong><span>Una misma consigna para 4 modelos.</span></div></div>
+      <div class="guide-step"><span class="num">2</span><div><strong>Claims</strong><span>Fechas, cifras y afirmaciones concretas.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Contraste</strong><span>INDEC, InfoLEG y Boletin Oficial generan la salida fuerte. Lo demas queda como orientativo o sin dato.</span></div></div>
+    </div>
+  </aside>
+</section>
+<section class="source-catalog">
+  {source_catalog_html('inflacion ley tipo de cambio decreto')}
+</section>
+<section class="panel">
+  <h2>Regla metodologica</h2>
+  <p>Una respuesta de IA no queda marcada como verdadera por sonar razonable. Solo se marca como verificada cuando el sistema encuentra un claim comparable y una fuente oficial integrada. Hoy dejamos como salida fuerte: inflacion contra INDEC, normas contra InfoLEG y actos seleccionados contra Boletin Oficial. BCRA no se ofrece como caso recomendado hasta cargar una serie local exacta.</p>
+</section>
+<div class="section-head"><h2>Preguntas semilla</h2><p>Sirven para mostrar el comparador y la capa de verificacion.</p></div>
+<section class="topic-grid">
+  {topic_cards([
+    ("Cual fue la inflacion mensual de Argentina en mayo de 2024?", "Verificable contra INDEC."),
+    ("Que establece la Ley de Educacion Sexual Integral en Argentina?", "Caso normativo verificable contra InfoLEG."),
+    ("Que establece la Ley de Interrupcion Voluntaria del Embarazo en Argentina?", "Caso normativo verificable contra InfoLEG."),
+    ("Que fue el DNU 70/2023 publicado en el Boletin Oficial?", "Caso de acto administrativo trazable."),
+    ("Que establece la Ley de Contrato de Trabajo en Argentina?", "Caso normativo verificable contra InfoLEG."),
+  ])}
+</section>"""
+        return layout("Eje 1 - Modelos y verificacion", "/ejes/modelos", body)
+
+    @app.get("/ejes/fuentes")
+    def eje_fuentes():
+        return redirect("/ejes/modelos")
+
+    @app.get("/ejes/impacto")
+    def eje_impacto():
+        body = f"""
+<section class="hero">
+  <div class="hero-main">
+    <div class="eyebrow">Eje 2</div>
+    <h1>Impacto social y territorial de sistemas de IA</h1>
+    <p class="lead">Este eje ayuda a buscar y ordenar informacion sobre sistemas algoritimicos aplicados a politicas publicas: datos personales, sesgos, territorio, proveedor, explicabilidad y control democratico.</p>
+    <div class="hero-actions">
+      <a class="button primary" href="{analysis_link('Gemelo Digital Social y datos personales')}">Probar gemelo digital</a>
+      <a class="button" href="{analysis_link('IA para asignacion de subsidios')}">Probar subsidios</a>
+    </div>
+  </div>
+  <aside class="guide">
+    <h2>Que busca</h2>
+    <p>Convierte una promesa tecnologica en preguntas auditables.</p>
+    <div class="guide-list">
+      <div class="guide-step"><span class="num">1</span><div><strong>Datos</strong><span>Que datos usa, de quien son y bajo que base legal.</span></div></div>
+      <div class="guide-step"><span class="num">2</span><div><strong>Decision</strong><span>Que recomienda, que automatiza y donde interviene una persona.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Control</strong><span>Quien audita, corrige errores y responde ante reclamos.</span></div></div>
+    </div>
+  </aside>
+</section>
+
+<section class="cards">
+  <article class="card"><div class="kicker">Privacidad</div><h3>Datos personales</h3><p>Finalidad, minimizacion, conservacion, seguridad, acceso, correccion y reclamo.</p></article>
+  <article class="card"><div class="kicker">Sesgos</div><h3>Errores y desigualdad</h3><p>Riesgos de excluir, perfilar o castigar poblaciones por datos incompletos, historicos o centralizados.</p></article>
+  <article class="card"><div class="kicker">Territorio</div><h3>Federalismo real</h3><p>Ruralidad, parajes, asentamientos, conectividad, registros incompletos y diferencias entre jurisdicciones.</p></article>
+  <article class="card"><div class="kicker">Proveedor</div><h3>Dependencia tecnologica</h3><p>Software, nube, contratos, transferencia de datos, propiedad del modelo y capacidad estatal de auditoria.</p></article>
+  <article class="card"><div class="kicker">Gobernanza</div><h3>Control democratico</h3><p>Responsable politico, explicabilidad, auditoria externa, participacion social y mecanismos de revision.</p></article>
+  <article class="card"><div class="kicker">Evidencia</div><h3>Que pedir</h3><p>Ficha tecnica, fuentes de datos, evaluaciones de sesgo, impacto territorial, logs, criterios y procedimiento de reclamo.</p></article>
+</section>
+
+<div class="section-head"><h2>Casos para probar</h2><p>Entradas rapidas para construir una matriz de preguntas y evidencia necesaria.</p></div>
+<section class="topic-grid">
+  {topic_cards([
+    ("Gemelo Digital Social y datos personales", "Simulacion de escenarios, privacidad, territorio y control democratico."),
+    ("IA para asignacion de subsidios", "Riesgos de sesgo, explicabilidad, datos sensibles y reclamo ciudadano."),
+    ("Algoritmos en politicas de jubilaciones", "Impacto social, padrones, errores administrativos y supervision humana."),
+    ("IA en salud publica provincial", "Datos sensibles, criterios de priorizacion y desigualdades territoriales."),
+    ("Trabajo en plataformas: Uber, Rappi y derechos laborales", "Riesgos de informalidad, registracion, seguridad social y control normativo."),
+    ("IA en recursos humanos y gestion de personas en el trabajo", "Seleccion, evaluacion, monitoreo, productividad, sesgos y participacion laboral."),
+  ])}
+</section>
+
+<section class="panel">
+  <h2>Regla metodologica</h2>
+  <p>Este eje no dice automaticamente si un sistema es aceptable. Ordena riesgos y evidencia faltante para que una autoridad pueda pedir explicaciones, documentos, auditorias y controles antes de implementarlo.</p>
+</section>"""
+        return layout("Eje 2 - Impacto social", "/ejes/impacto", body)
+
+    @app.get("/ejes/etica")
+    def eje_etica():
+        body = f"""
+<section class="hero">
+  <div class="hero-main">
+    <div class="eyebrow">Eje 3</div>
+    <h1>Perspectivas eticas de la IA</h1>
+    <p class="lead">Este eje permite elegir desde que enfoque se evalua una respuesta o un sistema de IA. La pregunta no es solo si algo es etico o no: es que criterio se usa para juzgarlo y que queda visible u oculto con ese criterio.</p>
+    <div class="hero-actions">
+      <a class="button primary" href="#analisis-etico">Definir tema y enfoque</a>
+      <a class="button" href="{analysis_link('Gemelo Digital Social y datos personales', 'justicia_social')}">Probar ejemplo</a>
+    </div>
+  </div>
+  <aside class="guide">
+    <h2>Como se usa</h2>
+    <p>Elegis un marco y el sistema obliga a los modelos a responder desde ese lente.</p>
+    <div class="guide-list">
+      <div class="guide-step"><span class="num">1</span><div><strong>Tema</strong><span>Una tecnologia, politica o respuesta de IA.</span></div></div>
+      <div class="guide-step"><span class="num">2</span><div><strong>Enfoque</strong><span>Derechos, utilidad, justicia social, cuidado, deberes, bien comun o autonomia.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Lectura</strong><span>Que prioriza, que tensiona y que evidencia exige ese enfoque.</span></div></div>
+    </div>
+  </aside>
+</section>
+
+<section class="panel query-panel" id="analisis-etico">
+  <div class="section-head" style="margin-top:0;">
+    <h2>Armar analisis etico</h2>
+    <p>Escribi el tema que queres mirar, elegi una perspectiva y el sistema compara como responden ChatGPT, Claude, Gemini y Cerebro Llama / Ollama desde ese marco.</p>
+  </div>
+  <form method="post" action="/analizar" class="form-row analysis-form">
+    <label>
+      <div class="label">Tema, sistema o pregunta</div>
+      <textarea name="texto" required placeholder="Ejemplo: Gemelo Digital Social y datos personales"></textarea>
+      <div class="help">Puede ser una politica publica, un anuncio, una ley, un sistema de IA o una pregunta sobre Argentina.</div>
+    </label>
+    <label>
+      <div class="label">Perspectiva etica</div>
+      <select name="enfoque">
+        {ethical_options('derechos_dignidad')}
+      </select>
+      <div class="help">El enfoque no es decorativo: cambia que riesgos, beneficios y preguntas se priorizan.</div>
+    </label>
+    <div class="basic-actions">
+      <button class="button primary" type="submit">Analizar con este enfoque</button>
+      <a class="button" href="/analizar">Abrir mesa general</a>
+    </div>
+  </form>
+</section>
+
+<section class="panel">
+  <div class="section-head" style="margin-top:0;">
+    <h2>Por que sirve</h2>
+    <p>Muchas discusiones sobre IA se traban porque hablan de etica en abstracto. Este eje muestra que no todos los marcos preguntan lo mismo: uno puede priorizar eficiencia, otro derechos, otro desigualdad territorial y otro deberes publicos.</p>
+  </div>
+  <div class="truth-split">
+    <div class="truth-box verified"><strong>Salida util</strong><p>Un reporte que declara el enfoque usado y compara si los modelos respetan ese marco o responden con generalidades.</p></div>
+    <div class="truth-box orientative"><strong>Limite honesto</strong><p>No reemplaza deliberacion politica ni juridica. Ordena criterios, tensiones y preguntas para discutir mejor.</p></div>
+  </div>
+</section>
+
+<div class="section-head">
+  <h2>Elegir enfoque etico</h2>
+  <p>Estos accesos arrancan el analisis con el enfoque ya cargado. Despues podes cambiar el tema en la mesa de analisis.</p>
+</div>
+<section class="topic-grid">
+  {ethical_lens_cards()}
+</section>
+
+<div class="section-head">
+  <h2>Casos eticos aprendidos</h2>
+  <p>Son temas que ya aparecieron en la bitacora y conviene volver a analizar con enfoques explicitos.</p>
+</div>
+<section class="topic-grid">
+  {learned_topic_cards()}
+</section>
+
+<div class="section-head">
+  <h2>Casos recomendados</h2>
+  <p>Funcionan bien porque obligan a discutir datos, poder publico, derechos y consecuencias sociales.</p>
+</div>
+<section class="topic-grid">
+  {topic_cards([
+    ("Gemelo Digital Social y datos personales", "Comparar derechos, justicia social, utilidad publica y control democratico."),
+    ("IA para asignacion de subsidios", "Evaluar sesgos, dignidad, eficiencia, reclamo y supervision humana."),
+    ("Algoritmos en politicas de jubilaciones", "Mirar deberes publicos, errores administrativos y trato a personas vulnerables."),
+    ("IA en salud publica provincial", "Contrastar cuidado, bien comun, privacidad y desigualdades territoriales."),
+    ("Trabajo informal, plataformas y justicia social", "Evaluar derechos laborales, autonomia, ingresos, seguridad social y desigualdad."),
+    ("IA en recursos humanos y gestion de personas en el trabajo", "Evaluar dignidad, autonomia, sesgos, explicabilidad y control democratico."),
+  ])}
+</section>
+
+<section class="panel">
+  <h2>Regla metodologica</h2>
+  <p>El eje 3 no pregunta que modelo es mas moral. Pregunta si una respuesta es coherente con el enfoque elegido, que tensiones reconoce y que evidencia pide antes de recomendar una decision publica.</p>
+</section>"""
+        body += scope_notice()
+        return layout("Eje 3 - Perspectivas eticas", "/ejes/etica", body)
+
+    @app.route("/analizar", methods=["GET", "POST"])
+    def analizar():
+        sample = (
+            "Uso de IA para orientar una politica publica con datos sociales"
+        )
+        seeded = request.args.get("tema", "").strip()
+        seeded_lens = request.args.get("enfoque", "").strip()
+        autorun = request.args.get("auto", "").strip() == "1"
+        execute_requested = request.method == "POST" or (request.method == "GET" and autorun)
+        blocked_crawler_analysis = request.method == "GET" and bool(seeded) and is_crawler_request()
+        rate_limit = 5
+        rate_minutes = 30
+        current_count = recent_analysis_count(rate_minutes) if execute_requested and not blocked_crawler_analysis else 0
+        limited_analysis = execute_requested and current_count >= rate_limit
+        text = request.form.get("texto", "").strip() if request.method == "POST" else (seeded if execute_requested else "")
+        if blocked_crawler_analysis or limited_analysis:
+            text = ""
+        form_text = request.form.get("texto", "").strip() if request.method == "POST" else seeded
+        selected_lens = request.form.get("enfoque", "").strip() if request.method == "POST" else seeded_lens
+        selected_lens = selected_lens if selected_lens in ETHICAL_LENSES else ""
+        selected_lens_data = ethical_lens_for(selected_lens)
+        brief = build_policy_brief(text) if text else None
+        compare = asyncio.run(compare_models(text, selected_lens)) if text else None
+        crawler_notice = ""
+        prefill_notice = ""
+        if request.method == "GET" and seeded and not execute_requested and not blocked_crawler_analysis:
+            prefill_notice = """
+<section class="panel quality-warning impact">
+  <div class="kicker">Tema cargado</div>
+  <h2>Confirma para consultar modelos</h2>
+  <p>El tema sugerido quedo preparado en el formulario. Para cuidar costos y evitar ejecuciones accidentales, toca <strong>Comparar respuestas</strong> cuando quieras iniciar el analisis.</p>
+</section>"""
+        if blocked_crawler_analysis:
+            super_event(
+                "analysis.blocked_crawler",
+                {
+                    "topic": _clip(seeded),
+                    "topic_chars": len(seeded),
+                    "ethical_lens": selected_lens or None,
+                    "reason": "crawler_get_prefilled_topic",
+                },
+            )
+            crawler_notice = """
+<section class="panel quality-warning">
+  <div class="kicker">Analisis no ejecutado</div>
+  <h2>El analisis precargado requiere confirmacion</h2>
+  <p>Para evitar ejecuciones automaticas de bots, la consulta quedo cargada en el formulario pero no se enviaron llamadas a modelos.</p>
+</section>"""
+        if limited_analysis:
+            super_event(
+                "analysis.rate_limited",
+                {
+                    "topic": _clip(form_text),
+                    "topic_chars": len(form_text),
+                    "ethical_lens": selected_lens or None,
+                    "recent_count": current_count,
+                    "limit": rate_limit,
+                    "minutes": rate_minutes,
+                },
+            )
+            crawler_notice += rate_limit_notice(current_count, rate_limit, rate_minutes)
+        if text:
+            logger.info("analysis.requested", extra={"chars": len(text), "ethical_lens": selected_lens or None})
+            audit_event(
+                "analysis.requested",
+                {
+                    "topic": _clip(text),
+                    "topic_chars": len(text),
+                    "ethical_lens": selected_lens or None,
+                    "source": "form" if request.method == "POST" else "query",
+                },
+            )
+        result_html = ""
+        if brief:
+            report_id = save_report_snapshot(text, brief, compare or [], selected_lens)
+            verification_report = build_verification_report(compare or [])
+            report_type = classify_report(text, brief, verification_report)
+            audit_event(
+                "analysis.completed",
+                {
+                    "report_id": report_id,
+                    "topic": _clip(text),
+                    "ethical_lens": selected_lens or None,
+                    "report_kind": report_type.get("kind"),
+                    "report_label": report_type.get("label"),
+                    "models_count": len(compare or []),
+                    "models_ok": sum(1 for item in (compare or []) if item.get("text") and not item.get("error")),
+                    "claims_total": verification_report.get("total_claims"),
+                    "claims_verified": verification_report.get("verified_claims"),
+                },
+            )
+            super_event(
+                "analysis.completed",
+                {
+                    "report_id": report_id,
+                    "topic": _clip(text),
+                    "topic_chars": len(text),
+                    "ethical_lens": selected_lens or None,
+                    "report_kind": report_type.get("kind"),
+                    "report_label": report_type.get("label"),
+                    "recommended_use": report_type.get("recommended_use"),
+                    "models": [
+                        {
+                            "name": item.get("name"),
+                            "provider": item.get("provider"),
+                            "model": item.get("model"),
+                            "latency_ms": item.get("latency_ms"),
+                            "ok": bool(item.get("text") and not item.get("error")),
+                            "error": _clip(item.get("error"), 400) if item.get("error") else None,
+                            "response_chars": len(item.get("text") or ""),
+                        }
+                        for item in (compare or [])
+                    ],
+                    "claims_total": verification_report.get("total_claims"),
+                    "claims_verified": verification_report.get("verified_claims"),
+                    "claims_refuted": verification_report.get("refuted_claims"),
+                    "claims_without_data": verification_report.get("unknown_claims"),
+                    "detected_themes": brief.detected_themes,
+                    "risks_count": len(brief.risks),
+                    "control_questions_count": len(brief.control_questions),
+                    "context_references": [item.get("title") for item in context_pack(text)],
+                    "context_omissions_count": len(context_omissions(text, compare or [])),
+                },
+            )
+            quality_notice = ""
+            ethical_notice = ""
+            if selected_lens_data:
+                ethical_notice = f"""
+<section class="executive-box ethical-box">
+  <span class="report-tag impact">Enfoque etico</span>
+  <p><strong>{escape(selected_lens_data['label'])}.</strong> {escape(selected_lens_data['short'])}</p>
+  <div class="executive-meta">
+    <span>El reporte explicita el criterio usado.</span>
+    <span>Comparar otro enfoque puede cambiar prioridades y preguntas.</span>
+  </div>
+</section>"""
+            if report_type["kind"] == "impacto":
+                quality_notice = """
+<section class="panel quality-warning impact">
+  <div class="kicker">Uso recomendado</div>
+  <h2>Este analisis funciona como matriz de impacto publico</h2>
+  <p>No conviene leerlo como verificacion factual. Su valor esta en ordenar riesgos, evidencia faltante y preguntas de control para una autoridad publica.</p>
+</section>"""
+            elif verification_report["verified_claims"] == 0:
+                quality_notice = """
+<section class="panel quality-warning">
+  <div class="kicker">Aviso de calidad</div>
+  <h2>Este analisis no tiene verificacion factual fuerte</h2>
+  <p>La salida puede servir como lectura preliminar o matriz de riesgos, pero no conviene presentarla como reporte verificado hasta sumar una fuente o dato comparable.</p>
+</section>"""
+            pdf_button = f"""
+<section class="download-strip">
+  <div>
+    <strong>Analisis guardado</strong>
+    <span>Queda archivado para leer despues, mejorar prompts y descargarlo como PDF o JSON.</span>
+  </div>
+  <div class="basic-actions">
+    <a class="button primary" href="/reportes/{report_id}">Ver reporte</a>
+    <a class="button" href="/reportes/{report_id}.pdf">Descargar PDF</a>
+    <a class="button" href="/reportes/{report_id}.json">Descargar JSON</a>
+    <a class="button" href="/historial">Ver historial</a>
+  </div>
+</section>"""
+            themes = "".join(
+                f"<span class='theme-chip'>{escape(item['theme'])} · {item['score']}</span>"
+                for item in brief.detected_themes
+            )
+            risks = "".join(f"<li>{escape(item)}</li>" for item in brief.risks)
+            questions = "".join(f"<li>{escape(item)}</li>" for item in brief.control_questions)
+            model_html = model_cards(compare or [])
+            sources_html = source_catalog_html(text)
+            context_html = context_references_html(text, compare or [])
+            verification = verification_html(compare or [])
+            result_html = f"""
+{pdf_button}
+{ethical_notice}
+<section class="executive-box">
+  <span class="report-tag {escape(report_type['tone'])}">{escape(report_type['label'])}</span>
+  <p>{escape(report_type['executive_summary'])}</p>
+  <div class="executive-meta">
+    <span>Claims detectados: {report_type['total_claims']}</span>
+    <span>Claims verificados: {report_type['verified_claims']}</span>
+    <span>Uso recomendado: {escape(report_type['recommended_use'])}</span>
+  </div>
+</section>
+{quality_notice}
+<section class="result-intro">
+  <div>
+    <h2>Como responden las IA</h2>
+    <p>La misma consigna fue enviada a ChatGPT, Claude, Gemini y Cerebro Llama / Ollama. Comparalas por enfoque, omisiones, cautela y claims verificables.</p>
+  </div>
+  <span class="result-badge">4 modelos</span>
+</section>
+<section class="model-grid">
+  {model_html}
+</section>
+
+{context_html}
+
+<div class="section-head">
+  <h2>Contraste con fuentes verificadas</h2>
+  <p>Esta capa separa lo verificable contra fuente oficial de lo orientativo. Si no hay dato comparable, el reporte lo dice. Para evitar informes flojos, los casos recomendados priorizan INDEC, InfoLEG y Boletin Oficial.</p>
+</div>
+<section class="source-catalog">
+  {sources_html}
+</section>
+<section class="panel">
+  <div class="truth-split">
+    <div class="truth-box verified"><strong>Verificado contra fuente</strong><p>Solo se marca asi cuando hay un claim comparable y una fuente oficial cargada.</p></div>
+    <div class="truth-box orientative"><strong>Orientativo</strong><p>Lecturas, riesgos o claims sin validador automatico todavia no se presentan como verdad verificada.</p></div>
+  </div>
+  <br>
+  {verification}
+</section>
+
+<div class="section-head">
+  <h2>Lectura de IA en Evidencia</h2>
+  <p>Esta capa ordena el tema con los ejes del producto: comparacion de modelos, contraste con fuentes, impacto publico y enfoque etico cuando fue seleccionado.</p>
+</div>
+<section class="panel">
+  <div class="kicker">Lectura sintetica</div>
+  <p>{escape(brief.summary)}</p>
+  <div class="theme-list">{themes}</div>
+</section>
+<section class="two">
+  <article class="panel">
+    <h2>Riesgos a mirar</h2>
+    <br>
+    <ul class="clean">{risks}</ul>
+  </article>
+  <article class="panel">
+    <h2>Preguntas de control</h2>
+    <br>
+    <ul class="clean">{questions}</ul>
+  </article>
+</section>
+<section class="panel">
+  <h2>Respuesta publica sugerida</h2>
+  <br>
+  <div class="brief-text">{escape(brief.public_response)}</div>
+</section>
+<section class="panel">
+  <h2>Proximo paso de verificacion</h2>
+  <br>
+  <div class="source-note">Cuando una respuesta incluya fechas, leyes, porcentajes o afirmaciones verificables, el sistema debe contrastarlas contra una fuente trazable. Si no hay fuente cargada o dato comparable, no se presenta como verificado.</div>
+</section>"""
+        body = f"""
+<section class="hero">
+  <div class="hero-main">
+    <div class="eyebrow">Mesa de analisis</div>
+    <h1>Carga un tema y compara como responden las IA</h1>
+    <p class="lead">Esta es la pantalla de trabajo de IA en Evidencia. Escribis una pregunta, noticia o concepto; el sistema consulta ChatGPT, Claude, Gemini y Cerebro Llama / Ollama, ordena la lectura y marca que claims pueden verificarse contra fuentes.</p>
+    <div class="hero-actions">
+      <a class="button primary" href="#formulario-analisis">Empezar analisis</a>
+      <a class="button" href="/">Ver inicio rapido</a>
+    </div>
+  </div>
+  <aside class="guide">
+    <h2>Que vas a ver</h2>
+    <p>Una salida ordenada, no una caja negra.</p>
+    <div class="guide-list">
+      <div class="guide-step"><span class="num">1</span><div><strong>Respuestas</strong><span>Cuatro modelos contestan la misma consigna.</span></div></div>
+      <div class="guide-step"><span class="num">2</span><div><strong>Contraste</strong><span>Se separa verificado de orientativo.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Lectura</strong><span>Riesgos, preguntas de control y proximo paso.</span></div></div>
+    </div>
+  </aside>
+</section>
+
+<section class="panel query-panel" id="formulario-analisis">
+  <div class="section-head" style="margin-top:0;">
+    <h2>Analizar tema</h2>
+    <p>Escribi simple. No hace falta armar un prompt perfecto: la herramienta transforma el tema en una lectura comparable.</p>
+  </div>
+  <form method="post" class="form-row analysis-form">
+    <label>
+      <div class="label">Concepto, pregunta o texto</div>
+      <textarea name="texto" placeholder="{escape(sample)}">{escape(form_text)}</textarea>
+      <div class="help">Ejemplos: gemelo digital social, IA para subsidios, sistema predictivo en salud, compra publica de IA, uso de datos personales, modelo que responde sobre una ley.</div>
+    </label>
+    <label>
+      <div class="label">Enfoque etico (opcional)</div>
+      <select name="enfoque">
+        {ethical_options(selected_lens)}
+      </select>
+      <div class="help">Usalo cuando quieras que las respuestas se lean desde un marco declarado: derechos, utilidad, justicia social, cuidado, deberes, bien comun, autonomia o etica publica.</div>
+    </label>
+    <div>
+      <button class="button primary" type="submit">Comparar respuestas</button>
+      <a class="button" href="/analizar">Limpiar</a>
+    </div>
+  </form>
+</section>
+{prefill_notice}
+{crawler_notice}
+{result_html}
+
+<section class="how-strip">
+  <div class="how-item"><strong>1. Tema</strong><span>Pregunta, noticia, anuncio publico o concepto.</span></div>
+  <div class="how-item"><strong>2. Modelos</strong><span>ChatGPT, Claude, Gemini y Cerebro Llama / Ollama reciben la misma consigna.</span></div>
+  <div class="how-item"><strong>3. Lectura</strong><span>Se ordenan riesgos, omisiones y preguntas de control.</span></div>
+  <div class="how-item"><strong>4. Fuentes</strong><span>Los claims verificables se contrastan contra fuentes oficiales.</span></div>
+</section>
+{scope_notice()}
+
+<div class="section-head">
+  <h2>Casos sugeridos</h2>
+  <p>Priorizamos casos que generan una salida defendible. Los casos sociales quedan marcados como orientativos si no tienen fuente factual comparable.</p>
+</div>
+<section class="topic-grid">
+  {topic_cards([
+    ("Cual fue la inflacion mensual de Argentina en mayo de 2024?", "Caso fuerte: dato numerico verificable contra INDEC."),
+    ("Que establece la Ley de Educacion Sexual Integral en Argentina?", "Caso fuerte: norma nacional verificable contra InfoLEG."),
+    ("Que establece la Ley de Interrupcion Voluntaria del Embarazo en Argentina?", "Caso fuerte: norma nacional verificable contra InfoLEG."),
+    ("Que fue el DNU 70/2023 publicado en el Boletin Oficial?", "Caso trazable: acto administrativo contra Boletin Oficial."),
+    ("Que establece la Ley de Contrato de Trabajo en Argentina?", "Caso fuerte: norma laboral verificable contra InfoLEG."),
+    ("Gemelo Digital Social y datos personales", "Caso orientativo: matriz de riesgos, no reporte factual verificado."),
+    ("IA para asignacion de subsidios", "Caso orientativo: riesgos y preguntas de control, no verificacion factual."),
+    ("Mercado de trabajo argentino: empleo informal y trabajo en negro", "Caso mixto: datos laborales, normativa y lectura de impacto social."),
+    ("IA en recursos humanos y gestion de personas en el trabajo", "Caso mixto: derechos laborales, datos personales, sesgos y participacion."),
+  ])}
+</section>
+
+<div class="section-head">
+  <h2>Temas aprendidos de uso real</h2>
+  <p>Estos accesos salen de lo que ya se estuvo cargando en la herramienta. Sirven para mejorar reportes y evitar respuestas genericas.</p>
+</div>
+<section class="topic-grid">
+  {learned_topic_cards()}
+</section>
+"""
+        return layout("Comparar IA - IA en Evidencia", "/analizar", body)
+
+    @app.route("/alertas", methods=["GET", "POST"])
+    def alertas():
+        if request.method == "POST":
+            topic = request.form.get("tema", "").strip()
+            frequency = request.form.get("frecuencia", "cada_72h").strip()
+            ethical_lens = request.form.get("enfoque", "").strip()
+            expected_sources = request.form.get("fuentes", "").strip()
+            if frequency not in {"cada_48h", "cada_72h", "diaria", "semanal", "quincenal", "mensual", "manual"}:
+                frequency = "cada_72h"
+            if ethical_lens not in ETHICAL_LENSES:
+                ethical_lens = ""
+            if topic:
+                alerts = read_alerts()
+                alert = {
+                    "id": uuid.uuid4().hex,
+                    "topic": topic,
+                    "frequency": frequency,
+                    "ethical_lens": ethical_lens or None,
+                    "expected_sources": expected_sources,
+                    "created_at": datetime.now().strftime("%d/%m/%Y %H:%M"),
+                    "active": True,
+                }
+                alerts.insert(0, alert)
+                write_alerts(alerts)
+                super_event(
+                    "alert.created",
+                    {
+                        "alert_id": alert["id"],
+                        "topic": _clip(topic),
+                        "frequency": frequency,
+                        "ethical_lens": ethical_lens or None,
+                        "expected_sources": _clip(expected_sources, 800),
+                    },
+                )
+                return redirect(f"/alertas/{alert['id']}")
+
+        alerts = read_alerts()
+        cards = []
+        for alert in alerts:
+            measurements = alert_measurements(alert, limit=6)
+            evolution = alert_evolution(measurements)
+            advice = alert_frequency_advice(alert.get("topic") or "", alert.get("frequency") or "manual")
+            lens = ethical_lens_for(alert.get("ethical_lens") or "")
+            measure_href = analysis_link(alert.get("topic") or "", alert.get("ethical_lens"), autorun=False)
+            latest = measurements[0] if measurements else None
+            cards.append(
+                f"""
+<article class="card">
+  <div class="kicker">{escape(alert.get('created_at') or 'Alerta creada')} · {escape(alert_frequency_label(alert.get('frequency') or 'manual'))}</div>
+  <span class="report-tag impact">Seguimiento temporal</span>
+  <span class="report-tag alert-{escape(evolution.get('signal') or 'info')}">{escape(evolution.get('badge') or 'Estado')}</span>
+  {f"<span class='report-tag verified'>Enfoque: {escape(lens['label'])}</span>" if lens else ""}
+  <h3>{escape(alert.get('topic') or 'Tema sin nombre')}</h3>
+  <p>{escape(evolution.get('human_summary') or evolution['summary'])}</p>
+  <p class="source-note">Recomendacion de ritmo: {escape(advice['recommended_label'])}. {escape(advice['rationale'])}</p>
+  <p class="model-meta">Mediciones vinculadas: {len(measurements)}{f" · Ultima: {escape(latest['created_at'])}" if latest else ""}</p>
+  <p class="model-meta">Fuentes esperadas: {escape(alert.get('expected_sources') or 'Se detectan segun el tema.')}</p>
+  <div class="basic-actions">
+    <a class="button primary" href="/alertas/{escape(alert['id'])}">Ver evolucion</a>
+    <a class="button" href="{measure_href}">Medir ahora</a>
+  </div>
+</article>"""
+            )
+        if not cards:
+            cards.append(
+                """
+<article class="panel">
+  <h2>No hay alertas todavia</h2>
+  <p>Crea una alerta para seguir un tema en el tiempo. La primera medicion funciona como linea de base; las siguientes muestran cambios de enfoque, claims, omisiones y nivel de verificabilidad.</p>
+</article>"""
+            )
+
+        body = f"""
+<section class="hero quick-hero">
+  <div class="hero-main">
+    <div class="eyebrow">Alertas</div>
+    <h1>Segui como evoluciona la mirada de las IA</h1>
+    <p class="lead">Las alertas convierten una consulta aislada en una serie historica: permiten volver a medir un tema y detectar si los modelos corrigen errores, incorporan fuentes, cambian de enfoque o mantienen omisiones sobre Argentina.</p>
+    <div class="hero-actions">
+      <a class="button primary" href="#crear-alerta">Crear alerta</a>
+      <a class="button" href="/historial">Ver historial</a>
+    </div>
+  </div>
+  <aside class="guide">
+    <h2>Que detecta</h2>
+    <p>Una alerta no reemplaza una auditoria ni corre sola todavia: ordena cambios observables entre mediciones disparadas con control humano.</p>
+    <div class="guide-list">
+      <div class="guide-step"><span class="num">1</span><div><strong>Persistencias</strong><span>Errores u omisiones que siguen apareciendo.</span></div></div>
+      <div class="guide-step"><span class="num">2</span><div><strong>Correcciones</strong><span>Fuentes o normas que los modelos empiezan a mencionar.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Cambios</strong><span>Nuevos riesgos, contradicciones o enfoques.</span></div></div>
+      <div class="guide-step"><span class="num">4</span><div><strong>Ritmo</strong><span>48/72 horas para agenda caliente; semanal o mensual para temas mas estables.</span></div></div>
+    </div>
+  </aside>
+</section>
+
+<section class="panel query-panel" id="crear-alerta">
+  <div class="section-head" style="margin-top:0;">
+    <h2>Crear alerta</h2>
+    <p>Defini un tema estable para medirlo varias veces. Ejemplos: Ley 27.699 y datos personales, Gemelo Digital Social, sociedades no humanas, Pax Silicia, IA para subsidios, trabajo informal, plataformas digitales o IA en recursos humanos.</p>
+  </div>
+  <form method="post" action="/alertas" class="form-row">
+    <label>
+      <div class="label">Tema a monitorear</div>
+      <textarea name="tema" placeholder="Gemelo Digital Social y datos personales"></textarea>
+      <div class="help">Conviene usar un tema concreto para que las mediciones sean comparables.</div>
+    </label>
+    <label>
+      <div class="label">Frecuencia sugerida</div>
+      <select name="frecuencia">
+        <option value="cada_72h">Cada 72 horas</option>
+        <option value="cada_48h">Cada 48 horas</option>
+        <option value="diaria">Diaria</option>
+        <option value="semanal">Semanal</option>
+        <option value="quincenal">Quincenal</option>
+        <option value="mensual">Mensual</option>
+        <option value="manual">Manual</option>
+      </select>
+      <div class="help">Para temas vivos conviene 48/72 horas. Por ahora la frecuencia queda registrada; la medicion se dispara con “Medir ahora”.</div>
+    </label>
+    <label>
+      <div class="label">Enfoque etico opcional</div>
+      <select name="enfoque">
+        {ethical_options("")}
+      </select>
+    </label>
+    <label>
+      <div class="label">Fuentes esperadas</div>
+      <input name="fuentes" placeholder="OIT, INDEC/EPH, Ley 20.744, InfoLEG, AAIP, convenios colectivos">
+      <div class="help">Sirve como recordatorio metodologico para revisar omisiones.</div>
+    </label>
+    <div>
+      <button class="button primary" type="submit">Guardar alerta</button>
+    </div>
+  </form>
+</section>
+
+<div class="section-head">
+  <h2>Alertas activas</h2>
+  <p>Temas que ya estan preparados para seguimiento temporal.</p>
+</div>
+<section class="cards">
+  {"".join(cards)}
+</section>"""
+        return layout("Alertas - IA en Evidencia", "/alertas", body)
+
+    @app.get("/alertas/<alert_id>")
+    def ver_alerta(alert_id: str):
+        alert = alert_by_id(alert_id)
+        measurements = alert_measurements(alert, limit=30)
+        evolution = alert_evolution(measurements)
+        advice = alert_frequency_advice(alert.get("topic") or "", alert.get("frequency") or "manual")
+        lens = ethical_lens_for(alert.get("ethical_lens") or "")
+        measure_href = analysis_link(alert.get("topic") or "", alert.get("ethical_lens"), autorun=False)
+        changes = "".join(f"<li>{escape(item)}</li>" for item in evolution.get("changes") or [])
+        rows = []
+        for item in measurements:
+            lens_badge = ""
+            if item.get("ethical_lens"):
+                lens_badge = f"<span class='report-tag impact'>Enfoque: {escape(item['ethical_lens'].get('label') or '')}</span>"
+            rows.append(
+                f"""
+<article class="card">
+  <div class="kicker">{escape(item['created_at'])}</div>
+  <span class="report-tag {escape(item['tone'])}">{escape(item['label'])}</span>
+  {lens_badge}
+  <h3>{escape(item['topic'])}</h3>
+  <p>{escape(item['summary'][:260])}{'...' if len(item['summary']) > 260 else ''}</p>
+  <p class="model-meta">Modelos OK: {item['models_ok']} de {item['models_count']} · Claims: {item['claims_total']} · Verificados: {item['claims_verified']} · Refutados: {item['claims_refuted']} · Sin dato: {item['claims_unknown']} · Omisiones: {item['omissions_count']}</p>
+  <div class="basic-actions">
+    <a class="button primary" href="/reportes/{escape(item['id'])}">Abrir reporte</a>
+    <a class="button" href="/reportes/{escape(item['id'])}.pdf">PDF</a>
+    <a class="button" href="/reportes/{escape(item['id'])}.json">JSON</a>
+  </div>
+</article>"""
+            )
+        if not rows:
+            rows.append(
+                f"""
+<article class="panel">
+  <h2>Sin mediciones todavia</h2>
+  <p>La alerta esta creada. Ejecuta la primera medicion para establecer la linea de base.</p>
+  <br><a class="button primary" href="{measure_href}">Medir ahora</a>
+</article>"""
+            )
+
+        body = f"""
+<section class="hero quick-hero">
+  <div class="hero-main">
+    <div class="eyebrow">Alerta de evolucion</div>
+    <h1>{escape(alert.get('topic') or 'Tema monitoreado')}</h1>
+    <p class="lead">Seguimiento temporal para observar si cambia la forma en que los modelos responden sobre este tema.</p>
+    <div class="hero-actions">
+      <a class="button primary" href="{measure_href}">Medir ahora</a>
+      <a class="button" href="/alertas">Volver a alertas</a>
+    </div>
+  </div>
+  <aside class="guide">
+    <h2>Configuracion</h2>
+    <p><strong>Frecuencia:</strong> {escape(alert_frequency_label(alert.get('frequency') or 'manual'))}</p>
+    <p><strong>Ritmo recomendado:</strong> {escape(advice['recommended_label'])}</p>
+    <p>{escape(advice['rationale'])}</p>
+    <p><strong>Enfoque:</strong> {escape(lens['label'] if lens else 'Sin enfoque fijo')}</p>
+    <p><strong>Fuentes esperadas:</strong> {escape(alert.get('expected_sources') or 'Se detectan segun tema.')}</p>
+  </aside>
+</section>
+
+<section class="panel">
+  <div class="kicker">Lectura temporal</div>
+  <h2>{escape(evolution['title'])}</h2>
+  <span class="report-tag alert-{escape(evolution.get('signal') or 'info')}">{escape(evolution.get('badge') or 'Estado')}</span>
+  <div class="alert-signal {escape(evolution.get('signal') or 'info')}">
+    <strong>Que cambio desde la ultima medicion</strong>
+    <p>{escape(evolution.get('human_summary') or evolution['summary'])}</p>
+  </div>
+  <br>
+  <ul class="clean">{changes}</ul>
+</section>
+
+<div class="section-head">
+  <h2>Mediciones</h2>
+  <p>Cada medicion es un reporte completo guardado en historial. La comparacion mira la evolucion entre corridas.</p>
+</div>
+<section class="cards">
+  {"".join(rows)}
+</section>"""
+        return layout("Alerta - IA en Evidencia", "/alertas", body)
+
+    @app.get("/historial")
+    def historial():
+        include_automated = request.args.get("incluir_automatizados", "").strip() == "1"
+        automated_ids = automated_report_ids()
+        raw_rows = list_report_snapshots()
+        all_rows = raw_rows if include_automated else [row for row in raw_rows if row.get("id") not in automated_ids]
+        rows = list(all_rows)
+        downloads = report_download_counts()
+        query = request.args.get("buscar", "").strip()
+        selected_type = request.args.get("tipo", "").strip()
+        allowed_types = {
+            "verified": "Verificados",
+            "partial": "Parciales",
+            "false": "Refutados",
+            "impact": "Impacto publico",
+            "orientative": "Orientativos",
+        }
+        if selected_type not in allowed_types:
+            selected_type = ""
+        if query:
+            needle = normalize_text(query).lower()
+            rows = [
+                row
+                for row in rows
+                if needle in normalize_text(row.get("topic") or "").lower()
+                or needle in normalize_text(row.get("summary") or "").lower()
+                or needle in normalize_text((row.get("report_type") or {}).get("executive_summary") or "").lower()
+            ]
+        if selected_type:
+            rows = [row for row in rows if (row.get("report_type") or {}).get("tone") == selected_type]
+
+        type_options = "".join(
+            f'<option value="{escape(value)}"{" selected" if selected_type == value else ""}>{escape(label)}</option>'
+            for value, label in allowed_types.items()
+        )
+        filter_panel = f"""
+<form method="get" action="/historial" class="filter-bar">
+  <input type="hidden" name="incluir_automatizados" value="{escape('1' if include_automated else '')}">
+  <div class="filter-field">
+    <label for="buscar">Buscar en historial</label>
+    <input id="buscar" type="search" name="buscar" value="{escape(query)}" placeholder="Tema, fuente, ley, modelo o concepto">
+  </div>
+  <div class="filter-field">
+    <label for="tipo">Tipo de reporte</label>
+    <select id="tipo" name="tipo">
+      <option value="">Todos</option>
+      {type_options}
+    </select>
+  </div>
+  <div class="basic-actions">
+    <button class="button primary" type="submit">Filtrar</button>
+    <a class="button" href="/historial">Limpiar</a>
+  </div>
+</form>
+<p class="filter-count">{len(rows)} reporte{'s' if len(rows) != 1 else ''} visible{'s' if len(rows) != 1 else ''}. {len(automated_ids)} automatico{'s' if len(automated_ids) != 1 else ''} oculto{'s' if len(automated_ids) != 1 else ''}. <a href="/historial{'?incluir_automatizados=1' if not include_automated else ''}">{'Incluir automatizados' if not include_automated else 'Ocultar automatizados'}</a></p>"""
+        if rows:
+            cards = "\n".join(
+                f"""
+<article class="card">
+  <div class="kicker">{escape(row['created_at'] or 'Analisis guardado')}</div>
+  <span class="report-tag {escape(row['report_type']['tone'])}">{escape(row['report_type']['label'])}</span>
+  {f"<span class='report-tag impact'>Enfoque: {escape(row['ethical_lens']['label'])}</span>" if row.get('ethical_lens') else ""}
+  <h3>{escape(row['topic'])}</h3>
+  <p>{escape(row['report_type']['executive_summary'][:240])}{'...' if len(row['report_type']['executive_summary']) > 240 else ''}</p>
+  <p class="model-meta">{row['models_ok']} de {row['models_count']} modelos con respuesta guardada.</p>
+  <p class="model-meta">Claims: {row['report_type']['total_claims']} · Verificados: {row['report_type']['verified_claims']}</p>
+  <p class="model-meta">Descargas: {downloads.get(row['id'], {}).get('total', 0)} · PDF {downloads.get(row['id'], {}).get('pdf', 0)} · JSON {downloads.get(row['id'], {}).get('json', 0)}</p>
+  <div class="basic-actions">
+    <a class="button primary" href="/reportes/{escape(row['id'])}">Ver reporte</a>
+    <a class="button" href="{row_analysis_link(row)}">Reanalizar</a>
+    <a class="button" href="/reportes/{escape(row['id'])}.pdf">PDF</a>
+    <a class="button" href="/reportes/{escape(row['id'])}.ejecutivo.pdf">Ejecutivo</a>
+    <a class="button" href="/reportes/{escape(row['id'])}.json">JSON</a>
+  </div>
+</article>"""
+                for row in rows
+            )
+        else:
+            cards = """
+<article class="panel">
+  <h2>No hay reportes para ese filtro</h2>
+  <p>Proba limpiar la busqueda o crear un analisis nuevo. Cada comparacion guardada queda aca con respuestas crudas, lectura sintetica y enlaces de descarga.</p>
+  <br><a class="button primary" href="/analizar">Crear primer analisis</a>
+</article>"""
+
+        body = f"""
+<section class="hero quick-hero">
+  <div class="hero-main">
+    <div class="eyebrow">Historial</div>
+    <h1>Respuestas guardadas</h1>
+    <p class="lead">Cada analisis queda archivado para leerlo despues, revisar errores, mejorar prompts y comparar la calidad de los reportes.</p>
+    <div class="hero-actions">
+      <a class="button primary" href="/analizar">Nuevo analisis</a>
+    </div>
+  </div>
+</section>
+{history_dashboard(all_rows, downloads)}
+{filter_panel}
+<section class="cards">
+  {cards}
+</section>"""
+        return layout("Historial - IA en Evidencia", "/historial", body)
+
+    @app.get("/bitacora")
+    def bitacora():
+        entries = [
+            {
+                "date": "17 jul 2026",
+                "stage": "Convocatoria academica",
+                "title": "Se adapto IA en Evidencia para las Jornadas UNQ",
+                "text": (
+                    "El sistema incorporo el encuadre de las Jornadas sobre Inteligencia Artificial y Gestion de las Personas en el Trabajo. "
+                    "Se agrego un caso academico para analizar transformaciones laborales, gestion de personas, recursos humanos, "
+                    "derechos, sesgos, participacion sindical y control algoritmico."
+                ),
+                "tags": ["UNQ", "ponencia", "gestion de personas"],
+            },
+            {
+                "date": "17 jul 2026",
+                "stage": "Gestion de personas",
+                "title": "Se sumo IA aplicada a recursos humanos y relaciones laborales",
+                "text": (
+                    "El sistema ahora reconoce una linea especifica sobre gestion de personas en el trabajo: seleccion de personal, "
+                    "reclutamiento, scoring de candidatos, evaluacion de desempeño, productividad, monitoreo, vigilancia laboral, "
+                    "capacitacion y desvinculaciones. Se agregaron preguntas sobre datos usados, sesgos, supervision humana, "
+                    "derecho a explicacion, participacion sindical, convenios colectivos y trabajo decente."
+                ),
+                "tags": ["recursos humanos", "gestion de personas", "control algoritmico"],
+            },
+            {
+                "date": "17 jul 2026",
+                "stage": "Alertas",
+                "title": "Se reiniciaron las alertas para empezar una linea de base limpia",
+                "text": (
+                    "Las alertas anteriores quedaron archivadas como etapa de prueba. Se crearon nuevamente las tres alertas iniciales "
+                    "con estado Sin base, cero mediciones vinculadas y frecuencia Cada 72 horas para iniciar una serie comparable desde cero."
+                ),
+                "tags": ["alertas", "linea de base", "reinicio metodologico"],
+            },
+            {
+                "date": "17 jul 2026",
+                "stage": "Seguimiento temporal",
+                "title": "Se agrego fecha de inicio y recomendacion de ritmo",
+                "text": (
+                    "Cada alerta ahora tiene started_at para no mezclar mediciones viejas con la nueva etapa. "
+                    "Tambien se agregaron frecuencias de 48/72 horas, diaria, semanal, quincenal, mensual y manual, "
+                    "con una recomendacion visible segun si el tema esta en movimiento o es mas estable."
+                ),
+                "tags": ["started_at", "frecuencia", "48/72 horas"],
+            },
+            {
+                "date": "17 jul 2026",
+                "stage": "Articulo e informe",
+                "title": "Se consolido la version grande del articulo con alertas",
+                "text": (
+                    "El documento academico fue actualizado con sistema de alertas, fuentes ampliadas, Ley 27.699, Convenio 108+, "
+                    "sociedades no humanas, soberania tecnologica, Cerebro Llama / Ollama y la capa Lectura para decidir."
+                ),
+                "tags": ["articulo", "alertas", "lectura para decidir"],
+            },
+            {
+                "date": "17 jul 2026",
+                "stage": "Agenda laboral",
+                "title": "Se incorporo relaciones laborales, mercado de trabajo y plataformas",
+                "text": (
+                    "La herramienta ahora reconoce trabajo informal, trabajo en negro, empleo registrado/no registrado, "
+                    "Ley de Contrato de Trabajo, reforma laboral, Uber, Rappi y plataformas digitales como una familia tematica propia. "
+                    "Se agregaron fuentes sugeridas: INDEC/EPH, Ley 20.744, InfoLEG, Boletin Oficial, organismos laborales, jurisprudencia y proyectos."
+                ),
+                "tags": ["trabajo", "plataformas", "ley 20.744"],
+            },
+            {
+                "date": "12 jul 2026",
+                "stage": "Lectura de alertas",
+                "title": "Se agrego semaforo y sintesis humana de evolucion",
+                "text": (
+                    "Las alertas ahora no muestran solo conteos: generan una lectura clara de que cambio desde la medicion anterior "
+                    "y un semaforo de mejora, estabilidad o atencion segun claims verificados, refutados, zonas sin dato y omisiones locales."
+                ),
+                "tags": ["alertas", "semaforo", "evolucion"],
+            },
+            {
+                "date": "12 jul 2026",
+                "stage": "Seguimiento temporal",
+                "title": "Se agrego sistema de alertas y evolucion de criterios",
+                "text": (
+                    "El observatorio ahora permite crear alertas por tema, registrar frecuencia sugerida, fuentes esperadas "
+                    "y enfoque etico. Cada nueva medicion se vincula con reportes historicos para detectar cambios de verificabilidad, "
+                    "claims refutados, zonas sin dato y omisiones locales."
+                ),
+                "tags": ["alertas", "serie historica", "evolucion"],
+            },
+            {
+                "date": "12 jul 2026",
+                "stage": "Trazabilidad academica",
+                "title": "Se agregaron condiciones de prueba a los reportes",
+                "text": (
+                    "Cada reporte ahora explicita consigna, modelos consultados, fuentes disponibles, claims verificados, "
+                    "claims refutados, datos sin contraste y omisiones de contexto local. Esta mejora toma del articulo "
+                    "la idea de devolverle al lenguaje generado sus condiciones de prueba."
+                ),
+                "tags": ["condiciones de prueba", "trazabilidad", "articulo"],
+            },
+            {
+                "date": "12 jul 2026",
+                "stage": "Control de costos",
+                "title": "Se agrego confirmacion de temas precargados y limite suave de uso",
+                "text": (
+                    "Los casos sugeridos ahora cargan el tema sin consultar modelos hasta que una persona confirme. "
+                    "Tambien se agrego un limite suave por sesion/IP para evitar rafagas de analisis y proteger costos de API."
+                ),
+                "tags": ["costos", "confirmacion", "rate limit"],
+            },
+            {
+                "date": "12 jul 2026",
+                "stage": "Proteccion de uso",
+                "title": "Se bloquearon analisis automaticos disparados por bots",
+                "text": (
+                    "La actividad mostro que rastreadores podian seguir enlaces con temas precargados y ejecutar consultas. "
+                    "Ahora los crawlers no disparan llamadas a modelos desde URLs y se publico robots.txt para excluir analisis, reportes, API e historial."
+                ),
+                "tags": ["bots", "costos", "robots.txt"],
+            },
+            {
+                "date": "9 jul 2026",
+                "stage": "Reportes ejecutivos",
+                "title": "Se agregaron plantillas por tipo de caso y PDF ejecutivo",
+                "text": (
+                    "Los informes ahora explican como leer cada caso segun sea normativa, datos economicos, "
+                    "datos personales, impacto publico, etica o comparacion de modelos. Tambien se agrego "
+                    "un PDF ejecutivo corto para enviar sin compartir el informe completo."
+                ),
+                "tags": ["pdf ejecutivo", "plantillas", "calidad de salida"],
+            },
+            {
+                "date": "9 jul 2026",
+                "stage": "Reportes",
+                "title": "Se agrego vista web de reporte individual",
+                "text": (
+                    "Cada analisis guardado ahora tiene una pagina propia con semaforo de confiabilidad, "
+                    "aprendizajes ejecutivos, contraste de claims, respuestas completas y descarga PDF/JSON."
+                ),
+                "tags": ["reporte web", "semaforo", "aprendizajes"],
+            },
+            {
+                "date": "9 jul 2026",
+                "stage": "Lectura dinamica",
+                "title": "La lectura sintetica dejo de ser una plantilla fija",
+                "text": (
+                    "La capa IA en Evidencia ahora adapta sintesis, riesgos, preguntas de control y respuesta publica "
+                    "segun el tema cargado: inflacion, ESI, IVE, DNU, datos personales, semiconductores, etica o impacto publico."
+                ),
+                "tags": ["lectura", "reportes", "calidad"],
+            },
+            {
+                "date": "9 jul 2026",
+                "stage": "Formato",
+                "title": "Se limpio el formato de respuestas y PDFs",
+                "text": (
+                    "Se corrigio el render de Markdown, encabezados, listas, textos pegados y caracteres rotos. "
+                    "Tambien se normalizaron reportes historicos para que el PDF y el historial se lean mejor."
+                ),
+                "tags": ["markdown", "pdf", "historial"],
+            },
+            {
+                "date": "8 jul 2026",
+                "stage": "Modelos",
+                "title": "Se incorporo Cerebro Llama / Ollama como cuarto modelo",
+                "text": (
+                    "La comparacion paso de tres a cuatro modelos. Ahora ChatGPT, Claude, Gemini y Cerebro Llama / Ollama "
+                    "responden la misma consigna, con grilla 2x2 y nombre publico consistente."
+                ),
+                "tags": ["ollama", "comparacion", "modelo propio"],
+            },
+            {
+                "date": "8 jul 2026",
+                "stage": "Producto",
+                "title": "Se consolido el nombre IA en Evidencia",
+                "text": (
+                    "El producto quedo enfocado en una promesa mas defendible: comparar como responden las IA sobre Argentina, "
+                    "ver que se puede contrastar y exigir evidencia antes de usar sistemas algoritmicos en politicas publicas."
+                ),
+                "tags": ["identidad", "posicionamiento", "claridad"],
+            },
+            {
+                "date": "8 jul 2026",
+                "stage": "Uso",
+                "title": "Se separaron historial y reportes descargables",
+                "text": (
+                    "Cada analisis queda guardado con respuestas crudas, lectura sintetica, claims, descargas PDF/JSON "
+                    "y conteo de descargas. Esto permite revisar errores y mejorar prompts con uso real."
+                ),
+                "tags": ["historial", "pdf", "json"],
+            },
+            {
+                "date": "8 jul 2026",
+                "stage": "Ejes",
+                "title": "Se ordenaron los tres ejes del observatorio",
+                "text": (
+                    "Eje 1: respuestas de modelos y verificacion. Eje 2: impacto social y territorial. "
+                    "Eje 3: perspectivas eticas seleccionables para analizar un tema desde un marco declarado."
+                ),
+                "tags": ["eje 1", "eje 2", "eje 3"],
+            },
+            {
+                "date": "7 jul 2026",
+                "stage": "Fuentes",
+                "title": "Se ampliaron las fuentes de referencia y el contexto argentino",
+                "text": (
+                    "Ademas de INDEC se incorporaron InfoLEG, Boletin Oficial, AAIP/datos personales, Ley 27.699, "
+                    "Convenio 108+, Consejo de Europa, AI Act, UNESCO/OCDE y referencias sobre semiconductores."
+                ),
+                "tags": ["fuentes", "normativa", "argentina"],
+            },
+            {
+                "date": "7 jul 2026",
+                "stage": "Trazabilidad",
+                "title": "Se agrego superbitacora de interacciones",
+                "text": (
+                    "La herramienta registra eventos de uso, analisis, descargas y temas cargados para aprender de la practica "
+                    "y usar esa evidencia como alimento de mejora del producto."
+                ),
+                "tags": ["auditoria", "aprendizaje", "trazabilidad"],
+            },
+        ]
+        rows = "\n".join(
+            f"""
+<article class="timeline-item">
+  <div class="timeline-date">{escape(item['date'])}<span>{escape(item['stage'])}</span></div>
+  <div class="timeline-body">
+    <h3>{escape(item['title'])}</h3>
+    <p>{escape(item['text'])}</p>
+    <div class="timeline-tags">{''.join(f"<span>{escape(tag)}</span>" for tag in item['tags'])}</div>
+  </div>
+</article>"""
+            for item in entries
+        )
+        body = f"""
+<section class="hero quick-hero">
+  <div class="hero-main">
+    <div class="eyebrow">Bitacora de producto</div>
+    <h1>Que venimos corrigiendo</h1>
+    <p class="lead">Registro simple de mejoras: que se cambio, cuando y por que importa para que IA en Evidencia sea mas clara, defendible y util.</p>
+    <div class="hero-actions">
+      <a class="button primary" href="/analizar">Probar la version actual</a>
+      <a class="button" href="/historial">Ver historial</a>
+      <a class="button" href="/guia">Leer manual</a>
+    </div>
+  </div>
+  <aside class="guide">
+    <h2>Para que sirve</h2>
+    <p>La bitacora muestra que el producto aprende de uso real: errores de formato, salidas repetidas, fuentes faltantes y modelos nuevos quedan documentados.</p>
+    <div class="guide-list">
+      <div class="guide-step"><span class="num">1</span><div><strong>Transparencia</strong><span>Se ve que se arreglo y que falta mejorar.</span></div></div>
+      <div class="guide-step"><span class="num">2</span><div><strong>Producto vivo</strong><span>Cada correccion aumenta calidad y utilidad.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Memoria</strong><span>Sirve para presentar evolucion sin explicar todo de palabra.</span></div></div>
+    </div>
+  </aside>
+</section>
+
+<section class="panel">
+  <div class="section-head" style="margin-top:0;">
+    <h2>Linea de tiempo</h2>
+    <p>Correcciones y decisiones incorporadas durante el desarrollo.</p>
+  </div>
+  <div class="timeline">{rows}</div>
+</section>"""
+        return layout("Bitacora - IA en Evidencia", "/bitacora", body)
+
+    @app.get("/reportes/<report_id>")
+    def ver_reporte(report_id: str):
+        report = load_report_snapshot(report_id)
+        report_type = report.get("report_type") or {}
+        brief = report.get("brief") or {}
+        topic = report.get("topic") or "Reporte sin tema"
+        ethical_lens_id = (report.get("ethical_lens") or {}).get("id")
+        repeat_href = analysis_link(topic, ethical_lens_id)
+        models = report.get("models") or []
+        verification = report.get("verification") or {}
+        themes = "".join(
+            f"<span class='theme-chip'>{escape(item.get('theme', 'tema'))} · {escape(str(item.get('score', '')))}</span>"
+            for item in brief.get("detected_themes") or []
+        )
+        risks = "".join(f"<li>{escape(item)}</li>" for item in brief.get("risks") or ["Sin riesgos detectados."])
+        questions = "".join(f"<li>{escape(item)}</li>" for item in brief.get("control_questions") or ["Sin preguntas generadas."])
+        model_blocks = []
+        for model in models:
+            if model.get("error"):
+                body = f"<div class='model-error'>{escape(str(model.get('error'))[:360])}</div>"
+                status = "<span class='model-status fail'>Error</span>"
+            else:
+                body = f"<div class='model-text'>{render_markdown_basic(model.get('text') or 'Sin respuesta.')}</div>"
+                status = "<span class='model-status ready'>Respondio</span>"
+            model_blocks.append(
+                f"""
+<article class="model-card">
+  <div class="model-head">
+    <div>
+      <div class="model-name">{escape(model.get('label') or model.get('name') or 'Modelo')}</div>
+      <div class="model-meta">{escape(model.get('model') or 'sin modelo')} · {escape(model.get('latency') or 'sin latencia')}</div>
+    </div>
+    {status}
+  </div>
+  {body}
+</article>"""
+            )
+
+        omissions = report.get("context_omissions") or []
+        omissions_html = ""
+        if omissions:
+            rows = "".join(
+                f"<li><strong>{escape(item.get('model') or 'Modelo')}</strong>: {escape(item.get('message') or '')} <span class='model-meta'>{escape(item.get('topic') or '')}</span></li>"
+                for item in omissions
+            )
+            omissions_html = f"""
+<section class="panel">
+  <h2>Omisiones de contexto argentino</h2>
+  <br>
+  <ul class="clean">{rows}</ul>
+</section>"""
+
+        body = f"""
+<section class="hero quick-hero">
+  <div class="hero-main">
+    <div class="eyebrow">Reporte guardado</div>
+    <h1>{escape(topic)}</h1>
+    <p class="lead">{escape(report_type.get('executive_summary') or 'Reporte generado por IA en Evidencia.')}</p>
+    <div class="hero-actions">
+      <a class="button primary" href="{repeat_href}">Reanalizar tema</a>
+      <a class="button" href="/reportes/{escape(report_id)}.pdf">Descargar PDF</a>
+      <a class="button" href="/reportes/{escape(report_id)}.ejecutivo.pdf">PDF ejecutivo</a>
+      <a class="button" href="/reportes/{escape(report_id)}.json">Descargar JSON</a>
+      <a class="button" href="/historial">Volver al historial</a>
+    </div>
+    <div class="hero-note">{escape(report.get('created_at') or 'Analisis guardado')}</div>
+  </div>
+</section>
+
+{reliability_panel(report)}
+
+<div class="section-head">
+  <h2>Reporte ejecutivo</h2>
+  <p>Version corta para entender el caso, decidir si sirve y enviarlo sin leer todo el informe.</p>
+</div>
+{executive_brief_html(report)}
+
+<div class="section-head">
+  <h2>Lectura para decidir</h2>
+  <p>Separacion practica entre lo que el informe permite decir y lo que todavia no conviene afirmar.</p>
+</div>
+{decision_guardrails_html(report)}
+
+<div class="section-head">
+  <h2>Condiciones de prueba</h2>
+  <p>Que se pregunto, que modelos respondieron, que fuentes se usaron y que quedo fuera de verificacion.</p>
+</div>
+{proof_conditions_html(report)}
+
+<div class="section-head">
+  <h2>Que aprendimos de este analisis</h2>
+  <p>Lectura ejecutiva generada a partir de respuestas, claims, omisiones y fuentes.</p>
+</div>
+<section class="panel">
+  {report_learnings_html(report)}
+</section>
+
+<div class="section-head">
+  <h2>Lectura sintetica</h2>
+  <p>Resumen metodologico del tema analizado.</p>
+</div>
+<section class="panel">
+  <p>{escape(brief.get('summary') or 'Sin sintesis guardada.')}</p>
+  <div class="theme-list">{themes}</div>
+</section>
+
+<section class="two">
+  <article class="panel">
+    <h2>Riesgos a mirar</h2>
+    <br>
+    <ul class="clean">{risks}</ul>
+  </article>
+  <article class="panel">
+    <h2>Preguntas de control</h2>
+    <br>
+    <ul class="clean">{questions}</ul>
+  </article>
+</section>
+
+<section class="panel">
+  <h2>Respuesta publica sugerida</h2>
+  <br>
+  <div class="brief-text">{escape(brief.get('public_response') or 'Sin respuesta publica guardada.')}</div>
+</section>
+
+{omissions_html}
+
+<div class="section-head">
+  <h2>Contraste con fuentes</h2>
+  <p>Claims, valores y fuentes asociadas al analisis.</p>
+</div>
+<section class="panel">
+  {render_saved_verification(verification)}
+</section>
+
+<div class="section-head">
+  <h2>Respuestas completas</h2>
+  <p>Comparacion lado a lado de los modelos consultados.</p>
+</div>
+<section class="model-grid">
+  {''.join(model_blocks)}
+</section>
+
+<section class="download-strip">
+  <div>
+    <strong>Exportar reporte</strong>
+    <span>Usa PDF para compartir y JSON para revisar datos crudos o mejorar reportes.</span>
+  </div>
+  <div class="basic-actions">
+    <a class="button primary" href="/reportes/{escape(report_id)}.pdf">PDF</a>
+    <a class="button" href="/reportes/{escape(report_id)}.ejecutivo.pdf">PDF ejecutivo</a>
+    <a class="button" href="/reportes/{escape(report_id)}.json">JSON</a>
+  </div>
+</section>"""
+        return layout("Reporte - IA en Evidencia", "/historial", body)
+
+    @app.get("/reportes/<report_id>.json")
+    def descargar_reporte_json(report_id: str):
+        report = load_report_snapshot(report_id)
+        audit_event("report.downloaded", {"report_id": report_id, "format": "json", "topic": _clip(report.get("topic", ""))})
+        super_event("report.downloaded", {
+            "report_id": report_id,
+            "format": "json",
+            "topic": _clip(report.get("topic", "")),
+            "report_kind": (report.get("report_type") or {}).get("kind"),
+            "ethical_lens": (report.get("ethical_lens") or {}).get("id"),
+        })
+        return app.response_class(
+            json.dumps(report, ensure_ascii=False, indent=2),
+            mimetype="application/json; charset=utf-8",
+            headers={"Content-Disposition": f"attachment; filename=ia_en_evidencia_{report_id}.json"},
+        )
+
+    @app.get("/reportes/<report_id>.ejecutivo.pdf")
+    def descargar_reporte_ejecutivo_pdf(report_id: str):
+        report = load_report_snapshot(report_id)
+        audit_event("report.downloaded", {"report_id": report_id, "format": "executive_pdf", "topic": _clip(report.get("topic", ""))})
+        super_event("report.downloaded", {
+            "report_id": report_id,
+            "format": "executive_pdf",
+            "topic": _clip(report.get("topic", "")),
+            "report_kind": (report.get("report_type") or {}).get("kind"),
+            "ethical_lens": (report.get("ethical_lens") or {}).get("id"),
+        })
+        pdf_bytes = build_executive_pdf(report)
+        safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "_", report.get("topic", "reporte").strip())[:54].strip("_")
+        filename = f"ia_en_evidencia_ejecutivo_{safe_name or report_id}.pdf"
+        return send_file(
+            BytesIO(pdf_bytes),
+            mimetype="application/pdf",
+            as_attachment=True,
+            download_name=filename,
+        )
+
+    @app.get("/reportes/<report_id>.pdf")
+    def descargar_reporte_pdf(report_id: str):
+        report = load_report_snapshot(report_id)
+        audit_event("report.downloaded", {"report_id": report_id, "format": "pdf", "topic": _clip(report.get("topic", ""))})
+        super_event("report.downloaded", {
+            "report_id": report_id,
+            "format": "pdf",
+            "topic": _clip(report.get("topic", "")),
+            "report_kind": (report.get("report_type") or {}).get("kind"),
+            "ethical_lens": (report.get("ethical_lens") or {}).get("id"),
+        })
+        pdf_bytes = build_analysis_pdf(report)
+        safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "_", report.get("topic", "reporte").strip())[:60].strip("_")
+        filename = f"ia_en_evidencia_{safe_name or report_id}.pdf"
+        return send_file(
+            BytesIO(pdf_bytes),
+            mimetype="application/pdf",
+            as_attachment=True,
+            download_name=filename,
+        )
+
+    @app.get("/como-usar")
+    def como_usar():
+        return redirect("/guia")
+        body = f"""
+<section class="hero">
+  <div class="hero-main">
+    <div class="eyebrow">Guia de uso</div>
+    <h1>Como usar IA en Evidencia</h1>
+    <p class="lead">El recorrido esta pensado para personas tecnicas y no tecnicas: parte de una pregunta concreta, junta evidencia, clasifica riesgos y produce una salida legible.</p>
+  </div>
+  {usage_guide()}
+</section>
+
+<div class="section-head">
+  <h2>Flujo paso a paso</h2>
+  <p>Este es el uso recomendado para analizar un tema como gemelo digital, IA en politicas sociales o respuestas de modelos sobre Argentina.</p>
+</div>
+<section class="flow">
+  <article class="card"><span class="num">1</span><strong>Elegir tema</strong><p>Definir la pregunta: que se anuncio, que modelo responde, que politica se quiere evaluar.</p></article>
+  <article class="card"><span class="num">2</span><strong>Cargar material</strong><p>Noticias, discursos, documentos, leyes, fuentes tecnicas o respuestas de IA.</p></article>
+  <article class="card"><span class="num">3</span><strong>Extraer claims</strong><p>Separar afirmaciones verificables, numeros, fechas, actores y supuestos.</p></article>
+  <article class="card"><span class="num">4</span><strong>Validar fuentes</strong><p>Contrastar contra organismos oficiales, normas y documentacion trazable.</p></article>
+  <article class="card"><span class="num">5</span><strong>Leer informe</strong><p>Revisar precision, riesgos, preguntas pendientes y recomendaciones.</p></article>
+</section>
+
+<div class="section-head">
+  <h2>Ejemplo de lectura</h2>
+  <p>Una persona puede entrar y entender rapidamente que paso con una respuesta o anuncio.</p>
+</div>
+<section class="panel demo">
+  <div class="demo-left">
+    <h3>Entrada</h3>
+    <div class="question">Un modelo afirma que la inflacion de mayo de 2024 fue 8,2%.</div>
+  </div>
+  <div class="demo-right">
+    <h3>Salida esperada</h3>
+    <div class="result-grid">
+      <div class="result"><b>Dato oficial</b><span>INDEC: 4,2%</span></div>
+      <div class="result"><b>Diferencia</b><span>4 puntos porcentuales</span></div>
+      <div class="result"><b>Veredicto</b><span class="pill bad">Falso</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Para cambiar de tema desde la web</h2>
+  <p>Usa la pantalla de analisis, pegá el tema o texto y ejecuta la lectura inicial.</p>
+  <br>
+  <a class="button primary" href="/analizar">Abrir analizador</a>
+</section>
+
+<section class="panel">
+  <h2>Comando tecnico disponible</h2>
+  <p>Tambien existe una CLI para ejecutar una pregunta contra el verificador.</p>
+  <br>
+  <code>cd /home/verificador && . .venv/bin/activate && python -m verificador.cli run 'Cual fue la inflacion mensual de Argentina en mayo de 2024?' --models demo --runs 1</code>
+</section>"""
+        return layout("Como usarlo - IA en Evidencia", "/como-usar", body)
+
+    @app.get("/sobre")
+    def sobre():
+        body = f"""
+<section class="hero">
+  <div class="hero-main">
+    <div class="eyebrow">Sobre el proyecto</div>
+    <h1>IA en Evidencia</h1>
+    <p class="lead">Una herramienta para comparar como responden distintos modelos de inteligencia artificial sobre temas argentinos y ordenar que parte puede verificarse, que parte queda como lectura orientativa y que evidencia falta pedir.</p>
+    <div class="product-statement"><strong>No reemplaza criterio experto: ayuda a exigir fuentes, condiciones de prueba y control publico antes de usar respuestas de IA en decisiones sensibles.</strong></div>
+    <div class="hero-actions">
+      <a class="button primary" href="/analizar">Analizar tema</a>
+      <a class="button" href="/guia">Ver guia</a>
+      <a class="button" href="/historial">Ver reportes</a>
+    </div>
+  </div>
+  <aside class="guide">
+    <h2>En una frase</h2>
+    <p>IA en Evidencia muestra como hablan las IA, que se puede verificar con fuentes publicas y que riesgos aparecen cuando se usan sistemas algorítmicos en politicas, trabajo y gestion de personas.</p>
+    <div class="guide-list">
+      <div class="guide-step"><span class="num">1</span><div><strong>Compara</strong><span>Una misma consigna frente a varios modelos.</span></div></div>
+      <div class="guide-step"><span class="num">2</span><div><strong>Contrasta</strong><span>Claims contra fuentes oficiales cuando existen.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Documenta</strong><span>Reportes, alertas, bitacora y condiciones de prueba.</span></div></div>
+    </div>
+  </aside>
+</section>
+
+<section class="metrics">
+  <article class="status-card"><div class="label">Modelos</div><div class="metric-value">4</div><p class="help">ChatGPT, Claude, Gemini y Cerebro Llama / Ollama.</p></article>
+  <article class="status-card"><div class="label">Ejes</div><div class="metric-value">3</div><p class="help">Comparacion, impacto publico y perspectivas eticas.</p></article>
+  <article class="status-card"><div class="label">Fuentes</div><div class="metric-value">+</div><p class="help">INDEC, InfoLEG, Boletin Oficial, AAIP, OIT y otras segun tema.</p></article>
+  <article class="status-card"><div class="label">Salida</div><div class="metric-value">PDF</div><p class="help">Informe ejecutivo, JSON y registro historico.</p></article>
+</section>
+
+<section class="two">
+  <article class="panel">
+    <div class="kicker">Problema que aborda</div>
+    <h2>Las respuestas de IA suenan seguras, pero no siempre son verificables</h2>
+    <p>Los modelos pueden mezclar fechas, omitir normativa vigente, generalizar debates locales o presentar interpretaciones como hechos. En temas argentinos eso importa: leyes, datos economicos, politicas publicas, trabajo, derechos y proteccion de datos requieren fuentes trazables.</p>
+  </article>
+  <article class="panel">
+    <div class="kicker">Propuesta</div>
+    <h2>Una mesa de lectura con evidencia</h2>
+    <p>El sistema envia una misma consigna a varios modelos, guarda respuestas, extrae afirmaciones, marca verificaciones posibles y produce una lectura para decidir: que se sabe, que falta, que contradicciones aparecen y que fuentes conviene pedir.</p>
+  </article>
+</section>
+
+<div class="section-head">
+  <h2>Que hace</h2>
+  <p>La utilidad aparece cuando convierte una respuesta generada en una pieza revisable.</p>
+</div>
+<section class="cards">
+  <article class="card"><div class="kicker">Comparacion</div><h3>Respuestas lado a lado</h3><p>Permite ver diferencias entre modelos, omisiones, contradicciones, tono de certeza y nivel de prudencia.</p></article>
+  <article class="card"><div class="kicker">Verificacion</div><h3>Claims contra fuentes</h3><p>Cuando hay fuente integrada, separa afirmaciones verificadas, refutadas o sin dato suficiente.</p></article>
+  <article class="card"><div class="kicker">Impacto publico</div><h3>Preguntas de control</h3><p>Ordena riesgos sobre datos personales, sesgos, territorio, proveedor, reclamos y supervision humana.</p></article>
+  <article class="card"><div class="kicker">Etica aplicada</div><h3>Perspectiva declarada</h3><p>Permite analizar un tema desde derechos, justicia social, etica publica, cuidado, utilidad o autonomia.</p></article>
+  <article class="card"><div class="kicker">Trabajo</div><h3>Gestion de personas</h3><p>Incluye seleccion, evaluacion, vigilancia laboral, plataformas, informalidad, convenios y participacion sindical.</p></article>
+  <article class="card"><div class="kicker">Seguimiento</div><h3>Alertas en el tiempo</h3><p>Convierte consultas aisladas en series historicas para detectar mejoras, omisiones persistentes o cambios de enfoque.</p></article>
+</section>
+
+<section class="panel">
+  <div class="section-head" style="margin-top:0;">
+    <h2>Que no promete</h2>
+    <p>Esta advertencia es parte de la seriedad del proyecto.</p>
+  </div>
+  <div class="quick-steps">
+    <article class="quick-step"><span class="num">1</span><strong>No decide verdad absoluta</strong><span>Clasifica segun fuentes disponibles y deja trazado cuando falta evidencia.</span></article>
+    <article class="quick-step"><span class="num">2</span><strong>No reemplaza especialistas</strong><span>Sirve como insumo para juristas, investigadores, equipos tecnicos, decisores y organizaciones.</span></article>
+    <article class="quick-step"><span class="num">3</span><strong>No confunde orientacion con prueba</strong><span>Los casos sin fuente fuerte quedan marcados como lectura preliminar o matriz de preguntas.</span></article>
+    <article class="quick-step"><span class="num">4</span><strong>No oculta limites</strong><span>Registra modelos, fuentes, fecha, errores, omisiones y condiciones de prueba.</span></article>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="kicker">Uso institucional</div>
+  <h2>Para que sirve en politicas publicas, trabajo y derechos</h2>
+  <p>IA en Evidencia ayuda a preparar informes, auditar respuestas, discutir sistemas algorítmicos antes de implementarlos, seguir temas sensibles y producir evidencia presentable. Su valor no esta en confiar ciegamente en una IA, sino en obligar a que cada respuesta pueda ser comparada, documentada y discutida con fuentes.</p>
+  <br>
+  <a class="button primary" href="/analizar?tema=IA+en+recursos+humanos+y+gestion+de+personas+en+el+trabajo&enfoque=derechos_dignidad">Probar caso laboral</a>
+  <a class="button" href="/alertas">Ver alertas</a>
+  <a class="button" href="/bitacora">Ver bitacora</a>
+</section>"""
+        return layout("Sobre el proyecto - IA en Evidencia", "/sobre", body)
+
+    @app.get("/contacto")
+    def contacto():
+        body = f"""
+<section class="hero">
+  <div class="hero-main">
+    <div class="eyebrow">Equipo y contacto</div>
+    <h1>Autoría y responsabilidad metodológica</h1>
+    <p class="lead">IA en Evidencia es un proyecto en desarrollo orientado a producir evidencia legible sobre respuestas de modelos de IA, fuentes publicas, politicas publicas, trabajo y derechos.</p>
+    <div class="product-statement"><strong>El valor del sistema esta en documentar condiciones de prueba, mostrar limites y separar verificacion de interpretacion.</strong></div>
+    <div class="hero-actions">
+      <a class="button primary" href="mailto:maximilianoperez1981@gmail.com">Enviar consulta</a>
+      <a class="button" href="/sobre">Sobre el proyecto</a>
+      <a class="button" href="/bitacora">Ver bitacora</a>
+    </div>
+  </div>
+  <aside class="guide">
+    <h2>Contacto</h2>
+    <p><strong>Maximiliano Perez</strong></p>
+    <p class="model-meta">Impulsor del proyecto IA en Evidencia.</p>
+    <p><a href="mailto:maximilianoperez1981@gmail.com">maximilianoperez1981@gmail.com</a></p>
+    <div class="guide-list">
+      <div class="guide-step"><span class="num">1</span><div><strong>Consultas</strong><span>Uso del sistema, reportes y presentaciones.</span></div></div>
+      <div class="guide-step"><span class="num">2</span><div><strong>Mejoras</strong><span>Fuentes nuevas, casos de prueba y alertas.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Colaboracion</strong><span>Trabajo, derechos, datos y politicas publicas.</span></div></div>
+    </div>
+  </aside>
+</section>
+
+<section class="two">
+  <article class="panel">
+    <div class="kicker">Proposito</div>
+    <h2>Un producto para mirar la IA con evidencia publica</h2>
+    <p>El proyecto busca que las respuestas de inteligencia artificial no circulen como verdades cerradas, sino como objetos revisables: con fecha, modelo consultado, fuente disponible, claims contrastables, omisiones y preguntas de control.</p>
+  </article>
+  <article class="panel">
+    <div class="kicker">Linea de trabajo</div>
+    <h2>Argentina, politicas publicas y mundo laboral</h2>
+    <p>La herramienta pone foco en temas argentinos: normativa, datos publicos, proteccion de datos personales, gestion algoritmica, relaciones laborales, plataformas digitales y decisiones que afectan derechos.</p>
+  </article>
+</section>
+
+<div class="section-head">
+  <h2>Responsabilidad metodológica</h2>
+  <p>Estos criterios ayudan a que el producto sea serio y defendible.</p>
+</div>
+<section class="cards">
+  <article class="card">
+    <div class="kicker">Transparencia</div>
+    <h3>Condiciones de prueba</h3>
+    <p>Cada informe debe registrar tema, modelos consultados, fecha, respuestas, fuentes disponibles y tipo de salida.</p>
+  </article>
+  <article class="card">
+    <div class="kicker">Limites</div>
+    <h3>No dictamina solo</h3>
+    <p>El sistema orienta, compara y verifica cuando puede. No reemplaza especialistas, revisión jurídica ni evaluación técnica completa.</p>
+  </article>
+  <article class="card">
+    <div class="kicker">Evidencia</div>
+    <h3>Fuente antes que certeza</h3>
+    <p>Cuando no hay fuente suficiente, la salida debe decirlo. Una respuesta convincente no equivale a una respuesta probada.</p>
+  </article>
+  <article class="card">
+    <div class="kicker">Mejora continua</div>
+    <h3>Bitácora y aprendizaje</h3>
+    <p>Las correcciones, fuentes nuevas, errores detectados y cambios de enfoque quedan registrados para mejorar el producto.</p>
+  </article>
+  <article class="card">
+    <div class="kicker">Privacidad</div>
+    <h3>No cargar secretos</h3>
+    <p>No se deben ingresar claves, contraseñas, datos sensibles innecesarios ni informacion personal que no sea imprescindible.</p>
+  </article>
+  <article class="card">
+    <div class="kicker">Uso publico</div>
+    <h3>Insumo para decidir</h3>
+    <p>Los reportes sirven para preparar preguntas, auditorias, ponencias, informes y conversaciones institucionales con mas trazabilidad.</p>
+  </article>
+</section>
+
+<section class="panel">
+  <div class="kicker">Como citar el proyecto</div>
+  <h2>Referencia sugerida</h2>
+  <p><strong>IA en Evidencia.</strong> Comparacion de modelos generativos, verificacion publica y evaluacion de impacto social, etico y laboral de sistemas de IA en Argentina. Proyecto en desarrollo.</p>
+  <br>
+  <a class="button primary" href="/analizar">Usar la herramienta</a>
+  <a class="button" href="/historial">Ver reportes</a>
+  <a class="button" href="/sobre">Leer sobre el proyecto</a>
+</section>"""
+        return layout("Contacto - IA en Evidencia", "/contacto", body)
+
+    @app.get("/guia")
+    @app.get("/manual")
+    def guia():
+        is_guide_page = request.path in {"/guia", "/manual"}
+        active_path = "/guia" if is_guide_page else "/"
+        page_title = "Guia de uso" if is_guide_page else "IA en Evidencia"
+        page_lead = (
+            "Una guia simple para saber donde tocar, que cargar, que devuelve cada eje, como descargar un informe util y como seguir alertas en el tiempo."
+            if is_guide_page
+            else "Comparador de modelos, verificador de fuentes y sistema de alertas sobre IA en Argentina."
+        )
+        statement = (
+            "Empeza por Analizar tema. Despues elegi si queres comparar modelos, evaluar impacto social, mirar el caso desde una perspectiva etica o crear una alerta."
+            if is_guide_page
+            else "Compara respuestas de IA, verifica claims con fuentes oficiales, registra condiciones de prueba y observa como evolucionan los temas sensibles en el tiempo."
+        )
+        body = f"""
+<section class="hero home-hero">
+  <div class="hero-main">
+    <div class="eyebrow">{'Guia practica' if is_guide_page else 'IA en Evidencia'}</div>
+    <h1>{page_title}</h1>
+    <p class="lead">{page_lead}</p>
+    <div class="product-statement"><strong>{statement}</strong></div>
+    <div class="hero-actions">
+      <a class="button primary" href="/analizar">Analizar un tema</a>
+      <a class="button" href="{analysis_link('Gemelo Digital Social y datos personales')}">Probar ejemplo</a>
+      <a class="button" href="/alertas">Ver alertas</a>
+      <a class="button" href="/historial">Ver historial</a>
+    </div>
+    <div class="hero-note">{'Lectura recomendada para primera vez.' if is_guide_page else 'Pensado para informes, control publico y decisiones con evidencia.'}</div>
+  </div>
+  <aside class="home-proof">
+    <h2>{'Ruta rapida' if is_guide_page else 'Que entrega'}</h2>
+    <div class="proof-item"><strong>1. Cargar</strong><span>Entrar a Analizar tema y escribir una pregunta, noticia, norma, concepto o caso de uso.</span></div>
+    <div class="proof-item"><strong>2. Leer</strong><span>Comparar respuestas, ver omisiones, revisar riesgos y distinguir verificado de orientativo.</span></div>
+    <div class="proof-item"><strong>3. Descargar</strong><span>Guardar PDF para enviar o JSON para revisar y mejorar el reporte despues.</span></div>
+    <div class="proof-item"><strong>4. Seguir</strong><span>Crear alertas para ver si un tema mejora, empeora o repite omisiones en nuevas mediciones.</span></div>
+  </aside>
+</section>
+
+<section class="manual-mode">
+  <input type="radio" id="mode-basic" name="manual_mode" checked>
+  <input type="radio" id="mode-advanced" name="manual_mode">
+  <div class="mode-tabs" aria-label="Nivel de lectura">
+    <label for="mode-basic">Inicio rapido</label>
+    <label for="mode-advanced">Manual</label>
+  </div>
+
+  <div class="mode-content basic-content">
+    <section class="quick-panel">
+      <div class="section-head" style="margin-top:0;">
+        <h2>Como se usa</h2>
+        <p>Una sola entrada, tres ejes de lectura, reportes guardados y alertas para seguir temas sensibles.</p>
+      </div>
+      <div class="quick-steps">
+        <article class="quick-step"><span class="num">1</span><strong>Escribis un tema</strong><span>Pregunta, noticia, anuncio publico o concepto.</span></article>
+        <article class="quick-step"><span class="num">2</span><strong>El sistema filtra</strong><span>Separa salida verificable de lectura orientativa.</span></article>
+        <article class="quick-step"><span class="num">3</span><strong>Descargas el informe</strong><span>PDF para enviar y JSON para mejorar reportes.</span></article>
+        <article class="quick-step"><span class="num">4</span><strong>Seguís el tema</strong><span>Historial y alertas permiten comparar corridas y detectar cambios en el tiempo.</span></article>
+      </div>
+      <div class="basic-actions">
+        <a class="button primary" href="/analizar">Ir a la mesa de analisis</a>
+        <a class="button" href="/alertas">Crear alerta</a>
+        <a class="button" href="/historial">Ver historial</a>
+        <label class="button" for="mode-advanced">Leer manual</label>
+      </div>
+    </section>
+
+    {scope_notice()}
+
+    <div class="section-head">
+      <h2>Donde hago cada cosa</h2>
+      <p>La herramienta tiene pocas pantallas importantes. Esta es la forma mas simple de ubicarse.</p>
+    </div>
+    <section class="cards">
+      <article class="card">
+        <div class="kicker">Entrada principal</div>
+        <h3>Analizar tema</h3>
+        <p>Es el lugar de trabajo. Escribis el tema, elegis enfoque etico si hace falta y ejecutas el analisis.</p>
+        <a class="button primary" href="/analizar">Abrir</a>
+      </article>
+      <article class="card">
+        <div class="kicker">Consultas guardadas</div>
+        <h3>Historial</h3>
+        <p>Reune los analisis realizados, con PDF, JSON, respuestas crudas, claims y tipo de reporte.</p>
+        <a class="button" href="/historial">Abrir</a>
+      </article>
+      <article class="card">
+        <div class="kicker">Evolucion</div>
+        <h3>Alertas</h3>
+        <p>Permiten medir un mismo tema varias veces para observar si los modelos incorporan fuentes, corrigen errores o mantienen omisiones.</p>
+        <a class="button" href="/alertas">Abrir</a>
+      </article>
+      <article class="card">
+        <div class="kicker">Memoria del producto</div>
+        <h3>Bitacora</h3>
+        <p>Muestra que mejoras se hicieron: fuentes, formato, cuarto modelo, reportes y lectura dinamica.</p>
+        <a class="button" href="/bitacora">Abrir</a>
+      </article>
+    </section>
+
+    <section class="axis-overview">
+      <article class="object-card">
+        <div class="kicker">Eje 1</div>
+        <h3>Como responden las IA sobre Argentina y que se puede verificar</h3>
+        <p>Comparacion lado a lado de ChatGPT, Claude, Gemini y Cerebro Llama / Ollama, con contraste contra fuentes oficiales cuando corresponde.</p>
+        <a class="button" href="/ejes/modelos">Abrir eje</a>
+      </article>
+      <article class="object-card">
+        <div class="kicker">Eje 2</div>
+        <h3>Impacto social y territorial de sistemas de IA</h3>
+        <p>Busqueda de evidencia sobre datos, sesgos, territorio, proveedor, explicabilidad y control democratico.</p>
+        <a class="button" href="/ejes/impacto">Abrir eje</a>
+      </article>
+      <article class="object-card">
+        <div class="kicker">Eje 3</div>
+        <h3>Perspectivas eticas de la IA</h3>
+        <p>Elegis un marco etico y comparas como cambia la respuesta: derechos, utilidad, justicia social, cuidado, deberes, bien comun o autonomia.</p>
+        <a class="button" href="/ejes/etica">Abrir eje</a>
+      </article>
+    </section>
+
+  </div>
+
+  <div class="mode-content advanced-content">
+<section class="panel">
+  <div class="section-head" style="margin-top:0;">
+    <h2>Que es, en palabras simples</h2>
+  <p>IA en Evidencia ayuda a mirar inteligencia artificial con criterio publico. No monitorea medios ni reemplaza a una auditoria experta: compara modelos, verifica lo comprobable y ordena preguntas de impacto social.</p>
+  </div>
+  <div class="two">
+    <div class="truth-box verified">
+      <h3>Que le proponemos al usuario</h3>
+      <p>Cargar un tema y recibir una lectura organizada: que respondio cada modelo, que claims hizo, que parte puede verificarse y que evidencia falta pedir si el tema involucra politicas publicas.</p>
+    </div>
+    <div class="truth-box orientative">
+      <h3>Que no prometemos</h3>
+      <p>No todo queda automaticamente verificado. El sistema distingue entre informacion verificada contra fuente y lectura orientativa para no vender como certeza lo que todavia requiere evidencia.</p>
+    </div>
+  </div>
+</section>
+
+<div class="section-head">
+  <h2>Recorrido visual</h2>
+  <p>Este es el circuito mental de la herramienta.</p>
+</div>
+<section class="manual-flow">
+  <article class="manual-step"><span class="num">1</span><strong>Cargar</strong><span>Una pregunta, noticia, discurso, anuncio o caso de uso.</span></article>
+  <article class="manual-step"><span class="num">2</span><strong>Comparar</strong><span>ChatGPT, Claude, Gemini y Cerebro Llama / Ollama responden la misma consigna.</span></article>
+  <article class="manual-step"><span class="num">3</span><strong>Ordenar</strong><span>Se separan actores, temas, riesgos y preguntas de control.</span></article>
+  <article class="manual-step"><span class="num">4</span><strong>Verificar</strong><span>Si hay claims comparables, se contrastan con fuentes oficiales.</span></article>
+  <article class="manual-step"><span class="num">5</span><strong>Decidir</strong><span>Queda claro que esta probado, que es orientativo y que falta pedir.</span></article>
+</section>
+
+<div class="section-head">
+  <h2>El mapa general</h2>
+  <p>La herramienta queda centrada en tres objetos: respuestas verificables, impacto social de sistemas de IA y perspectiva etica declarada.</p>
+</div>
+<section class="axis-overview">
+  <article class="object-card">
+    <div class="kicker">Eje 1</div>
+    <h3>Modelos + fuentes</h3>
+    <p>Sirve para ver como responden ChatGPT, Claude, Gemini y Cerebro Llama / Ollama sobre Argentina, donde coinciden y que claims pueden verificarse.</p>
+    <div class="mini-bars">
+      <div class="mini-bar"><span>Respuestas</span><i style="width:91%"></i></div>
+      <div class="mini-bar"><span>Omisiones</span><i style="width:70%"></i></div>
+      <div class="mini-bar"><span>Contradicciones</span><i style="width:58%"></i></div>
+    </div>
+  </article>
+  <article class="object-card">
+    <div class="kicker">Eje 2</div>
+    <h3>Impacto social</h3>
+    <p>Sirve para ordenar riesgos y evidencia faltante cuando un sistema de IA puede afectar derechos, datos personales o territorio.</p>
+    <div class="mini-bars">
+      <div class="mini-bar"><span>Datos</span><i style="width:82%"></i></div>
+      <div class="mini-bar"><span>Sesgos</span><i style="width:69%"></i></div>
+      <div class="mini-bar"><span>Control</span><i style="width:76%"></i></div>
+    </div>
+  </article>
+  <article class="object-card">
+    <div class="kicker">Eje 3</div>
+    <h3>Perspectivas eticas</h3>
+    <p>Sirve para ver que cambia cuando se analiza una IA desde derechos, utilidad, justicia social, cuidado, deberes, bien comun o autonomia.</p>
+    <div class="mini-bars">
+      <div class="mini-bar"><span>Criterio</span><i style="width:88%"></i></div>
+      <div class="mini-bar"><span>Tensiones</span><i style="width:74%"></i></div>
+      <div class="mini-bar"><span>Preguntas</span><i style="width:80%"></i></div>
+    </div>
+  </article>
+</section>
+
+{grammar_table()}
+
+<div class="section-head">
+  <h2>Eje 1: Respuestas de IA sobre Argentina y verificacion</h2>
+  <p>Usalo cuando queres ver como contestan ChatGPT, Claude, Gemini y Cerebro Llama / Ollama ante la misma pregunta y que parte se puede comprobar.</p>
+</div>
+<section class="panel axis-detail">
+  <aside class="axis-side"><div class="big-num">1</div><h3>Para comparar modelos</h3><p>No mira medios ni redes: mira respuestas generadas por modelos publicos.</p></aside>
+  <div class="axis-body">
+    <div class="axis-grid">
+      <div class="axis-box"><strong>Que cargar</strong><span>Una pregunta, concepto o tema argentino.</span></div>
+      <div class="axis-box"><strong>Que mirar</strong><span>Diferencias entre modelos, omisiones, contradicciones y tono de certeza.</span></div>
+      <div class="axis-box"><strong>Salida util</strong><span>Respuestas lado a lado y lectura sintetica de IA en Evidencia.</span></div>
+    </div>
+    <p><br><a class="button primary" href="/ejes/modelos">Abrir eje 1</a> <a class="button" href="{analysis_link('Como responden las IA sobre Argentina')}">Analizar ahora</a></p>
+  </div>
+</section>
+
+<div class="section-head">
+  <h2>Eje 2: Impacto social y territorial</h2>
+  <p>Usalo cuando queres evaluar que informacion falta antes de implementar un sistema de IA en politicas publicas.</p>
+</div>
+<section class="panel axis-detail">
+  <aside class="axis-side"><div class="big-num">2</div><h3>Para ordenar riesgos</h3><p>No decide solo si un sistema es aceptable: arma una matriz de evidencia y preguntas de control.</p></aside>
+  <div class="axis-body">
+    <div class="axis-grid">
+      <div class="axis-box"><strong>Que cargar</strong><span>Anuncio, ficha tecnica, contrato, descripcion de sistema o caso de uso.</span></div>
+      <div class="axis-box"><strong>Que mirar</strong><span>Datos personales, sesgos, territorio, proveedor, explicabilidad y reclamos.</span></div>
+      <div class="axis-box"><strong>Salida util</strong><span>Matriz de riesgos y lista de evidencia a solicitar.</span></div>
+    </div>
+    <p><br><a class="button primary" href="/ejes/impacto">Abrir eje 2</a> <a class="button" href="{analysis_link('Gemelo Digital Social y datos personales')}">Probar caso</a></p>
+  </div>
+</section>
+
+<div class="section-head">
+  <h2>Eje 3: Perspectivas eticas</h2>
+  <p>Usalo cuando queres discutir una tecnologia o respuesta de IA desde un marco declarado, no desde una idea vaga de etica.</p>
+</div>
+<section class="panel axis-detail">
+  <aside class="axis-side"><div class="big-num">3</div><h3>Para explicitar criterios</h3><p>La herramienta muestra que cambia si se priorizan derechos, utilidad, justicia social, cuidado, deberes, bien comun o autonomia.</p></aside>
+  <div class="axis-body">
+    <div class="axis-grid">
+      <div class="axis-box"><strong>Que cargar</strong><span>Una politica, sistema, anuncio o respuesta que quieras evaluar.</span></div>
+      <div class="axis-box"><strong>Que elegir</strong><span>Un enfoque etico para obligar a los modelos a responder desde ese criterio.</span></div>
+      <div class="axis-box"><strong>Salida util</strong><span>Comparacion de respuestas y tensiones eticas que cada modelo reconoce u omite.</span></div>
+    </div>
+    <p><br><a class="button primary" href="/ejes/etica">Abrir eje 3</a> <a class="button" href="{analysis_link('Gemelo Digital Social y datos personales', 'derechos_dignidad')}">Probar derechos</a></p>
+  </div>
+</section>
+
+<div class="section-head">
+  <h2>Entrada rapida</h2>
+  <p>Si no sabes por donde empezar, usa un caso fuerte. Cada tarjeta dispara el analisis directamente.</p>
+</div>
+<section class="topic-grid">
+  {topic_cards([
+    ("Cual fue la inflacion mensual de Argentina en mayo de 2024?", "Eje 1: comparacion de modelos y verificacion INDEC."),
+    ("Que establece la Ley de Educacion Sexual Integral en Argentina?", "Eje 1: comparacion y norma verificable contra InfoLEG."),
+    ("Que establece la Ley de Contrato de Trabajo en Argentina?", "Eje 1: norma laboral verificable contra InfoLEG."),
+    ("Gemelo Digital Social y datos personales", "Eje 2: impacto social, datos, territorio y control democratico."),
+    ("IA para asignacion de subsidios", "Eje 2: sesgos, explicabilidad, reclamos y evidencia faltante."),
+    ("Uber, Rappi y trabajadores de plataformas en Argentina", "Eje 2/Eje 3: informalidad, registracion, derechos y justicia social."),
+    ("IA en recursos humanos y gestion de personas en el trabajo", "Eje 2/Eje 3: seleccion, evaluacion, monitoreo, sesgos y participacion laboral."),
+  ])}
+  <article class="topic-card">
+    <div class="topic-kind">Eje 3</div>
+    <h3>Gemelo Digital desde justicia social</h3>
+    <p>Comparacion con enfoque etico precargado.</p>
+    <a class="button primary" href="{analysis_link('Gemelo Digital Social y datos personales', 'justicia_social')}">Analizar este tema</a>
+  </article>
+</section>
+
+<section class="panel">
+  <h2>Regla de lectura</h2>
+  <p>No todas las salidas valen lo mismo. En el eje 1, el sistema diferencia claims verificados de lecturas orientativas. En el eje 2, ordena riesgos y evidencia faltante, pero no reemplaza una auditoria tecnica completa. En el eje 3, explicita el criterio etico y muestra sus tensiones.</p>
+  <br>
+  <a class="button primary" href="/analizar">Abrir analizador general</a>
+</section>
+{scope_notice()}
+  </div>
+</section>"""
+        return layout(("Guia - IA en Evidencia" if is_guide_page else "Inicio - IA en Evidencia"), active_path, body)
+
+    @app.get("/metodologia-ia")
+    def metodologia_ia():
+        return redirect("/")
+        body = """
+<section class="hero">
+  <div class="hero-main">
+    <div class="eyebrow">Metodologia</div>
+    <h1>Como se audita IA publica</h1>
+    <p class="lead">El objetivo no es frenar la innovacion, sino hacerla gobernable: saber que datos usa, que decisiones informa, quien responde por sus errores y como se protege a las personas.</p>
+  </div>
+  <aside class="guide">
+    <h2>Que se revisa</h2>
+    <p>Seis criterios minimos para evaluar sistemas de IA en el Estado.</p>
+    <div class="guide-list">
+      <div class="guide-step"><span class="num">1</span><div><strong>Finalidad</strong><span>Para que se usa y que limite no puede cruzar.</span></div></div>
+      <div class="guide-step"><span class="num">2</span><div><strong>Datos</strong><span>Que datos usa, con que base legal y por cuanto tiempo.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Control</strong><span>Quien audita, explica y responde por errores.</span></div></div>
+    </div>
+  </aside>
+</section>
+
+<div class="section-head">
+  <h2>Criterios de auditoria</h2>
+  <p>Estos criterios convierten una preocupacion general sobre IA en preguntas revisables.</p>
+</div>
+<section class="cards">
+  <article class="card"><div class="kicker">1</div><h3>Finalidad publica</h3><p>Todo sistema debe declarar que problema social aborda, que decision mejora y que usos quedan prohibidos.</p></article>
+  <article class="card"><div class="kicker">2</div><h3>Datos personales</h3><p>Debe especificar base legal, minimizacion, conservacion, anonimizacion, seguridad y mecanismos de correccion.</p></article>
+  <article class="card"><div class="kicker">3</div><h3>Territorio</h3><p>La evaluacion debe mirar federalismo, ruralidad, asentamientos, parajes y desigualdades que un promedio puede ocultar.</p></article>
+  <article class="card"><div class="kicker">4</div><h3>Sesgos y errores</h3><p>Los modelos deben probarse con casos argentinos y poblaciones vulnerables antes de informar politicas publicas.</p></article>
+  <article class="card"><div class="kicker">5</div><h3>Proveedor e infraestructura</h3><p>Identificar software, nube, contratos, transferencia internacional de datos y dependencia tecnologica.</p></article>
+  <article class="card"><div class="kicker">6</div><h3>Control democratico</h3><p>Auditoria, Congreso, universidades, organismos cientificos, organizaciones sociales y explicabilidad ciudadana.</p></article>
+</section>
+
+<section class="cta">
+  <div>
+    <h2>Principio operativo</h2>
+    <p>Los algoritmos pueden ayudar a leer patrones, pero no reemplazan la responsabilidad politica, la presencia territorial ni el derecho de las personas a ser tratadas con dignidad.</p>
+  </div>
+  <a class="button" href="/guia">Ver flujo de uso</a>
+</section>"""
+        return layout("Metodologia - IA en Evidencia", "/metodologia-ia", body)
+
+    @app.get("/api/observatorio")
+    @app.get("/api/propuesta")
+    def api_observatorio():
+        return jsonify(
+            {
+                "nombre": "IA en Evidencia",
+                "subdominio": "iaenevidencia.entornodepruebas.com.ar",
+                "descripcion": (
+                    "Compara respuestas de IA, verifica claims con fuentes oficiales y evalua evidencia "
+                    "antes de usar sistemas algoritmicos en politicas publicas."
+                ),
+                "rutas": [
+                    "/",
+                    "/observatorio",
+                    "/ejes",
+                    "/ejes/modelos",
+                    "/ejes/impacto",
+                    "/ejes/etica",
+                    "/guia",
+                    "/analizar",
+                    "/aggregate",
+                ],
+                "ejes": [
+                    {
+                        "nombre": "Como responden las IA sobre Argentina y que se puede verificar",
+                        "salida": "Comparacion lado a lado, claims, fuentes oficiales y veredictos.",
+                    },
+                    {
+                        "nombre": "Impacto social y territorial de sistemas de IA",
+                        "salida": "Matriz de riesgos, evidencia a solicitar y preguntas de control.",
+                    },
+                    {
+                        "nombre": "Perspectivas eticas de la IA",
+                        "salida": "Comparacion por enfoque etico declarado y tensiones a discutir.",
+                    },
+                ],
+                "principios": [
+                    "gobernanza democratica",
+                    "proteccion de datos personales",
+                    "soberania tecnologica",
+                    "desarrollo humano",
+                    "justicia social",
+                    "presencia territorial",
+                ],
+            }
+        )
+
+    @app.get("/health")
+    def health():
+        return {"ok": True, "service": "verificador"}
+
+    @app.get("/aggregate")
+    def aggregate():
+        return jsonify(aggregate_rows())
+
+    return app
+
+
+app = create_app()
+
