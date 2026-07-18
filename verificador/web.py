@@ -5125,9 +5125,11 @@ def create_app() -> Flask:
     </div>
   </div>
   <aside class="guide">
-    <h2>Contacto</h2>
+    <h2>Equipo impulsor</h2>
     <p><strong>Maximiliano Perez</strong></p>
     <p class="model-meta">Impulsor del proyecto IA en Evidencia.</p>
+    <p><strong>Enrique Alvarez Paz</strong></p>
+    <p class="model-meta">Coimpulsor del proyecto IA en Evidencia.</p>
     <p><a href="mailto:maximilianoperez1981@gmail.com">maximilianoperez1981@gmail.com</a></p>
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Consultas</strong><span>Uso del sistema, reportes y presentaciones.</span></div></div>
@@ -5190,7 +5192,7 @@ def create_app() -> Flask:
 <section class="panel">
   <div class="kicker">Como citar el proyecto</div>
   <h2>Referencia sugerida</h2>
-  <p><strong>IA en Evidencia.</strong> Comparacion de modelos generativos, verificacion publica y evaluacion de impacto social, etico y laboral de sistemas de IA en Argentina. Proyecto en desarrollo.</p>
+  <p><strong>IA en Evidencia.</strong> Comparacion de modelos generativos, verificacion publica y evaluacion de impacto social, etico y laboral de sistemas de IA en Argentina. Proyecto impulsado por Maximiliano Perez y Enrique Alvarez Paz. Proyecto en desarrollo.</p>
   <br>
   <a class="button primary" href="/analizar">Usar la herramienta</a>
   <a class="button" href="/historial">Ver reportes</a>
