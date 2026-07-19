@@ -26,7 +26,7 @@ def main() -> None:
 
     sub.add_parser("aggregate", help="Muestra precision agregada por modelo")
 
-    brief = sub.add_parser("brief", help="Genera informe de Observatorio IA desde un texto")
+    brief = sub.add_parser("brief", help="Genera lectura IA en Evidencia desde un texto")
     brief.add_argument("text_file")
     brief.add_argument("--stem", default="brief_ia", help="Nombre base para los archivos de salida")
 

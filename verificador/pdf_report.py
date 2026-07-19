@@ -650,7 +650,7 @@ def _report_template(report: dict) -> dict:
         }
     if any(term in topic for term in ("gemelo digital", "subsid", "jubil", "algoritmo", "politica publica", "sistema predictivo")):
         return {
-            "title": "Impacto social y territorial",
+            "title": "Impacto social, laboral y territorial",
             "focus": "Riesgos, actores afectados, datos usados, proveedor y control democratico.",
             "sections": [
                 "Identificar a quien afecta el sistema y en que territorio.",
