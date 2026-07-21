@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from verificador.config import Settings, load_settings
 from .base import LLMProvider, LLMResult
-from .providers import AnthropicProvider, GeminiProvider, OllamaProvider, OpenAIProvider
+from .providers import AnthropicProvider, DeepSeekProvider, GeminiProvider, OllamaProvider, OpenAIProvider
 
 
 def build_llm_provider(provider: str, settings: Settings | None = None) -> LLMProvider:
@@ -14,6 +14,8 @@ def build_llm_provider(provider: str, settings: Settings | None = None) -> LLMPr
         return AnthropicProvider(settings)
     if normalized == "gemini":
         return GeminiProvider(settings)
+    if normalized == "deepseek":
+        return DeepSeekProvider(settings)
     if normalized in {"ollama", "llama", "cerebro-llama", "cerebro_llama", "asistente"}:
         return OllamaProvider(settings)
     raise ValueError(f"Unknown LLM provider: {provider}")

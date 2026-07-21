@@ -20,6 +20,12 @@ def build_providers(settings: Settings, names: list[str]):
             from .gemini_provider import GeminiProvider
 
             providers.append(GeminiProvider(settings.gemini_api_key, settings.gemini_model))
+        elif normalized == "deepseek" and settings.deepseek_api_key:
+            from .deepseek_provider import DeepSeekProvider
+
+            providers.append(
+                DeepSeekProvider(settings.deepseek_api_key, settings.deepseek_base_url, settings.deepseek_model)
+            )
         elif normalized in {"ollama", "llama", "cerebro-llama", "cerebro_llama"} and settings.ollama_base_url:
             from .ollama_provider import OllamaProvider
 

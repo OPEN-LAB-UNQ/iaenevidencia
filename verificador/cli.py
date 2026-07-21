@@ -21,7 +21,7 @@ def main() -> None:
 
     run = sub.add_parser("run", help="Ejecuta una pregunta y genera reporte")
     run.add_argument("question")
-    run.add_argument("--models", default="demo", help="Lista separada por coma: chatgpt,claude,gemini,ollama,demo")
+    run.add_argument("--models", default="demo", help="Lista separada por coma: chatgpt,claude,gemini,deepseek,ollama,demo")
     run.add_argument("--runs", type=int, default=1, help="Repeticiones por modelo para detectar inconsistencia")
 
     sub.add_parser("aggregate", help="Muestra precision agregada por modelo")

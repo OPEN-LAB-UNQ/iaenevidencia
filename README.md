@@ -1,10 +1,10 @@
-# Observatorio IA Argentina
+# IA en Evidencia
 
-Observatorio de IA para Argentina con tres ejes:
+Herramienta para analizar un tema publico argentino en tres capas:
 
-1. Como responden los modelos sobre Argentina y que se puede verificar.
-2. Evaluacion de impacto social y territorial de sistemas de IA.
-3. Perspectivas eticas para analizar respuestas o sistemas de IA.
+1. Comparar respuestas de ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek.
+2. Verificar claims con fuentes publicas argentinas cuando hay dato comparable.
+3. Evaluar impacto etico, social, laboral o territorial con una perspectiva declarada.
 
 Stack actual: Flask + SQLite.
 
@@ -30,9 +30,12 @@ Variables opcionales para comparativo multi-modelo:
 ANTHROPIC_API_KEY=
 GEMINI_API_KEY=
 GEMINI_MODEL=gemini-3.5-flash
+DEEPSEEK_API_KEY=
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+DEEPSEEK_MODEL=deepseek-chat
 OLLAMA_BASE_URL=
 OLLAMA_API_KEY=
-OLLAMA_MODEL=cerebro llama
+OLLAMA_MODEL=iaenevidencia-local:latest
 VERIFICADOR_REPORT_DIR=reports
 VERIFICADOR_LOG=data/audit.jsonl
 ```
@@ -71,8 +74,8 @@ Flujo simple:
 
 1. Abrir `Analizar tema`.
 2. Pegar un tema, anuncio, noticia o texto.
-3. Ejecutar el analisis.
-4. Leer ejes detectados, riesgos, preguntas de control y respuesta inicial.
+3. Ejecutar el analisis con tres capas.
+4. Leer comparacion de modelos, contraste con fuentes, riesgos, preguntas de control y reporte descargable.
 
 ## CLI
 
@@ -95,7 +98,7 @@ verificador/
   config.py          Configuracion centralizada desde variables de entorno.
   web.py             Rutas Flask; solo orquestan.
   briefing.py        Lectura inicial orientativa de temas.
-  llm/               Interfaz unificada para OpenAI, Anthropic, Gemini y Cerebro Llama / Ollama.
+  llm/               Interfaz unificada para OpenAI, Anthropic, Gemini, DeepSeek y Llama ejecutado via Ollama.
   validators/        Validadores contra fuentes oficiales.
   providers/         Adaptadores legacy usados por la CLI existente.
   db.py              Persistencia SQLite con queries parametrizadas.

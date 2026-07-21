@@ -13,6 +13,9 @@ class Settings:
     openai_api_key: str
     gemini_api_key: str
     gemini_model: str
+    deepseek_api_key: str
+    deepseek_base_url: str
+    deepseek_model: str
     google_cloud_project: str
     google_cloud_location: str
     google_genai_use_enterprise: bool
@@ -60,6 +63,9 @@ def load_settings(*, validate: bool = True) -> Settings:
         openai_api_key=_required("OPENAI_API_KEY") if validate else os.getenv("OPENAI_API_KEY", ""),
         gemini_api_key=os.getenv("GEMINI_API_KEY", ""),
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash"),
+        deepseek_api_key=os.getenv("DEEPSEEK_API_KEY", ""),
+        deepseek_base_url=os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
+        deepseek_model=os.getenv("DEEPSEEK_MODEL", "deepseek-chat"),
         google_cloud_project=os.getenv("GOOGLE_CLOUD_PROJECT", ""),
         google_cloud_location=os.getenv("GOOGLE_CLOUD_LOCATION", "global"),
         google_genai_use_enterprise=_truthy("GOOGLE_GENAI_USE_ENTERPRISE"),

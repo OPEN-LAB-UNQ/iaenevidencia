@@ -25,6 +25,23 @@ from .data_sources import ARGENTINA_CONTEXT_FACTS
 
 logger = logging.getLogger(__name__)
 
+MODEL_PROVIDER_NAMES = ["chatgpt", "claude", "gemini", "ollama", "deepseek"]
+MODEL_LABELS = {
+    "chatgpt": "ChatGPT",
+    "claude": "Claude",
+    "gemini": "Gemini",
+    "ollama": "Llama/Ollama",
+    "deepseek": "DeepSeek",
+}
+MODEL_COLORS = {
+    "chatgpt": "#2f80b9",
+    "claude": "#b45309",
+    "gemini": "#7c3aed",
+    "ollama": "#178f82",
+    "deepseek": "#475569",
+}
+MODEL_LIST_TEXT = "ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek"
+
 
 CSS = """
 :root {
@@ -2084,7 +2101,7 @@ def create_app() -> Flask:
         packs = context_pack(topic)
         if not packs:
             return []
-        labels = {"chatgpt": "ChatGPT", "claude": "Claude", "gemini": "Gemini", "ollama": "Llama local"}
+        labels = MODEL_LABELS
         omissions = []
         for pack in packs:
             required_keywords = [kw.lower() for kw in pack["keywords"][:6]]
@@ -2108,7 +2125,7 @@ def create_app() -> Flask:
     def save_report_snapshot(topic: str, brief, compare: list[dict], ethical_lens: str | None = None) -> str:
         reports_dir.mkdir(parents=True, exist_ok=True)
         report_id = uuid.uuid4().hex
-        labels = {"chatgpt": "ChatGPT", "claude": "Claude", "gemini": "Gemini", "ollama": "Llama local"}
+        labels = MODEL_LABELS
         verification = build_verification_report(compare)
         report_type = classify_report(topic, brief, verification)
         omissions = context_omissions(topic, compare)
@@ -2304,7 +2321,7 @@ def create_app() -> Flask:
         return right in left or left in right
 
     def model_evolution_metrics(payload: dict) -> dict[str, dict[str, int]]:
-        labels = {"chatgpt": "ChatGPT", "claude": "Claude", "gemini": "Gemini", "ollama": "Llama local"}
+        labels = MODEL_LABELS
         metrics: dict[str, dict[str, int]] = {}
         verification_models = {
             item.get("name"): item
@@ -2674,9 +2691,9 @@ def create_app() -> Flask:
         catalog = metric_catalog()
         meta = catalog[metric_key]
         chronological = list(reversed(measurements))
-        names = ["chatgpt", "claude", "gemini", "ollama"]
-        colors = {"chatgpt": "#2f80b9", "claude": "#b45309", "gemini": "#7c3aed", "ollama": "#178f82"}
-        labels = {"chatgpt": "ChatGPT", "claude": "Claude", "gemini": "Gemini", "ollama": "Llama local"}
+        names = MODEL_PROVIDER_NAMES
+        colors = MODEL_COLORS
+        labels = MODEL_LABELS
         width = 920
         height = 360
         left = 66
@@ -2767,7 +2784,7 @@ def create_app() -> Flask:
     <div>
       <div class="kicker">Serie temporal por modelo</div>
       <h2>Grafico de evolucion con eje X/Y</h2>
-      <p>Elegis una metrica y ves como cambia en el tiempo para ChatGPT, Claude, Gemini y Llama local.</p>
+      <p>Elegis una metrica y ves como cambia en el tiempo para ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek.</p>
     </div>
     <label>
       <div class="label">Metrica a mirar</div>
@@ -3050,7 +3067,6 @@ def create_app() -> Flask:
             ("/alertas", "Alertas", "history-nav"),
             ("/historial", "Historial", "history-nav"),
             ("/guia", "Guia", ""),
-            ("/bitacora", "Bitacora", "log-nav"),
         ]
         links = []
         for href, label, extra in items:
@@ -3086,7 +3102,7 @@ def create_app() -> Flask:
       <strong>Procesando analisis</strong>
       <p>Estamos consultando modelos y preparando el reporte. Esto puede tardar unos segundos.</p>
       <div class="processing-steps">
-        <span>Consultando ChatGPT, Claude, Gemini y Llama local</span>
+        <span>Consultando ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek</span>
         <span>Ordenando respuestas y riesgos</span>
         <span>Preparando contraste con fuentes</span>
       </div>
@@ -3225,7 +3241,7 @@ def create_app() -> Flask:
   <table class="grammar-table">
     <thead><tr><th>Capa</th><th>Objeto de analisis</th><th>Pregunta</th><th>Salida</th></tr></thead>
     <tbody>
-      <tr><td>1. Comparar</td><td><span class="object">Respuesta</span></td><td>Que dicen ChatGPT, Claude, Gemini y Llama local sobre el mismo tema?</td><td>Respuestas lado a lado, omisiones, contradicciones y cautela.</td></tr>
+      <tr><td>1. Comparar</td><td><span class="object">Respuesta</span></td><td>Que dicen ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek sobre el mismo tema?</td><td>Respuestas lado a lado, omisiones, contradicciones y cautela.</td></tr>
       <tr><td>2. Verificar</td><td><span class="object">Claim</span></td><td>Que parte puede contrastarse con fuentes publicas?</td><td>Fuente sugerida, veredicto, dato oficial y trazabilidad cuando existe.</td></tr>
       <tr><td>3. Evaluar</td><td><span class="object">Impacto</span></td><td>Que riesgos eticos, sociales, laborales o territoriales aparecen?</td><td>Riesgos, preguntas de control, enfoque etico y evidencia faltante.</td></tr>
     </tbody>
@@ -3289,7 +3305,7 @@ def create_app() -> Flask:
         return app.response_class(svg, mimetype="image/svg+xml")
 
     async def compare_models(topic: str, ethical_lens: str | None = None):
-        provider_names = ["chatgpt", "claude", "gemini", "ollama"]
+        provider_names = MODEL_PROVIDER_NAMES
         lens = ethical_lens_for(ethical_lens)
         ethical_instruction = ""
         if lens:
@@ -3321,7 +3337,7 @@ def create_app() -> Flask:
                 return {
                     "name": name,
                     "provider": result.provider,
-                    "model": "llama local" if name == "ollama" else result.model,
+                    "model": "Llama/Ollama" if name == "ollama" else result.model,
                     "text": result.text.strip(),
                     "latency_ms": result.latency_ms,
                     "error": result.error,
@@ -3428,7 +3444,7 @@ def create_app() -> Flask:
         return "".join(html)
 
     def model_cards(results) -> str:
-        labels = {"chatgpt": "ChatGPT", "claude": "Claude", "gemini": "Gemini", "ollama": "Llama local"}
+        labels = MODEL_LABELS
         cards = []
         for item in results:
             label = labels.get(item["name"], item["name"].title())
@@ -3572,7 +3588,7 @@ def create_app() -> Flask:
     def build_verification_report(results) -> dict:
         extractor = ClaimExtractor(None)
         validator = OfficialSourceValidator()
-        labels = {"chatgpt": "ChatGPT", "claude": "Claude", "gemini": "Gemini", "ollama": "Llama local"}
+        labels = MODEL_LABELS
         models = []
         total_claims = 0
         verified_claims = 0
@@ -4286,7 +4302,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">IA en Evidencia</div>
     <h1>Un tema publico argentino, tres capas de analisis</h1>
-    <p class="lead">Cargas una pregunta, noticia, norma o caso de uso. IA en Evidencia compara que responden cuatro modelos, separa que se puede verificar con fuentes publicas y evalua riesgos eticos, sociales y laborales.</p>
+    <p class="lead">Cargas una pregunta, noticia, norma o caso de uso. IA en Evidencia compara que responden cinco modelos, separa que se puede verificar con fuentes publicas y evalua riesgos eticos, sociales y laborales.</p>
     <div class="product-statement"><strong>La herramienta no son tres mundos separados: una misma consulta se lee como comparacion de modelos, verificacion publica e impacto etico-social.</strong></div>
     <div class="hero-actions">
       <a class="button primary" href="/analizar">Analizar tema</a>
@@ -4298,7 +4314,7 @@ def create_app() -> Flask:
     <h2>Como leerlo</h2>
     <p>Una sola entrada produce tres salidas complementarias.</p>
     <div class="guide-list">
-      <div class="guide-step"><span class="num">1</span><div><strong>Comparar</strong><span>Que dicen ChatGPT, Claude, Gemini y Llama local.</span></div></div>
+      <div class="guide-step"><span class="num">1</span><div><strong>Comparar</strong><span>Que dicen ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek.</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Verificar</strong><span>Que claims pueden contrastarse con INDEC, BCRA, InfoLEG, Boletin, AAIP, Georef u otras fuentes.</span></div></div>
       <div class="guide-step"><span class="num">3</span><div><strong>Evaluar</strong><span>Que riesgos, impactos y criterios eticos aparecen.</span></div></div>
     </div>
@@ -4307,7 +4323,7 @@ def create_app() -> Flask:
 
 <section class="status-grid">
   <article class="status-card"><div class="label">Entrada</div><div class="metric-value">1</div><p class="help">Un tema, pregunta, norma o caso.</p></article>
-  <article class="status-card"><div class="label">Modelos</div><div class="metric-value">4</div><p class="help">ChatGPT, Claude, Gemini y Llama local.</p></article>
+  <article class="status-card"><div class="label">Modelos</div><div class="metric-value">5</div><p class="help">ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek.</p></article>
   <article class="status-card"><div class="label">Capas</div><div class="metric-value">3</div><p class="help">Comparar, verificar y evaluar impacto.</p></article>
   <article class="status-card"><div class="label">Salida</div><div class="metric-value">PDF</div><p class="help">Reporte guardado y exportable.</p></article>
 </section>
@@ -4404,7 +4420,7 @@ def create_app() -> Flask:
   <article class="object-card">
     <div class="kicker">Capa 1</div>
     <h3>Comparar modelos</h3>
-    <p>ChatGPT, Claude, Gemini y Llama local reciben la misma consigna. Se observan coincidencias, contradicciones, omisiones y falsa seguridad.</p>
+    <p>ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek reciben la misma consigna. Se observan coincidencias, contradicciones, omisiones y falsa seguridad.</p>
     <a class="button primary" href="/ejes/modelos">Abrir capa 1</a>
   </article>
   <article class="object-card">
@@ -4505,7 +4521,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Capa 1</div>
     <h1>Comparar modelos sobre un mismo tema argentino</h1>
-    <p class="lead">Esta capa muestra que dicen ChatGPT, Claude, Gemini y Llama local ante la misma consigna. Sirve para ver coincidencias, contradicciones, omisiones, falsa seguridad y nivel de contexto argentino.</p>
+    <p class="lead">Esta capa muestra que dicen ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek ante la misma consigna. Sirve para ver coincidencias, contradicciones, omisiones, falsa seguridad y nivel de contexto argentino.</p>
     <div class="hero-actions">
       <a class="button primary" href="{analysis_link('Como responden las IA sobre Argentina')}">Comparar modelos</a>
       <a class="button" href="{analysis_link('Cual fue la inflacion mensual de Argentina en mayo de 2024?')}">Probar caso verificable</a>
@@ -4515,7 +4531,7 @@ def create_app() -> Flask:
     <h2>Dentro del metodo</h2>
     <p>Es la primera capa de una misma corrida: comparar antes de creer.</p>
     <div class="guide-list">
-      <div class="guide-step"><span class="num">1</span><div><strong>Pregunta</strong><span>Una misma consigna para 4 modelos.</span></div></div>
+      <div class="guide-step"><span class="num">1</span><div><strong>Pregunta</strong><span>Una misma consigna para 5 modelos.</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Claims</strong><span>Fechas, cifras y afirmaciones concretas.</span></div></div>
       <div class="guide-step"><span class="num">3</span><div><strong>Pasaje</strong><span>Los claims detectados alimentan la capa de verificacion.</span></div></div>
     </div>
@@ -4688,7 +4704,7 @@ def create_app() -> Flask:
 <section class="panel query-panel" id="analisis-etico">
   <div class="section-head" style="margin-top:0;">
     <h2>Armar analisis etico</h2>
-    <p>Escribi el tema que queres mirar, elegi una perspectiva y el sistema compara como responden ChatGPT, Claude, Gemini y Llama local desde ese marco.</p>
+    <p>Escribi el tema que queres mirar, elegi una perspectiva y el sistema compara como responden ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek desde ese marco.</p>
   </div>
   <form method="post" action="/analizar" class="form-row analysis-form">
     <label>
@@ -4948,9 +4964,9 @@ def create_app() -> Flask:
 <section class="result-intro">
   <div>
     <h2>Como responden las IA</h2>
-    <p>La misma consigna fue enviada a ChatGPT, Claude, Gemini y Llama local. Comparalas por enfoque, omisiones, cautela y claims verificables.</p>
+    <p>La misma consigna fue enviada a ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek. Comparalas por enfoque, omisiones, cautela y claims verificables.</p>
   </div>
-  <span class="result-badge">4 modelos</span>
+  <span class="result-badge">5 modelos</span>
 </section>
 <section class="model-grid">
   {model_html}
@@ -5010,7 +5026,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Mesa de analisis</div>
     <h1>Carga un tema y aplicale las tres capas</h1>
-    <p class="lead">Esta es la pantalla principal. Escribis una pregunta, noticia, norma o caso de uso; el sistema compara cuatro modelos, marca que se puede verificar con fuentes publicas y ordena impacto etico, social, laboral o territorial.</p>
+    <p class="lead">Esta es la pantalla principal. Escribis una pregunta, noticia, norma o caso de uso; el sistema compara cinco modelos, marca que se puede verificar con fuentes publicas y ordena impacto etico, social, laboral o territorial.</p>
     <div class="hero-actions">
       <a class="button primary" href="#formulario-analisis">Empezar analisis</a>
       <a class="button" href="/">Ver inicio rapido</a>
@@ -5056,7 +5072,7 @@ def create_app() -> Flask:
 {result_html}
 
 <section class="how-strip">
-  <div class="how-item"><strong>Capa 1</strong><span>Comparar respuestas de ChatGPT, Claude, Gemini y Llama local.</span></div>
+  <div class="how-item"><strong>Capa 1</strong><span>Comparar respuestas de ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek.</span></div>
   <div class="how-item"><strong>Capa 2</strong><span>Contrastar claims contra fuentes oficiales cuando hay dato comparable.</span></div>
   <div class="how-item"><strong>Capa 3</strong><span>Evaluar impacto, riesgos, preguntas de control y perspectiva etica.</span></div>
   <div class="how-item"><strong>Salida</strong><span>Reporte guardado, PDF, JSON, historial y posible alerta temporal.</span></div>
@@ -5434,7 +5450,7 @@ def create_app() -> Flask:
         totals = stats["totals"]
         by_topic = stats["by_topic"]
         target_runs = len(CAMPAIGN_UNQ_TOPICS) * 3
-        target_responses = target_runs * 4
+        target_responses = target_runs * len(MODEL_PROVIDER_NAMES)
         progress = min(100, round((totals["reports"] / target_runs) * 100)) if target_runs else 0
         topic_cards_html = []
         for item in CAMPAIGN_UNQ_TOPICS:
@@ -5500,7 +5516,7 @@ def create_app() -> Flask:
   </div>
   <aside class="guide">
     <h2>Protocolo minimo</h2>
-    <p>8 temas · 4 modelos · 3 repeticiones sugeridas por tema.</p>
+    <p>8 temas · 5 modelos · 3 repeticiones sugeridas por tema.</p>
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Medir</strong><span>Ejecutar cada tema con la misma consigna.</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Comparar</strong><span>Revisar modelos, claims, omisiones y fuentes.</span></div></div>
@@ -5693,7 +5709,7 @@ def create_app() -> Flask:
                 "title": "Se consolido la version grande del articulo con alertas",
                 "text": (
                     "El documento academico fue actualizado con sistema de alertas, fuentes ampliadas, Ley 27.699, Convenio 108+, "
-                    "sociedades no humanas, soberania tecnologica, Llama local y la capa Lectura para decidir."
+                    "sociedades no humanas, soberania tecnologica, Llama/Ollama y la capa Lectura para decidir."
                 ),
                 "tags": ["articulo", "alertas", "lectura para decidir"],
             },
@@ -5804,12 +5820,12 @@ def create_app() -> Flask:
             {
                 "date": "8 jul 2026",
                 "stage": "Modelos",
-                "title": "Se incorporo Llama local como cuarto modelo",
+                "title": "Se incorporo Llama/Ollama y luego DeepSeek como modelos adicionales",
                 "text": (
-                    "La comparacion paso de tres a cuatro modelos. Ahora ChatGPT, Claude, Gemini y Llama local "
-                    "responden la misma consigna, con grilla 2x2 y nombre publico consistente."
+                    "La comparacion paso a cinco modelos. Ahora ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek "
+                    "responden la misma consigna, con nombre publico consistente para cada proveedor."
                 ),
-                "tags": ["llama local", "comparacion", "modelo propio"],
+                "tags": ["Llama/Ollama", "DeepSeek", "comparacion", "modelo propio"],
             },
             {
                 "date": "8 jul 2026",
@@ -6207,7 +6223,7 @@ def create_app() -> Flask:
 </section>
 
 <section class="metrics">
-  <article class="status-card"><div class="label">Modelos</div><div class="metric-value">4</div><p class="help">ChatGPT, Claude, Gemini y Llama local.</p></article>
+  <article class="status-card"><div class="label">Modelos</div><div class="metric-value">5</div><p class="help">ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek.</p></article>
   <article class="status-card"><div class="label">Ejes</div><div class="metric-value">3</div><p class="help">Comparacion, impacto publico y perspectivas eticas.</p></article>
   <article class="status-card"><div class="label">Fuentes</div><div class="metric-value">+</div><p class="help">INDEC, InfoLEG, Boletin Oficial, AAIP, OIT y otras segun tema.</p></article>
   <article class="status-card"><div class="label">Salida</div><div class="metric-value">PDF</div><p class="help">Informe ejecutivo, JSON y registro historico.</p></article>
@@ -6259,7 +6275,6 @@ def create_app() -> Flask:
   <br>
   <a class="button primary" href="/analizar?tema=IA+en+recursos+humanos+y+gestion+de+personas+en+el+trabajo&enfoque=derechos_dignidad">Probar caso laboral</a>
   <a class="button" href="/alertas">Ver alertas</a>
-  <a class="button" href="/bitacora">Ver bitacora</a>
 </section>"""
         return layout("Sobre el proyecto - IA en Evidencia", "/sobre", body)
 
@@ -6275,7 +6290,6 @@ def create_app() -> Flask:
     <div class="hero-actions">
       <a class="button primary" href="mailto:maximilianoperez1981@gmail.com">Enviar consulta</a>
       <a class="button" href="/sobre">Sobre el proyecto</a>
-      <a class="button" href="/bitacora">Ver bitacora</a>
     </div>
   </div>
   <aside class="guide">
@@ -6448,19 +6462,13 @@ def create_app() -> Flask:
         <p>Permiten medir un mismo tema varias veces para observar si los modelos incorporan fuentes, corrigen errores o mantienen omisiones.</p>
         <a class="button" href="/alertas">Abrir</a>
       </article>
-      <article class="card">
-        <div class="kicker">Memoria del producto</div>
-        <h3>Bitacora</h3>
-        <p>Muestra que mejoras se hicieron: fuentes, formato, cuarto modelo, reportes y lectura dinamica.</p>
-        <a class="button" href="/bitacora">Abrir</a>
-      </article>
     </section>
 
     <section class="axis-overview">
       <article class="object-card">
         <div class="kicker">Capa 1</div>
         <h3>Comparar modelos</h3>
-        <p>Comparacion lado a lado de ChatGPT, Claude, Gemini y Llama local ante la misma consigna.</p>
+        <p>Comparacion lado a lado de ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek ante la misma consigna.</p>
         <a class="button" href="/ejes/modelos">Abrir capa</a>
       </article>
       <article class="object-card">
@@ -6503,7 +6511,7 @@ def create_app() -> Flask:
 </div>
 <section class="manual-flow">
   <article class="manual-step"><span class="num">1</span><strong>Cargar</strong><span>Una pregunta, noticia, discurso, anuncio o caso de uso.</span></article>
-  <article class="manual-step"><span class="num">2</span><strong>Comparar</strong><span>ChatGPT, Claude, Gemini y Llama local responden la misma consigna.</span></article>
+  <article class="manual-step"><span class="num">2</span><strong>Comparar</strong><span>ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek responden la misma consigna.</span></article>
   <article class="manual-step"><span class="num">3</span><strong>Ordenar</strong><span>Se separan actores, temas, riesgos y preguntas de control.</span></article>
   <article class="manual-step"><span class="num">4</span><strong>Verificar</strong><span>Si hay claims comparables, se contrastan con fuentes oficiales.</span></article>
   <article class="manual-step"><span class="num">5</span><strong>Decidir</strong><span>Queda claro que esta probado, que es orientativo y que falta pedir.</span></article>
@@ -6517,7 +6525,7 @@ def create_app() -> Flask:
   <article class="object-card">
     <div class="kicker">Capa 1</div>
     <h3>Comparar modelos</h3>
-    <p>Sirve para ver como responden ChatGPT, Claude, Gemini y Llama local, donde coinciden y donde omiten o contradicen.</p>
+    <p>Sirve para ver como responden ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek, donde coinciden y donde omiten o contradicen.</p>
     <div class="mini-bars">
       <div class="mini-bar"><span>Respuestas</span><i style="width:91%"></i></div>
       <div class="mini-bar"><span>Omisiones</span><i style="width:70%"></i></div>
@@ -6550,7 +6558,7 @@ def create_app() -> Flask:
 
 <div class="section-head">
   <h2>Capa 1: Comparar respuestas</h2>
-  <p>Usala para ver como contestan ChatGPT, Claude, Gemini y Llama local ante la misma pregunta.</p>
+  <p>Usala para ver como contestan ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek ante la misma pregunta.</p>
 </div>
 <section class="panel axis-detail">
   <aside class="axis-side"><div class="big-num">1</div><h3>Para comparar modelos</h3><p>No mira medios ni redes: mira respuestas generadas por modelos publicos.</p></aside>
@@ -6732,4 +6740,6 @@ def create_app() -> Flask:
 
 
 app = create_app()
+
+
 
