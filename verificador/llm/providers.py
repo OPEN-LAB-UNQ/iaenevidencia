@@ -6,6 +6,7 @@ import os
 import time
 from collections.abc import Awaitable, Callable
 
+import aiohttp
 from anthropic import AsyncAnthropic
 from google import genai
 from google.genai.types import HttpOptions
@@ -58,14 +59,14 @@ class OpenAIProvider(LLMProvider):
         return await _with_retries(self.provider, self.model, call)
 
 
-class OllamaProvider(LLMProvider):
-    provider = "ollama"
+class DeepSeekProvider(LLMProvider):
+    provider = "deepseek"
 
     def __init__(self, settings: Settings) -> None:
-        self.model = settings.ollama_model
+        self.model = settings.deepseek_model
         self.client = AsyncOpenAI(
-            api_key=settings.ollama_api_key or "missing-ollama-key",
-            base_url=settings.ollama_base_url,
+            api_key=settings.deepseek_api_key or "missing-deepseek-key",
+            base_url=settings.deepseek_base_url,
         )
 
     async def query(self, prompt: str) -> LLMResult:
@@ -78,6 +79,38 @@ class OllamaProvider(LLMProvider):
             if not response.choices:
                 return ""
             return response.choices[0].message.content or ""
+
+        return await _with_retries(self.provider, self.model, call)
+
+
+class OllamaProvider(LLMProvider):
+    """Habla la API nativa de Ollama (/api/generate) del endpoint dedicado.
+
+    El endpoint (api-iaenevidencia.entornodepruebas.com.ar) fuerza su propio
+    modelo del lado del proxy via header, asi que no hace falta mandarlo; no
+    es compatible con el formato de chat completions de OpenAI.
+    """
+
+    provider = "ollama"
+
+    def __init__(self, settings: Settings) -> None:
+        self.model = settings.ollama_model
+        self.base_url = settings.ollama_base_url.rstrip("/")
+        self.api_key = settings.ollama_api_key
+
+    async def query(self, prompt: str) -> LLMResult:
+        async def call() -> str:
+            headers = {"Content-Type": "application/json"}
+            if self.api_key:
+                headers["Authorization"] = f"Bearer {self.api_key}"
+            payload = {"prompt": prompt, "stream": False}
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=150)) as session:
+                async with session.post(
+                    f"{self.base_url}/api/generate", json=payload, headers=headers
+                ) as response:
+                    response.raise_for_status()
+                    data = await response.json()
+            return data.get("response") or ""
 
         return await _with_retries(self.provider, self.model, call)
 
