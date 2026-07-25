@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -86,6 +87,44 @@ def log_event(log_path: Path, event: str, payload: dict) -> None:
         handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
+def env_flag(name: str, default: str = "1") -> bool:
+    value = os.environ.get(name, default)
+    return str(value).strip().lower() not in {"0", "false", "no", "off"}
+
+
+def refresh_postgres(root: Path, log_path: Path) -> bool:
+    script = root / "scripts" / "refresh_postgres.sh"
+    if not script.exists():
+        log_event(log_path, "alert_runner.postgres_refresh_skipped", {
+            "reason": "missing_script",
+            "path": str(script),
+        })
+        return False
+    start = time.perf_counter()
+    try:
+        proc = subprocess.run(
+            [str(script)],
+            cwd=str(root),
+            text=True,
+            capture_output=True,
+            timeout=180,
+        )
+    except Exception as exc:
+        log_event(log_path, "alert_runner.postgres_refresh_failed", {"error": repr(exc)})
+        return False
+    payload = {
+        "returncode": proc.returncode,
+        "elapsed_ms": int((time.perf_counter() - start) * 1000),
+        "stdout_tail": (proc.stdout or "")[-1200:],
+        "stderr_tail": (proc.stderr or "")[-1200:],
+    }
+    if proc.returncode == 0:
+        log_event(log_path, "alert_runner.postgres_refreshed", payload)
+        return True
+    log_event(log_path, "alert_runner.postgres_refresh_failed", payload)
+    return False
+
+
 def run_alert(base_url: str, alert: dict, timeout: int) -> dict:
     params = {"tema": alert.get("topic") or "", "auto": "1"}
     if alert.get("ethical_lens"):
@@ -121,6 +160,7 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, default=int(os.environ.get("ALERT_RUNNER_TIMEOUT", "240")))
     parser.add_argument("--sleep", type=int, default=int(os.environ.get("ALERT_RUNNER_SLEEP", "8")))
     parser.add_argument("--force", action="store_true", help="Run alerts even if their interval is not due.")
+    parser.add_argument("--refresh-postgres", action=argparse.BooleanOptionalAction, default=env_flag("ALERT_RUNNER_REFRESH_POSTGRES", "1"), help="Refresh the PostgreSQL evidence base after a non-empty batch.")
     args = parser.parse_args()
 
     root = Path(args.root)
@@ -190,7 +230,10 @@ def main() -> int:
         if position < len(selected) - 1:
             time.sleep(max(args.sleep, 0))
 
-    log_event(log_path, "alert_runner.finished", {"ran": len(selected)})
+    postgres_refreshed = False
+    if selected and args.refresh_postgres:
+        postgres_refreshed = refresh_postgres(root, log_path)
+    log_event(log_path, "alert_runner.finished", {"ran": len(selected), "postgres_refreshed": postgres_refreshed})
     return 0
 
 

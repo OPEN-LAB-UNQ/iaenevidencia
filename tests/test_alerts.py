@@ -59,7 +59,7 @@ def test_crear_alerta_redirects_and_persists(client, tmp_path):
 def test_crear_alerta_frecuencia_invalida_usa_default(client, tmp_path):
     client.post("/alertas", data={"tema": "Otro tema", "frecuencia": "cada_5_minutos"})
     data = _alerts_data(tmp_path)
-    assert data[0]["frequency"] == "cada_72h"
+    assert data[0]["frequency"] == "cada_48h"
 
 
 def test_crear_alerta_sin_tema_no_persiste(client, tmp_path):

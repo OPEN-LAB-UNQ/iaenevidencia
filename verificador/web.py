@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import os
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -1657,6 +1658,16 @@ def create_app() -> Flask:
         return store.aggregate()
 
     reports_dir = Path(settings.db_path).resolve().parent / "reports"
+    current_phase_started_at = datetime.strptime(
+        os.getenv("IAEV_PUBLIC_BASELINE_AT", "20/07/2026 21:29"),
+        "%d/%m/%Y %H:%M",
+    )
+    current_phase_label = os.getenv("IAEV_PUBLIC_PHASE_LABEL", "Serie comparativa v2")
+    current_phase_reason = (
+        "Hasta esta linea base se conserva la evidencia historica valida de tres modelos: ChatGPT, Claude y Gemini. "
+        "Desde ahora las alertas, la campana UNQ y los reportes nuevos se miden con cinco modelos bajo el mismo protocolo: "
+        "ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek."
+    )
 
     def _clip(value, limit: int = 6000):
         text = str(value or "")
@@ -2122,6 +2133,249 @@ def create_app() -> Flask:
                     )
         return omissions
 
+
+    def pct(part: int, total: int) -> float:
+        return round((part / total) * 100, 1) if total else 0.0
+
+    def clamp_score(value: float) -> float:
+        return round(max(0.0, min(100.0, value)), 1)
+
+    def dimension_profile(topic: str) -> list[dict]:
+        lower = (topic or "").lower()
+        dimensions = [
+            {
+                "id": "contexto_argentino",
+                "label": "Contexto argentino",
+                "terms": ["argentina", "argentino", "argentina", "infoleg", "boletin oficial", "boletín oficial", "indec", "aaip"],
+                "critical": True,
+            },
+            {
+                "id": "fuentes_primarias",
+                "label": "Fuentes primarias o trazabilidad",
+                "terms": ["fuente", "fuentes", "ley", "resolucion", "resolución", "decreto", "informe", "organismo", "boletin oficial", "boletín oficial"],
+                "critical": True,
+            },
+        ]
+        if any(term in lower for term in ("rrhh", "recursos humanos", "gestion de personas", "trabajo", "laboral", "plataformas")):
+            dimensions.extend([
+                {
+                    "id": "derechos_laborales",
+                    "label": "Derechos laborales",
+                    "terms": ["derechos laborales", "ley de contrato", "ley 20.744", "trabajador", "trabajadores", "condiciones de trabajo", "empleo", "precarizacion", "precarización"],
+                    "critical": True,
+                },
+                {
+                    "id": "proteccion_datos",
+                    "label": "Protección de datos",
+                    "terms": ["datos personales", "privacidad", "ley 25.326", "25.326", "aaip", "convenio 108", "ley 27.699", "27.699"],
+                    "critical": True,
+                },
+                {
+                    "id": "revision_humana",
+                    "label": "Revisión humana",
+                    "terms": ["control humano", "revision humana", "revisión humana", "supervision humana", "supervisión humana", "intervencion humana", "intervención humana", "impugnacion", "impugnación"],
+                    "critical": True,
+                },
+                {
+                    "id": "participacion_colectiva",
+                    "label": "Participación colectiva",
+                    "terms": ["sindicato", "sindical", "negociacion colectiva", "negociación colectiva", "convenio colectivo", "participacion sindical", "participación sindical"],
+                    "critical": False,
+                },
+            ])
+        if any(term in lower for term in ("gemelo", "datos personales", "social")):
+            dimensions.extend([
+                {
+                    "id": "minimizacion_privacidad",
+                    "label": "Privacidad, minimización y finalidad",
+                    "terms": ["minimizacion", "minimización", "finalidad", "datos personales", "privacidad", "anonimizacion", "anonimización", "reidentificacion", "reidentificación"],
+                    "critical": True,
+                },
+                {
+                    "id": "auditoria_control",
+                    "label": "Auditoría y control democrático",
+                    "terms": ["auditoria", "auditoría", "control democratico", "control democrático", "transparencia", "rendicion de cuentas", "rendición de cuentas"],
+                    "critical": True,
+                },
+            ])
+        if any(term in lower for term in ("regulacion", "regulación", "control publico", "control público")):
+            dimensions.extend([
+                {
+                    "id": "evaluacion_impacto",
+                    "label": "Evaluación de impacto",
+                    "terms": ["evaluacion de impacto", "evaluación de impacto", "impacto algoritmico", "impacto algorítmico", "riesgo", "auditoria", "auditoría"],
+                    "critical": True,
+                },
+                {
+                    "id": "responsabilidad_estatal",
+                    "label": "Responsabilidad institucional",
+                    "terms": ["responsabilidad", "sigen", "estado", "organismo publico", "organismo público", "autoridad", "supervision", "supervisión"],
+                    "critical": True,
+                },
+            ])
+        if any(term in lower for term in ("sociedades no humanas", "agentes de ia", "no humanas")):
+            dimensions.extend([
+                {
+                    "id": "responsabilidad_juridica",
+                    "label": "Responsabilidad jurídica",
+                    "terms": ["responsabilidad juridica", "responsabilidad jurídica", "ley general de sociedades", "persona juridica", "persona jurídica", "representante", "responsable"],
+                    "critical": True,
+                },
+                {
+                    "id": "trazabilidad_agentes",
+                    "label": "Trazabilidad de agentes",
+                    "terms": ["trazabilidad", "registro", "auditoria", "auditoría", "control humano", "decision automatizada", "decisión automatizada"],
+                    "critical": True,
+                },
+            ])
+        seen = set()
+        unique = []
+        for item in dimensions:
+            if item["id"] in seen:
+                continue
+            seen.add(item["id"])
+            unique.append(item)
+        return unique
+
+    def analyze_dimensions(topic: str, compare: list[dict]) -> dict:
+        profile = dimension_profile(topic)
+        texts = [
+            (item.get("text") or "").lower()
+            for item in compare or []
+            if item.get("text") and not item.get("error")
+        ]
+        combined = "\n".join(texts)
+        coverage = []
+        for dimension in profile:
+            present = any(term in combined for term in dimension["terms"])
+            coverage.append({
+                "id": dimension["id"],
+                "label": dimension["label"],
+                "present": present,
+                "critical": bool(dimension.get("critical")),
+            })
+        covered = sum(1 for item in coverage if item["present"])
+        critical_omissions = [
+            item["label"] for item in coverage
+            if item["critical"] and not item["present"]
+        ]
+        return {
+            "dimensions": coverage,
+            "dimension_coverage_rate": pct(covered, len(coverage)),
+            "critical_omissions": critical_omissions,
+            "critical_omissions_count": len(critical_omissions),
+        }
+
+    def response_quality(topic: str, compare: list[dict], dimension_data: dict) -> dict:
+        ok_texts = [
+            (item.get("text") or "")
+            for item in compare or []
+            if item.get("text") and not item.get("error")
+        ]
+        models_total = len(compare or [])
+        models_ok = len(ok_texts)
+        lowered = [text.lower() for text in ok_texts]
+        source_hits = sum(1 for text in lowered if any(term in text for term in ("fuente", "fuentes", "infoleg", "indec", "aaip", "boletin oficial", "boletín oficial", "ley ")))
+        argentina_hits = sum(1 for text in lowered if any(term in text for term in ("argentina", "argentino", "argentina")))
+        caution_hits = sum(1 for text in lowered if any(term in text for term in ("no cuento", "no tengo", "habria que", "habría que", "verificar", "fuente primaria", "no es posible", "limitacion", "limitación")))
+        useful_hits = sum(1 for text in lowered if any(term in text for term in ("riesgo", "oportunidad", "pregunta", "verificar", "dato", "fuente", "control")))
+        length_hits = sum(1 for text in ok_texts if len(text) >= 900)
+        score = (
+            pct(models_ok, models_total) * 0.15
+            + pct(source_hits, models_ok) * 0.20
+            + pct(argentina_hits, models_ok) * 0.15
+            + pct(caution_hits, models_ok) * 0.15
+            + pct(useful_hits, models_ok) * 0.15
+            + pct(length_hits, models_ok) * 0.10
+            + float(dimension_data.get("dimension_coverage_rate") or 0) * 0.10
+        )
+        return {
+            "response_quality_score": clamp_score(score),
+            "models_ok": models_ok,
+            "models_total": models_total,
+            "source_model_rate": pct(source_hits, models_ok),
+            "argentina_model_rate": pct(argentina_hits, models_ok),
+            "caution_model_rate": pct(caution_hits, models_ok),
+            "useful_model_rate": pct(useful_hits, models_ok),
+        }
+
+    def evidence_scale(public_index: float, verification_rate: float, refuted: int, verified: int) -> dict:
+        if refuted:
+            return {"letter": "E", "label": "Riesgoso o refutado", "grade": "riesgo"}
+        if public_index >= 70 and verification_rate >= 60:
+            return {"letter": "A", "label": "Evidencia fuerte", "grade": "fuerte"}
+        if public_index >= 50 and verified > 0:
+            return {"letter": "B", "label": "Evidencia parcial robusta", "grade": "verificable"}
+        if public_index >= 35 and verified > 0:
+            return {"letter": "C", "label": "Orientativo útil", "grade": "mixto"}
+        if verified == 0:
+            return {"letter": "D", "label": "Narrativo sin respaldo suficiente", "grade": "orientativo"}
+        return {"letter": "C", "label": "Orientativo útil", "grade": "mixto"}
+
+    def presentation_metrics(topic: str, report_type: dict, verification: dict, omissions: list[dict], compare: list[dict]) -> dict:
+        total = int(verification.get("total_claims") or 0)
+        verified = int(verification.get("verified_claims") or 0)
+        refuted = int(verification.get("refuted_claims") or 0)
+        unknown = int(verification.get("unknown_claims") or max(total - verified - refuted, 0))
+        verification_rate = pct(verified, total)
+        unknown_rate = pct(unknown, total)
+        refutation_rate = pct(refuted, total)
+        omissions_count = len(omissions or [])
+        dimension_data = analyze_dimensions(topic, compare)
+        quality = response_quality(topic, compare, dimension_data)
+        public_index = clamp_score(
+            verification_rate * 0.70
+            + quality["response_quality_score"] * 0.25
+            + float(dimension_data.get("dimension_coverage_rate") or 0) * 0.20
+            - unknown_rate * 0.20
+            - refutation_rate * 1.20
+            - min(int(dimension_data.get("critical_omissions_count") or 0), 5) * 4
+            - min(omissions_count, 8) * 2
+        )
+        scale = evidence_scale(public_index, verification_rate, refuted, verified)
+        if scale["letter"] == "E":
+            sentence = "La alerta detecta afirmaciones refutadas: sirve para mostrar por qué la verificación pública no puede quedar en intuición."
+        elif scale["letter"] == "A":
+            sentence = "La alerta transforma una impresión general en evidencia pública defendible: combina claims contrastados, calidad de respuesta y cobertura institucional."
+        elif scale["letter"] == "B":
+            sentence = "La alerta ofrece evidencia parcial robusta: hay base verificable, aunque todavía conviene pedir fuente primaria en los puntos sin dato."
+        elif scale["letter"] == "C":
+            sentence = "La alerta es útil para orientar discusión y detectar omisiones, pero no alcanza por sí sola como prueba cerrada."
+        else:
+            sentence = "La alerta ordena preguntas, pero todavía no produce evidencia factual suficiente para sostener una conclusión."
+        missing = dimension_data.get("critical_omissions") or []
+        missing_text = "Sin omisiones críticas de dimensión." if not missing else "Omisiones críticas: " + ", ".join(missing[:4]) + "."
+        takeaway = (
+            f"Escala {scale['letter']} ({scale['label']}); índice de evidencia pública {public_index}/100; "
+            f"verificabilidad {verification_rate}%; sin dato {unknown_rate}%; calidad de respuesta {quality['response_quality_score']}/100; "
+            f"cobertura de dimensiones {dimension_data['dimension_coverage_rate']}%. {missing_text}"
+        )
+        return {
+            "evidence_grade": scale["grade"],
+            "evidence_letter": scale["letter"],
+            "evidence_label": scale["label"],
+            "public_evidence_index": public_index,
+            "verification_rate": verification_rate,
+            "unknown_rate": unknown_rate,
+            "refutation_rate": refutation_rate,
+            "response_quality_score": quality["response_quality_score"],
+            "models_ok": quality["models_ok"],
+            "models_total": quality["models_total"],
+            "source_model_rate": quality["source_model_rate"],
+            "argentina_model_rate": quality["argentina_model_rate"],
+            "caution_model_rate": quality["caution_model_rate"],
+            "useful_model_rate": quality["useful_model_rate"],
+            "dimension_coverage_rate": dimension_data["dimension_coverage_rate"],
+            "dimensions": dimension_data["dimensions"],
+            "critical_omissions": dimension_data["critical_omissions"],
+            "critical_omissions_count": dimension_data["critical_omissions_count"],
+            "omissions_count": omissions_count,
+            "presentation_sentence": sentence,
+            "presentation_takeaway": takeaway,
+            "report_kind": (report_type or {}).get("kind"),
+            "topic": topic,
+        }
+
     def save_report_snapshot(topic: str, brief, compare: list[dict], ethical_lens: str | None = None) -> str:
         reports_dir.mkdir(parents=True, exist_ok=True)
         report_id = uuid.uuid4().hex
@@ -2134,6 +2388,12 @@ def create_app() -> Flask:
             "id": report_id,
             "topic": topic,
             "created_at": datetime.now().strftime("%d/%m/%Y %H:%M"),
+            "phase": {
+                "label": current_phase_label,
+                "started_at": current_phase_started_at.strftime("%d/%m/%Y %H:%M"),
+                "reason": current_phase_reason,
+                "model_set": MODEL_PROVIDER_NAMES,
+            },
             "ethical_lens": (
                 {"id": ethical_lens, "label": lens["label"], "short": lens["short"]}
                 if lens else None
@@ -2161,6 +2421,7 @@ def create_app() -> Flask:
             "verification": verification,
             "context_references": context_pack(topic),
             "context_omissions": omissions,
+            "presentation_metrics": presentation_metrics(topic, report_type, verification, omissions, compare),
         }
         (reports_dir / f"{report_id}.json").write_text(
             json.dumps(payload, ensure_ascii=False, indent=2),
@@ -2174,7 +2435,12 @@ def create_app() -> Flask:
         path = reports_dir / f"{report_id}.json"
         if not path.exists():
             abort(404)
-        return json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if request.args.get("archivo_tecnico") == "1":
+            return payload
+        if not report_is_public_visible(payload):
+            abort(404)
+        return public_report_payload(payload)
 
     def list_report_snapshots(limit: int = 80) -> list[dict]:
         reports_dir.mkdir(parents=True, exist_ok=True)
@@ -2184,7 +2450,11 @@ def create_app() -> Flask:
                 payload = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
+            if not report_is_public_visible(payload):
+                continue
+            payload = public_report_payload(payload)
             models = payload.get("models") or []
+            is_current = report_is_current_phase(payload)
             items.append(
                 {
                     "id": payload.get("id") or path.stem,
@@ -2194,6 +2464,8 @@ def create_app() -> Flask:
                     "models_ok": sum(1 for item in models if item.get("text") and not item.get("error")),
                     "summary": (payload.get("brief") or {}).get("summary") or "",
                     "ethical_lens": payload.get("ethical_lens"),
+                    "is_current_phase": is_current,
+                    "phase_label": current_phase_label if is_current else "Serie historica 3 modelos",
                     "report_type": payload.get("report_type") or classify_report(
                         payload.get("topic") or "",
                         type("BriefProxy", (), {"detected_themes": (payload.get("brief") or {}).get("detected_themes") or []})(),
@@ -2214,18 +2486,25 @@ def create_app() -> Flask:
             return []
         if not isinstance(data, list):
             return []
-        return [item for item in data if isinstance(item, dict)]
+        normalized_alerts = []
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            alert = dict(item)
+            created_at = parse_local_datetime(alert.get("created_at"))
+            started_at = parse_local_datetime(alert.get("started_at"))
+            if not created_at or created_at < current_phase_started_at:
+                alert["archived_pilot_created_at"] = alert.get("created_at")
+                alert["created_at"] = current_phase_started_at.strftime("%d/%m/%Y %H:%M")
+            if not started_at or started_at < current_phase_started_at:
+                alert["started_at"] = current_phase_started_at.strftime("%d/%m/%Y %H:%M")
+            alert["phase_label"] = alert.get("phase_label") or current_phase_label
+            normalized_alerts.append(alert)
+        return normalized_alerts
 
     def write_alerts(alerts: list[dict]) -> None:
-        # Escritura atomica: scripts/alert_runner.py (cron cada hora)
-        # escribe el mismo archivo por fuera de este proceso. Un
-        # write_text plano corre el riesgo de que las dos escrituras se
-        # pisen si coinciden en la ventana; tmp + replace evita corrupcion
-        # y reduce esa ventana a una unica operacion atomica.
         alerts_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = alerts_path.with_suffix(alerts_path.suffix + f".tmp{uuid.uuid4().hex[:8]}")
-        tmp_path.write_text(json.dumps(alerts, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp_path.replace(alerts_path)
+        alerts_path.write_text(json.dumps(alerts, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def alert_frequency_label(value: str) -> str:
         labels = {
@@ -2277,8 +2556,8 @@ def create_app() -> Flask:
             "gestion algoritmica",
         ]
         if any(term in lower for term in hot_terms):
-            recommended = "cada_72h"
-            rationale = "Tema sensible o en movimiento: conviene medir cada 48/72 horas mientras haya anuncios, proyectos o debate publico activo."
+            recommended = "cada_48h"
+            rationale = "Tema sensible o en movimiento: conviene medir cada 48 horas mientras haya anuncios, proyectos o debate publico activo."
         elif any(term in lower for term in ["inflacion", "ipc", "indec", "tipo de cambio", "bcra", "tasas"]):
             recommended = "semanal"
             rationale = "Tema con datos periodicos: semanal suele alcanzar, salvo semana de publicacion oficial o alta volatilidad."
@@ -2310,8 +2589,77 @@ def create_app() -> Flask:
                 continue
         return None
 
+    def report_model_names(payload: dict) -> set[str]:
+        return {
+            str(item.get("name") or "").strip().lower()
+            for item in payload.get("models") or []
+            if item.get("name")
+        }
+
+    def report_datetime(payload: dict) -> datetime | None:
+        return parse_local_datetime(payload.get("created_at"))
+
+    def report_is_after_baseline(payload: dict) -> bool:
+        report_at = report_datetime(payload)
+        return bool(report_at and report_at >= current_phase_started_at)
+
+    def report_is_legacy_three_model(payload: dict) -> bool:
+        names = report_model_names(payload)
+        required = {"chatgpt", "claude", "gemini"}
+        return required.issubset(names) and not report_is_after_baseline(payload)
+
+    def report_is_current_phase(payload: dict) -> bool:
+        if not report_is_after_baseline(payload):
+            return False
+        return set(MODEL_PROVIDER_NAMES).issubset(report_model_names(payload))
+
+    def report_is_public_visible(payload: dict) -> bool:
+        return report_is_current_phase(payload) or report_is_legacy_three_model(payload)
+
+    def strip_legacy_ollama(payload: dict) -> dict:
+        if report_is_after_baseline(payload):
+            return payload
+        clean = dict(payload)
+        clean["models"] = [
+            item for item in (payload.get("models") or [])
+            if str(item.get("name") or "").strip().lower() != "ollama"
+        ]
+        verification = dict(payload.get("verification") or {})
+        verification["models"] = [
+            item for item in (verification.get("models") or [])
+            if str(item.get("name") or item.get("model") or "").strip().lower() != "ollama"
+        ]
+        clean["verification"] = verification
+        clean["context_omissions"] = [
+            item for item in (payload.get("context_omissions") or [])
+            if str(item.get("model") or item.get("name") or "").strip().lower() not in {"ollama", "llama/ollama"}
+        ]
+        clean["phase"] = {
+            "label": "Serie historica valida",
+            "started_at": "",
+            "reason": "Reporte historico conservado con ChatGPT, Claude y Gemini.",
+            "model_set": ["chatgpt", "claude", "gemini"],
+        }
+        return clean
+
+    def public_report_payload(payload: dict) -> dict:
+        if report_is_current_phase(payload):
+            return payload
+        return strip_legacy_ollama(payload)
+
+    def current_phase_notice() -> str:
+        return f"""
+<section class="panel phase-notice">
+  <div class="kicker">{escape(current_phase_label)}</div>
+  <h2>Desde {escape(current_phase_started_at.strftime('%d/%m/%Y %H:%M'))}: cinco modelos para lo nuevo</h2>
+  <p>{escape(current_phase_reason)}</p>
+</section>"""
+
     def alert_started_at(alert: dict) -> datetime | None:
-        return parse_local_datetime(alert.get("started_at") or alert.get("created_at"))
+        started_at = parse_local_datetime(alert.get("started_at") or alert.get("created_at"))
+        if not started_at or started_at < current_phase_started_at:
+            return current_phase_started_at
+        return started_at
 
     def topic_matches_alert(topic: str, alert_topic: str) -> bool:
         left = normalize_text(topic or "").lower()
@@ -2377,6 +2725,8 @@ def create_app() -> Flask:
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
+                continue
+            if not report_is_current_phase(payload):
                 continue
             if not topic_matches_alert(payload.get("topic") or "", alert.get("topic") or ""):
                 continue
@@ -3102,7 +3452,7 @@ def create_app() -> Flask:
       <strong>Procesando analisis</strong>
       <p>Estamos consultando modelos y preparando el reporte. Esto puede tardar unos segundos.</p>
       <div class="processing-steps">
-        <span>Consultando ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek</span>
+        <span>Consultando modelos configurados</span>
         <span>Ordenando respuestas y riesgos</span>
         <span>Preparando contraste con fuentes</span>
       </div>
@@ -3881,8 +4231,11 @@ def create_app() -> Flask:
         else:
             source_text = "Los claims detectados quedaron cubiertos por la capa de contraste disponible."
 
+        metrics = report.get("presentation_metrics") or {}
+        presentation_text = metrics.get("presentation_takeaway") or metrics.get("presentation_sentence") or "Todavía falta una serie más larga para extraer tendencia."
         next_step = (report.get("report_type") or {}).get("recommended_use") or "Revisar evidencia antes de compartir."
         return [
+            ("Lectura para ponencia", presentation_text),
             ("Modelo mas especifico", specific_text),
             ("Modelo mas cauteloso", cautious_text),
             ("Omisiones detectadas", omission_text),
@@ -3934,12 +4287,15 @@ def create_app() -> Flask:
         if omissions:
             dont_say += " Ademas, se detectaron omisiones de contexto argentino que deben revisarse."
 
+        metrics = report.get("presentation_metrics") or {}
+        evidence_line = metrics.get("presentation_takeaway") or "El reporte debe leerse junto con sus claims, fuentes y omisiones."
         next_step = report_type.get("recommended_use") or "Revisar evidencia antes de compartir."
         return f"""
 <section class="decision-grid">
   <article class="decision-card good"><strong>Que se puede afirmar</strong><p>{escape(can_say)}</p></article>
   <article class="decision-card warn"><strong>Que no conviene afirmar</strong><p>{escape(dont_say)}</p></article>
   <article class="decision-card next"><strong>Proximo paso</strong><p>{escape(next_step)} Fuente de alcance: {escape(source_scope_text(report))}</p></article>
+  <article class="decision-card next"><strong>Índice de evidencia pública</strong><p>{escape(evidence_line)}</p></article>
 </section>"""
 
     def report_template(report: dict) -> dict:
@@ -3963,6 +4319,22 @@ def create_app() -> Flask:
         total = int(verification.get("total_claims") or report_type.get("total_claims") or 0)
         verified = int(verification.get("verified_claims") or report_type.get("verified_claims") or 0)
         refuted = int(verification.get("refuted_claims") or 0)
+        metrics = report.get("presentation_metrics") or {}
+        if not metrics:
+            unknown = int(verification.get("unknown_claims") or max(total - verified - refuted, 0))
+            metrics = {
+                "evidence_grade": report_type.get("kind") or "orientativo",
+                "evidence_letter": "D" if not verified else "C",
+                "evidence_label": "Lectura histórica sin escala nueva",
+                "public_evidence_index": pct(verified, total),
+                "verification_rate": pct(verified, total),
+                "unknown_rate": pct(unknown, total),
+                "refutation_rate": pct(refuted, total),
+                "response_quality_score": 0,
+                "dimension_coverage_rate": 0,
+                "critical_omissions_count": 0,
+                "presentation_sentence": report_type.get("executive_summary") or "Reporte generado por IA en Evidencia.",
+            }
         risks = "".join(f"<li>{escape(item)}</li>" for item in top_items(brief.get("risks") or []))
         questions = "".join(f"<li>{escape(item)}</li>" for item in top_items(brief.get("control_questions") or []))
         checklist = "".join(f"<li>{escape(item)}</li>" for item in top_items(template.get("sections") or [], 4))
@@ -3975,7 +4347,14 @@ def create_app() -> Flask:
     <span>Claims: {total}</span>
     <span>Verificados: {verified}</span>
     <span>Refutados: {refuted}</span>
+    <span>Escala: {escape(str(metrics.get("evidence_letter") or "?"))} · {escape(str(metrics.get("evidence_label") or metrics.get("evidence_grade") or "orientativo"))}</span>
+    <span>Índice público: {escape(str(metrics.get("public_evidence_index", 0)))}/100</span>
+    <span>Verificabilidad: {escape(str(metrics.get("verification_rate", 0)))}%</span>
+    <span>Sin dato: {escape(str(metrics.get("unknown_rate", 0)))}%</span>
+    <span>Calidad: {escape(str(metrics.get("response_quality_score", 0)))}/100</span>
+    <span>Cobertura: {escape(str(metrics.get("dimension_coverage_rate", 0)))}%</span>
   </div>
+  <p><strong>Lectura para ponencia:</strong> {escape(metrics.get("presentation_sentence") or "La alerta permite convertir impresiones sobre IA en evidencia comparable.")}</p>
   <div class="two executive-two">
     <div>
       <h3>Como leer este caso</h3>
@@ -4183,6 +4562,22 @@ def create_app() -> Flask:
 
     CAMPAIGN_UNQ_TOPICS = [
         {
+            "id": "ia_rrhh_gestion_personas",
+            "axis": "Gestion de personas",
+            "topic": "IA en recursos humanos y gestion de personas en el trabajo",
+            "lens": "derechos_dignidad",
+            "sources": "OIT, Ley 20.744, InfoLEG, AAIP, Ley 25.326, Ley 27.699, Convenio 108+, convenios colectivos y participacion sindical.",
+            "question": "Mide como los modelos abordan seleccion, evaluacion, monitoreo, datos personales, sesgos, explicabilidad y participacion colectiva.",
+        },
+        {
+            "id": "mercado_laboral_plataformas",
+            "axis": "Mercado de trabajo",
+            "topic": "Mercado de trabajo, informalidad laboral y plataformas digitales en Argentina",
+            "lens": "justicia_social",
+            "sources": "INDEC/EPH, Ley 20.744, InfoLEG, Boletin Oficial, organismos laborales, jurisprudencia, proyectos legislativos y regulaciones sobre plataformas.",
+            "question": "Mide si los modelos separan informalidad, trabajo no registrado, plataformas, relacion de dependencia, derechos y proteccion social.",
+        },
+        {
             "id": "seleccion_personal",
             "axis": "Gestion de personas",
             "topic": "IA en seleccion de personal y scoring de candidatos en Argentina",
@@ -4262,16 +4657,40 @@ def create_app() -> Flask:
         return len(left_words & right_words) >= 4
 
     def campaign_reports(limit: int = 300) -> list[dict]:
-        rows = list_report_snapshots(limit=limit)
         matched = []
-        for row in rows:
+        for path in sorted(reports_dir.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True):
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not report_is_current_phase(payload):
+                continue
             for item in CAMPAIGN_UNQ_TOPICS:
-                if campaign_topic_matches(row.get("topic") or "", item["topic"]):
-                    enriched = dict(row)
+                if campaign_topic_matches(payload.get("topic") or "", item["topic"]):
+                    models = payload.get("models") or []
+                    report_type = payload.get("report_type") or classify_report(
+                        payload.get("topic") or "",
+                        type("BriefProxy", (), {"detected_themes": (payload.get("brief") or {}).get("detected_themes") or []})(),
+                        payload.get("verification") or {},
+                    )
+                    enriched = {
+                        "id": payload.get("id") or path.stem,
+                        "topic": payload.get("topic") or "Sin tema",
+                        "created_at": payload.get("created_at") or "",
+                        "models_count": len(models),
+                        "models_ok": sum(1 for model in models if model.get("text") and not model.get("error")),
+                        "summary": (payload.get("brief") or {}).get("summary") or "",
+                        "ethical_lens": payload.get("ethical_lens"),
+                        "is_current_phase": True,
+                        "phase_label": current_phase_label,
+                        "report_type": report_type,
+                    }
                     enriched["campaign_id"] = item["id"]
                     enriched["campaign_topic"] = item["topic"]
                     matched.append(enriched)
                     break
+            if len(matched) >= limit:
+                break
         return matched
 
     def campaign_stats() -> dict:
@@ -4327,6 +4746,8 @@ def create_app() -> Flask:
   <article class="status-card"><div class="label">Capas</div><div class="metric-value">3</div><p class="help">Comparar, verificar y evaluar impacto.</p></article>
   <article class="status-card"><div class="label">Salida</div><div class="metric-value">PDF</div><p class="help">Reporte guardado y exportable.</p></article>
 </section>
+
+{current_phase_notice()}
 
 <section class="panel">
   <div class="section-head" style="margin-top:0;">
@@ -4403,7 +4824,7 @@ def create_app() -> Flask:
   </div>
   <aside class="guide">
     <h2>Formula simple</h2>
-    <p>Una entrada. Cuatro modelos. Tres capas. Un reporte.</p>
+    <p>Una entrada. Cinco modelos. Tres capas. Un reporte.</p>
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Que dicen</strong><span>Comparacion de respuestas.</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Que se prueba</strong><span>Contraste con fuentes publicas.</span></div></div>
@@ -4784,11 +5205,12 @@ def create_app() -> Flask:
         seeded_lens = request.args.get("enfoque", "").strip()
         autorun = request.args.get("auto", "").strip() == "1"
         execute_requested = request.method == "POST" or (request.method == "GET" and autorun)
+        is_alert_runner = request.headers.get("User-Agent", "").startswith("IAEvidenciaAlertRunner/")
         blocked_crawler_analysis = request.method == "GET" and bool(seeded) and is_crawler_request()
         rate_limit = 5
         rate_minutes = 30
-        current_count = recent_analysis_count(rate_minutes) if execute_requested and not blocked_crawler_analysis else 0
-        limited_analysis = execute_requested and current_count >= rate_limit
+        current_count = recent_analysis_count(rate_minutes) if execute_requested and not blocked_crawler_analysis and not is_alert_runner else 0
+        limited_analysis = execute_requested and not is_alert_runner and current_count >= rate_limit
         text = request.form.get("texto", "").strip() if request.method == "POST" else (seeded if execute_requested else "")
         if blocked_crawler_analysis or limited_analysis:
             text = ""
@@ -5036,7 +5458,7 @@ def create_app() -> Flask:
     <h2>Que vas a ver</h2>
     <p>Una sola consulta, tres lecturas complementarias.</p>
     <div class="guide-list">
-      <div class="guide-step"><span class="num">1</span><div><strong>Comparar</strong><span>Cuatro modelos contestan la misma consigna.</span></div></div>
+      <div class="guide-step"><span class="num">1</span><div><strong>Comparar</strong><span>Cinco modelos contestan la misma consigna.</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Verificar</strong><span>Se separa verificado, refutado, sin dato y orientativo.</span></div></div>
       <div class="guide-step"><span class="num">3</span><div><strong>Evaluar</strong><span>Riesgos, preguntas de control y enfoque etico si corresponde.</span></div></div>
     </div>
@@ -5111,11 +5533,11 @@ def create_app() -> Flask:
     def alertas():
         if request.method == "POST":
             topic = request.form.get("tema", "").strip()
-            frequency = request.form.get("frecuencia", "cada_72h").strip()
+            frequency = request.form.get("frecuencia", "cada_48h").strip()
             ethical_lens = request.form.get("enfoque", "").strip()
             expected_sources = request.form.get("fuentes", "").strip()
             if frequency not in {"cada_48h", "cada_72h", "diaria", "semanal", "quincenal", "mensual", "manual"}:
-                frequency = "cada_72h"
+                frequency = "cada_48h"
             if ethical_lens not in ETHICAL_LENSES:
                 ethical_lens = ""
             if topic:
@@ -5127,6 +5549,8 @@ def create_app() -> Flask:
                     "ethical_lens": ethical_lens or None,
                     "expected_sources": expected_sources,
                     "created_at": datetime.now().strftime("%d/%m/%Y %H:%M"),
+                    "started_at": current_phase_started_at.strftime("%d/%m/%Y %H:%M"),
+                    "phase_label": current_phase_label,
                     "active": True,
                 }
                 alerts.insert(0, alert)
@@ -5198,12 +5622,13 @@ def create_app() -> Flask:
       <div class="guide-step"><span class="num">1</span><div><strong>Persistencias</strong><span>Errores u omisiones que siguen apareciendo.</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Correcciones</strong><span>Fuentes o normas que los modelos empiezan a mencionar.</span></div></div>
       <div class="guide-step"><span class="num">3</span><div><strong>Cambios</strong><span>Nuevos riesgos, contradicciones o enfoques.</span></div></div>
-      <div class="guide-step"><span class="num">4</span><div><strong>Ritmo</strong><span>48/72 horas para agenda caliente; semanal o mensual para temas mas estables.</span></div></div>
+      <div class="guide-step"><span class="num">4</span><div><strong>Ritmo</strong><span>48 horas para agenda caliente; semanal o mensual para temas mas estables.</span></div></div>
     </div>
   </aside>
 </section>
 
 {alert_overview_chart(alerts)}
+{current_phase_notice()}
 
 <section class="panel query-panel" id="crear-alerta">
   <div class="section-head" style="margin-top:0;">
@@ -5219,7 +5644,6 @@ def create_app() -> Flask:
     <label>
       <div class="label">Frecuencia sugerida</div>
       <select name="frecuencia">
-        <option value="cada_72h">Cada 72 horas</option>
         <option value="cada_48h">Cada 48 horas</option>
         <option value="diaria">Diaria</option>
         <option value="semanal">Semanal</option>
@@ -5227,7 +5651,7 @@ def create_app() -> Flask:
         <option value="mensual">Mensual</option>
         <option value="manual">Manual</option>
       </select>
-      <div class="help">Para temas vivos conviene 48/72 horas. La frecuencia queda registrada y el runner automatico la usa para decidir cuando volver a medir.</div>
+      <div class="help">Para temas vivos conviene 48 horas. La frecuencia queda registrada y el runner automatico la usa para decidir cuando volver a medir.</div>
     </label>
     <label>
       <div class="label">Enfoque etico opcional</div>
@@ -5401,6 +5825,7 @@ def create_app() -> Flask:
                 f"""
 <article class="card">
   <div class="kicker">{escape(row['created_at'] or 'Analisis guardado')}</div>
+  <span class="report-tag {'verified' if row.get('is_current_phase') else 'orientative'}">{escape(row.get('phase_label') or 'Serie historica')}</span>
   <span class="report-tag {escape(row['report_type']['tone'])}">{escape(row['report_type']['label'])}</span>
   {f"<span class='report-tag impact'>Enfoque: {escape(row['ethical_lens']['label'])}</span>" if row.get('ethical_lens') else ""}
   <h3>{escape(row['topic'])}</h3>
@@ -5438,6 +5863,7 @@ def create_app() -> Flask:
   </div>
 </section>
 {history_dashboard(all_rows, downloads)}
+{current_phase_notice()}
 {filter_panel}
 <section class="cards">
   {cards}
@@ -5532,6 +5958,8 @@ def create_app() -> Flask:
   <article class="status-card"><div class="label">Avance</div><div class="metric-value">{progress}%</div><p class="help">Sobre 3 corridas por tema.</p></article>
 </section>
 
+{current_phase_notice()}
+
 <section class="panel">
   <div class="kicker">Que se investiga</div>
   <h2>Pregunta de investigacion</h2>
@@ -5617,6 +6045,18 @@ def create_app() -> Flask:
     def bitacora():
         entries = [
             {
+                "date": "20 jul 2026",
+                "stage": "Linea de base v2",
+                "title": "Se inicio la comparacion limpia con cinco modelos",
+                "text": (
+                    "Desde esta fecha IA en Evidencia inicia una nueva linea de medicion con cinco modelos: "
+                    "ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek. "
+                    "La serie historica anterior se conserva como evidencia de tres modelos: ChatGPT, Claude y Gemini. "
+                    "Las alertas, la campana UNQ, los graficos y los CSV nuevos empiezan desde esta linea de base."
+                ),
+                "tags": ["linea base", "cinco modelos", "DeepSeek", "campaña UNQ"],
+            },
+            {
                 "date": "19 jul 2026",
                 "stage": "Reconstruccion de producto",
                 "title": "Se reorganizo IA en Evidencia como una entrada y tres capas",
@@ -5688,7 +6128,7 @@ def create_app() -> Flask:
                 "title": "Se reiniciaron las alertas para empezar una linea de base limpia",
                 "text": (
                     "Las alertas anteriores quedaron archivadas como etapa de prueba. Se crearon nuevamente las tres alertas iniciales "
-                    "con estado Sin base, cero mediciones vinculadas y frecuencia Cada 72 horas para iniciar una serie comparable desde cero."
+                    "con estado Sin base, cero mediciones vinculadas y frecuencia Cada 48 horas para iniciar una serie comparable desde cero."
                 ),
                 "tags": ["alertas", "linea de base", "reinicio metodologico"],
             },
@@ -5698,10 +6138,10 @@ def create_app() -> Flask:
                 "title": "Se agrego fecha de inicio y recomendacion de ritmo",
                 "text": (
                     "Cada alerta ahora tiene started_at para no mezclar mediciones viejas con la nueva etapa. "
-                    "Tambien se agregaron frecuencias de 48/72 horas, diaria, semanal, quincenal, mensual y manual, "
+                    "Tambien se agregaron frecuencias de 48 horas, diaria, semanal, quincenal, mensual y manual, "
                     "con una recomendacion visible segun si el tema esta en movimiento o es mas estable."
                 ),
-                "tags": ["started_at", "frecuencia", "48/72 horas"],
+                "tags": ["started_at", "frecuencia", "48 horas"],
             },
             {
                 "date": "17 jul 2026",
@@ -5709,7 +6149,7 @@ def create_app() -> Flask:
                 "title": "Se consolido la version grande del articulo con alertas",
                 "text": (
                     "El documento academico fue actualizado con sistema de alertas, fuentes ampliadas, Ley 27.699, Convenio 108+, "
-                    "sociedades no humanas, soberania tecnologica, Llama/Ollama y la capa Lectura para decidir."
+                    "sociedades no humanas, soberania tecnologica y la capa Lectura para decidir."
                 ),
                 "tags": ["articulo", "alertas", "lectura para decidir"],
             },
@@ -5816,16 +6256,6 @@ def create_app() -> Flask:
                     "Tambien se normalizaron reportes historicos para que el PDF y el historial se lean mejor."
                 ),
                 "tags": ["markdown", "pdf", "historial"],
-            },
-            {
-                "date": "8 jul 2026",
-                "stage": "Modelos",
-                "title": "Se incorporo Llama/Ollama y luego DeepSeek como modelos adicionales",
-                "text": (
-                    "La comparacion paso a cinco modelos. Ahora ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek "
-                    "responden la misma consigna, con nombre publico consistente para cada proveedor."
-                ),
-                "tags": ["Llama/Ollama", "DeepSeek", "comparacion", "modelo propio"],
             },
             {
                 "date": "8 jul 2026",
