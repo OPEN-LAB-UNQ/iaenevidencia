@@ -1670,6 +1670,7 @@ def create_app() -> Flask:
         "ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek."
     )
     serie_v1_cutoff = date(2026, 8, 3)
+    serie_v2_calibration = date(2026, 8, 4)
     serie_v2_start = date(2026, 8, 5)
     serie10_days = 10
     serie10_end = date(2026, 8, 14)
@@ -2800,11 +2801,11 @@ def create_app() -> Flask:
 <section class="panel quality-warning impact">
   <div class="kicker">Serie 10 / Metodo V2</div>
   <h2>Medicion congelada durante {serie10_days} dias</h2>
-  <p>La Serie V1 queda cerrada al 2026-08-03. La Serie 10 corre del {serie_v2_start.strftime('%d/%m/%Y')} al {serie10_end.strftime('%d/%m/%Y')}: durante esta ventana no se cambian modelos, prompts principales, validadores, set de alertas ni reglas de agregacion. V1 original se conserva, V1 claim-level se recalcula por afirmacion y V2 agrega fuentes candidatas, motivo de sin dato, sensibilidad valorativa y control humano trazable.</p>
+  <p>La Serie V1 queda cerrada al 2026-08-03. El {serie_v2_calibration.strftime('%d/%m/%Y')} queda registrado como corrida inaugural de calibracion del Metodo V2: hito de arranque empirico para ajustar fuentes, trazabilidad y criterios antes de congelar la medicion. La Serie 10 corre del {serie_v2_start.strftime('%d/%m/%Y')} al {serie10_end.strftime('%d/%m/%Y')}: durante esta ventana no se cambian modelos, prompts principales, validadores, set de alertas ni reglas de agregacion. V1 original se conserva, V1 claim-level se recalcula por afirmacion y V2 agrega fuentes candidatas, motivo de sin dato, sensibilidad valorativa e intervencion humana como capa metodologica de control.</p>
   <div class="theme-list">
     <span class="theme-chip">sin_dato_por_falta_de_fuente</span>
     <span class="theme-chip">sin_dato_por_claim_no_comparable</span>
-    <span class="theme-chip">Revision humana</span>
+    <span class="theme-chip">Intervencion humana</span>
     <span class="theme-chip">requiere_revision_humana</span>
     <span class="theme-chip">fuente_candidata_integrada</span>
     <span class="theme-chip">sensibilidad_valorativa</span>
@@ -5258,7 +5259,7 @@ def create_app() -> Flask:
 
 <section class="panel">
   <h2>Lectura Serie 10</h2>
-  <p>La capa de fuentes ya distingue entre fuente integrada, fuente candidata y falta de dato comparable. Cuando el sistema detecta una fuente publica relevante pero no alcanza para verificar o refutar automaticamente, el claim queda marcado para revision humana en el historial.</p>
+  <p>La capa de fuentes distingue entre fuente integrada, fuente candidata y falta de dato comparable. Cuando no alcanza para verificar o refutar automaticamente, el claim queda marcado para revision humana focalizada: no corrige la serie, controla el uso responsable de claims sensibles antes de convertirlos en evidencia para decidir.</p>
   <div class="theme-list">
     <span class="theme-chip">fuente_integrada</span>
     <span class="theme-chip">fuente_candidata_integrada</span>
@@ -7109,13 +7110,14 @@ def create_app() -> Flask:
 
     <section class="panel quality-warning impact">
       <div class="kicker">Serie 10 - Metodo V2</div>
-      <h2>Que cambia desde el 4 de agosto de 2026</h2>
-      <p>La Serie V1 queda cerrada al 3 de agosto de 2026. Desde la Serie 10, cada reporte separa mejor lo verificable de lo orientativo: agrega fuentes candidatas, clasifica por que un claim queda sin dato, marca sensibilidad valorativa y senala cuando hace falta revision humana.</p>
+      <h2>Calibracion V2 y Serie 10 congelada</h2>
+      <p>La Serie V1 queda cerrada al 3 de agosto de 2026. El 4 de agosto funciona como corrida inaugural de calibracion del Metodo V2. Desde el 5 hasta el 14 de agosto, la Serie 10 queda congelada: cada reporte separa mejor lo verificable de lo orientativo, agrega fuentes candidatas, clasifica por que un claim queda sin dato, marca sensibilidad valorativa y activa revision humana focalizada cuando hay claims sensibles o posibles efectos institucionales.</p>
       <div class="theme-list">
         <span class="theme-chip">fuentes candidatas</span>
         <span class="theme-chip">sin_dato clasificado</span>
-        <span class="theme-chip">Revision humana</span>
-        <span class="theme-chip">trazabilidad V1/V2</span>`r`n        <span class="theme-chip">sensibilidad valorativa</span>
+        <span class="theme-chip">Intervencion humana</span>
+        <span class="theme-chip">trazabilidad V1/V2</span>
+        <span class="theme-chip">sensibilidad valorativa</span>
       </div>
     </section>
 
@@ -7410,8 +7412,12 @@ def create_app() -> Flask:
         return {
             "method_locked": True,
             "method_version": active_method_version(),
+            "calibration_date": serie_v2_calibration.isoformat(),
+            "calibration_role": "corrida inaugural de calibracion V2; no integra la ventana congelada de 10 dias",
             "start_date": serie_v2_start.isoformat(),
             "end_date": serie10_end.isoformat(),
+            "measurement_window": f"{serie_v2_start.isoformat()} a {serie10_end.isoformat()}",
+            "human_review_policy": "capa metodologica de control para claims sensibles, zonas sin dato persistentes y posibles efectos institucionales; no corrige la serie",
             "days_expected": serie10_days,
             "reports_per_day_expected": 6,
             "today": today_date.isoformat(),
@@ -7489,7 +7495,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Serie 10</div>
     <h1>Medicion congelada de 10 dias</h1>
-    <p class="lead">Ventana {escape(payload['start_date'])} a {escape(payload['end_date'])}. Durante esta serie no se cambian modelos, prompts principales, validadores, set de alertas ni reglas de agregacion.</p>
+    <p class="lead">Calibracion V2: {escape(payload['calibration_date'])}. Ventana congelada: {escape(payload['start_date'])} a {escape(payload['end_date'])}. Durante esta serie no se cambian modelos, prompts principales, validadores, set de alertas ni reglas de agregacion; la revision humana funciona como capa de control, no como correccion de la medicion.</p>
     <div class="hero-actions">
       <a class="button primary" href="/api/serie10">Ver JSON</a>
       <a class="button" href="/health/deep">Health profundo</a>
