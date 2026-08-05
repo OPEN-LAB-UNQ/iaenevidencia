@@ -3580,6 +3580,7 @@ def create_app() -> Flask:
             ("/ejes/etica", "Capa 3", "axis-nav axis-3"),
             ("/ejes/impacto", "Impacto", "history-nav"),
             ("/alertas", "Alertas", "history-nav"),
+            ("/serie10", "Serie 10", "history-nav"),
             ("/historial", "Historial", "history-nav"),
             ("/guia", "Guia", ""),
         ]
@@ -7357,6 +7358,171 @@ def create_app() -> Flask:
   <a class="button" href="/guia">Ver flujo de uso</a>
 </section>"""
         return layout("Metodologia - IA en Evidencia", "/metodologia-ia", body)
+
+
+    def serie10_reports() -> list[dict]:
+        rows: list[dict] = []
+        for path in sorted(reports_dir.glob("*.json")):
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            created = report_datetime(payload)
+            if not created or not (serie_v2_start <= created.date() <= serie10_end):
+                continue
+            verification = payload.get("verification") or {}
+            metrics = payload.get("presentation_metrics") or {}
+            models = payload.get("models") or []
+            rows.append({
+                "report_id": path.stem,
+                "topic": payload.get("topic") or "",
+                "created_at": payload.get("created_at") or "",
+                "date": created.date().isoformat(),
+                "models_ok": sum(1 for item in models if item.get("text") and not item.get("error")),
+                "models_total": len(models),
+                "total_claims": int(verification.get("total_claims") or 0),
+                "verified_claims": int(verification.get("verified_claims") or 0),
+                "refuted_claims": int(verification.get("refuted_claims") or 0),
+                "unknown_claims": int(verification.get("unknown_claims") or 0),
+                "evidence_grade": metrics.get("evidence_grade", ""),
+                "evidence_letter": metrics.get("evidence_letter", ""),
+            })
+        return sorted(rows, key=lambda item: (item["date"], item["created_at"], item["topic"]))
+
+    def serie10_status_payload() -> dict:
+        rows = serie10_reports()
+        by_day: dict[str, dict] = {}
+        for row in rows:
+            bucket = by_day.setdefault(row["date"], {"date": row["date"], "reports": 0, "models_ok": 0, "claims": 0, "verified": 0, "refuted": 0, "unknown": 0})
+            bucket["reports"] += 1
+            bucket["models_ok"] += row["models_ok"]
+            bucket["claims"] += row["total_claims"]
+            bucket["verified"] += row["verified_claims"]
+            bucket["refuted"] += row["refuted_claims"]
+            bucket["unknown"] += row["unknown_claims"]
+        days = [(serie_v2_start + timedelta(days=i)).isoformat() for i in range(serie10_days)]
+        completed_days = sum(1 for day in days if by_day.get(day, {}).get("reports") == 6)
+        partial_days = sum(1 for day in days if 0 < by_day.get(day, {}).get("reports", 0) < 6)
+        current_index = None
+        today_date = datetime.now().date()
+        if serie_v2_start <= today_date <= serie10_end:
+            current_index = (today_date - serie_v2_start).days + 1
+        return {
+            "method_locked": True,
+            "method_version": active_method_version(),
+            "start_date": serie_v2_start.isoformat(),
+            "end_date": serie10_end.isoformat(),
+            "days_expected": serie10_days,
+            "reports_per_day_expected": 6,
+            "today": today_date.isoformat(),
+            "current_day_index": current_index,
+            "completed_days": completed_days,
+            "partial_days": partial_days,
+            "reports_total": len(rows),
+            "models_ok_total": sum(row["models_ok"] for row in rows),
+            "claims_total": sum(row["total_claims"] for row in rows),
+            "verified_total": sum(row["verified_claims"] for row in rows),
+            "days": [by_day.get(day, {"date": day, "reports": 0, "models_ok": 0, "claims": 0, "verified": 0, "refuted": 0, "unknown": 0}) for day in days],
+            "recent_reports": list(reversed(rows[-12:])),
+        }
+
+    def last_runner_event() -> dict:
+        path = reports_dir.parent / "alert_runner.jsonl"
+        last = {}
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()[-80:]
+        except OSError:
+            return {}
+        for line in lines:
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if event.get("event") in {"alert_runner.finished", "alert_runner.postgres_refreshed", "alert_runner.postgres_refresh_failed"}:
+                last = event
+        return last
+
+    def deep_health_payload() -> tuple[dict, int]:
+        alerts = read_alerts()
+        serie = serie10_status_payload()
+        runner = last_runner_event()
+        checks = {
+            "service": True,
+            "alerts_file": isinstance(alerts, list),
+            "active_alerts": sum(1 for item in alerts if item.get("active") is not False) >= 6,
+            "reports_dir": reports_dir.exists(),
+            "method_locked": serie["method_locked"],
+            "runner_seen": bool(runner),
+        }
+        ok = all(checks.values())
+        return {"ok": ok, "checks": checks, "serie10": serie, "last_runner_event": runner}, (200 if ok else 503)
+
+
+    @app.get("/serie10")
+    def serie10_dashboard():
+        payload = serie10_status_payload()
+        rows = "".join(
+            f"""
+            <tr>
+              <td>{escape(day['date'])}</td>
+              <td>{day['reports']}/6</td>
+              <td>{day['models_ok']}/30</td>
+              <td>{day['claims']}</td>
+              <td>{day['verified']}</td>
+              <td>{day['unknown']}</td>
+            </tr>"""
+            for day in payload["days"]
+        )
+        recent = "".join(
+            f"""
+            <article class="card">
+              <div class="kicker">{escape(item['date'])}</div>
+              <h3>{escape(item['topic'])}</h3>
+              <p>Modelos OK: {item['models_ok']}/{item['models_total']} · Claims: {item['total_claims']} · Verificados: {item['verified_claims']}</p>
+              <p><a class="button" href="/reportes/{escape(item['report_id'])}">Ver reporte</a></p>
+            </article>"""
+            for item in payload["recent_reports"]
+        ) or "<p class='help'>Todavia no hay reportes dentro de la ventana Serie 10.</p>"
+        current = payload.get("current_day_index") or 0
+        body = f"""
+<section class="hero">
+  <div class="hero-main">
+    <div class="eyebrow">Serie 10</div>
+    <h1>Medicion congelada de 10 dias</h1>
+    <p class="lead">Ventana {escape(payload['start_date'])} a {escape(payload['end_date'])}. Durante esta serie no se cambian modelos, prompts principales, validadores, set de alertas ni reglas de agregacion.</p>
+    <div class="hero-actions">
+      <a class="button primary" href="/api/serie10">Ver JSON</a>
+      <a class="button" href="/health/deep">Health profundo</a>
+    </div>
+  </div>
+  <aside class="guide">
+    <h2>Avance</h2>
+    <p>Dia actual: {current or 'fuera de ventana'} / {payload['days_expected']}</p>
+    <div class="guide-list">
+      <div class="guide-step"><span class="num">1</span><div><strong>Dias completos</strong><span>{payload['completed_days']} de {payload['days_expected']}</span></div></div>
+      <div class="guide-step"><span class="num">2</span><div><strong>Reportes</strong><span>{payload['reports_total']} de {payload['days_expected'] * payload['reports_per_day_expected']}</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Claims</strong><span>{payload['claims_total']} totales, {payload['verified_total']} verificados</span></div></div>
+    </div>
+  </aside>
+</section>
+<section class="panel">
+  <h2>Control diario</h2>
+  <br>
+  <table class="data-table"><thead><tr><th>Dia</th><th>Reportes</th><th>Modelos OK</th><th>Claims</th><th>Verificados</th><th>Sin dato</th></tr></thead><tbody>{rows}</tbody></table>
+</section>
+<div class="section-head"><h2>Reportes recientes</h2><p>Lectura de los ultimos reportes dentro de la ventana congelada.</p></div>
+<section class="cards">{recent}</section>
+"""
+        return layout("Serie 10 - IA en Evidencia", "/serie10", body)
+
+    @app.get("/api/serie10")
+    def api_serie10():
+        return jsonify(serie10_status_payload())
+
+    @app.get("/health/deep")
+    def health_deep():
+        payload, status = deep_health_payload()
+        return jsonify(payload), status
 
     @app.get("/api/observatorio")
     @app.get("/api/propuesta")
