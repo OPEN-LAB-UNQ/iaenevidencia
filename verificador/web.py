@@ -1670,14 +1670,19 @@ def create_app() -> Flask:
         "ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek."
     )
     serie_v1_cutoff = date(2026, 8, 3)
-    serie_v2_start = date(2026, 8, 4)
+    serie_v2_start = date(2026, 8, 5)
+    serie10_days = 10
+    serie10_end = date(2026, 8, 14)
 
     def serie10_is_active(at: datetime | None = None) -> bool:
         reference = at or datetime.now()
-        return reference.date() >= serie_v2_start
+        return serie_v2_start <= reference.date() <= serie10_end
 
     def active_method_version(at: datetime | None = None) -> str:
-        return "V2-serie10" if serie10_is_active(at) else "V1-cierre"
+        if serie10_is_active(at):
+            return "V2-serie10"
+        reference = at or datetime.now()
+        return "V2-post-serie10" if reference.date() > serie10_end else "V1-cierre"
 
     def _clip(value, limit: int = 6000):
         text = str(value or "")
@@ -2791,17 +2796,19 @@ def create_app() -> Flask:
         return strip_legacy_ollama(payload)
 
     def serie10_methodology_notice() -> str:
-        return """
+        return f"""
 <section class="panel quality-warning impact">
   <div class="kicker">Serie 10 / Metodo V2</div>
-  <h2>Versionado metodologico visible</h2>
-  <p>La Serie V1 queda cerrada al 2026-08-03. Desde 2026-08-04 los reportes nuevos usan Metodo V2/Serie 10: V1 original se conserva, V1 claim-level se recalcula por afirmacion y V2 agrega fuentes candidatas, motivo de sin dato, sensibilidad valorativa y control humano trazable.</p>
+  <h2>Medicion congelada durante {serie10_days} dias</h2>
+  <p>La Serie V1 queda cerrada al 2026-08-03. La Serie 10 corre del {serie_v2_start.strftime('%d/%m/%Y')} al {serie10_end.strftime('%d/%m/%Y')}: durante esta ventana no se cambian modelos, prompts principales, validadores, set de alertas ni reglas de agregacion. V1 original se conserva, V1 claim-level se recalcula por afirmacion y V2 agrega fuentes candidatas, motivo de sin dato, sensibilidad valorativa y control humano trazable.</p>
   <div class="theme-list">
     <span class="theme-chip">sin_dato_por_falta_de_fuente</span>
     <span class="theme-chip">sin_dato_por_claim_no_comparable</span>
     <span class="theme-chip">Revision humana</span>
     <span class="theme-chip">requiere_revision_humana</span>
-    <span class="theme-chip">fuente_candidata_integrada</span>`r`n    <span class="theme-chip">sensibilidad_valorativa</span>`r`n    <span class="theme-chip">revision_valorativa</span>
+    <span class="theme-chip">fuente_candidata_integrada</span>
+    <span class="theme-chip">sensibilidad_valorativa</span>
+    <span class="theme-chip">revision_valorativa</span>
   </div>
 </section>"""
 
@@ -5253,7 +5260,9 @@ def create_app() -> Flask:
   <p>La capa de fuentes ya distingue entre fuente integrada, fuente candidata y falta de dato comparable. Cuando el sistema detecta una fuente publica relevante pero no alcanza para verificar o refutar automaticamente, el claim queda marcado para revision humana en el historial.</p>
   <div class="theme-list">
     <span class="theme-chip">fuente_integrada</span>
-    <span class="theme-chip">fuente_candidata_integrada</span>`r`n    <span class="theme-chip">sensibilidad_valorativa</span>`r`n    <span class="theme-chip">revision_valorativa</span>
+    <span class="theme-chip">fuente_candidata_integrada</span>
+    <span class="theme-chip">sensibilidad_valorativa</span>
+    <span class="theme-chip">revision_valorativa</span>
     <span class="theme-chip">claim_no_comparable</span>
     <span class="theme-chip">requiere_revision_humana</span>
   </div>
