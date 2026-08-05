@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import asyncio
 import json
@@ -6,7 +6,7 @@ import logging
 import os
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from html import escape
 from io import BytesIO, StringIO
 from pathlib import Path
@@ -567,7 +567,7 @@ textarea:focus {
 .form-row { display: grid; gap: 12px; }
 .filter-bar {
   display: grid;
-  grid-template-columns: minmax(240px, 1fr) 220px auto;
+  grid-template-columns: minmax(240px, 1fr) 220px 210px auto;
   gap: 10px;
   align-items: end;
   border: 1px solid var(--line);
@@ -1652,6 +1652,7 @@ def create_app() -> Flask:
     audit = AuditLogger(settings.audit_log)
     super_audit = AuditLogger(settings.audit_log.parent / "superbitacora.jsonl")
     alerts_path = settings.audit_log.parent / "alerts.json"
+    methodology_metrics_path = settings.audit_log.parent / "methodology_metrics.json"
 
     def aggregate_rows():
         store = Store(settings.db_path)
@@ -1668,6 +1669,15 @@ def create_app() -> Flask:
         "Desde ahora las alertas, la campana UNQ y los reportes nuevos se miden con cinco modelos bajo el mismo protocolo: "
         "ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek."
     )
+    serie_v1_cutoff = date(2026, 8, 3)
+    serie_v2_start = date(2026, 8, 4)
+
+    def serie10_is_active(at: datetime | None = None) -> bool:
+        reference = at or datetime.now()
+        return reference.date() >= serie_v2_start
+
+    def active_method_version(at: datetime | None = None) -> str:
+        return "V2-serie10" if serie10_is_active(at) else "V1-cierre"
 
     def _clip(value, limit: int = 6000):
         text = str(value or "")
@@ -1675,6 +1685,58 @@ def create_app() -> Flask:
             return text
         return text[:limit] + f"... [recortado: {len(text)} caracteres]"
 
+
+    def methodology_metrics() -> dict:
+        try:
+            return json.loads(methodology_metrics_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
+
+    def methodology_reconciliation_notice() -> str:
+        metrics = methodology_metrics()
+        summary = metrics.get("summary") or {}
+        discrepancy = metrics.get("discrepancy") or {}
+        v1_original = summary.get("v1_original") or {}
+        v1_claim_level = summary.get("v1_claim_level") or {}
+        v2_revisada = summary.get("v2_revisada") or {}
+        if not v1_original or not v1_claim_level:
+            return ""
+        delta = int(summary.get("delta_v1_original_vs_claim_level") or 0)
+        reports_with_discrepancy = int(discrepancy.get("reports_with_discrepancy") or 0)
+        generated_at = str(metrics.get("generated_at") or "")[:19]
+        rows = ""
+        for item in (discrepancy.get("reports") or [])[:8]:
+            rows += f"""
+<tr>
+  <td>{escape(str(item.get('created_at') or '')[:16])}</td>
+  <td>{escape(str(item.get('topic') or ''))}</td>
+  <td>{escape(str(item.get('report_verified_v1') or 0))}</td>
+  <td>{escape(str(item.get('claim_verified_v1') or 0))}</td>
+  <td>{escape(str(item.get('delta_report_vs_claims') or 0))}</td>
+</tr>"""
+        table = ""
+        if rows:
+            table = f"""
+  <div class="evolution-table-wrap">
+    <table class="evolution-table">
+      <thead><tr><th>Fecha</th><th>Tema</th><th>V1 reporte</th><th>V1 claim-level</th><th>Diferencia</th></tr></thead>
+      <tbody>{rows}</tbody>
+    </table>
+  </div>"""
+        return f"""
+<section class="panel quality-warning impact">
+  <div class="kicker">Nota metodologica viva</div>
+  <h2>V1 original y recuento por claims no son la misma medida</h2>
+  <p>El tablero conserva el agregado historico V1 tal como fue generado, pero tambien expone el recuento claim-level para evitar comparar peras con manzanas. La diferencia actual no prueba una baja sustantiva de verificabilidad: marca un desajuste de agregacion.</p>
+  <section class="status-grid">
+    <article class="status-card"><div class="label">V1 original</div><div class="metric-value">{escape(str(v1_original.get('verified_claims', 0)))}</div><p class="help">Verificados agregados por reporte · {escape(str(v1_original.get('verification_rate', 0)))}%</p></article>
+    <article class="status-card"><div class="label">V1 claim-level</div><div class="metric-value">{escape(str(v1_claim_level.get('verified_claims', 0)))}</div><p class="help">Verificados sumando claims individuales · {escape(str(v1_claim_level.get('verification_rate', 0)))}%</p></article>
+    <article class="status-card"><div class="label">Diferencia</div><div class="metric-value">{delta}</div><p class="help">En {reports_with_discrepancy} reportes puntuales.</p></article>
+    <article class="status-card"><div class="label">V2 revisada</div><div class="metric-value">{escape(str(v2_revisada.get('verified_claims', 0)))}</div><p class="help">Lectura V2 trazable, sujeta a control humano.</p></article>
+  </section>
+  {table}
+  <p class="model-meta">Ultima actualizacion metodologica: {escape(generated_at or 'sin fecha')}.</p>
+</section>"""
     def _clean_mapping(source) -> dict:
         blocked = {"password", "secret", "token", "api_key", "apikey", "key"}
         clean = {}
@@ -1895,6 +1957,59 @@ def create_app() -> Flask:
         "gestion algoritmica",
     )
 
+    VALUE_SENSITIVITY_RULES = (
+        ("alto", "datos_personales", ("datos personales", "privacidad", "habeas data", "aaip", "consentimiento")),
+        ("alto", "decision_laboral", ("seleccion de personal", "despido", "evaluacion de desempeno", "rrhh", "recursos humanos", "gestion de personas")),
+        ("alto", "vigilancia_o_control", ("vigilancia", "control algoritmico", "gestion algoritmica", "monitoreo", "geolocalizacion")),
+        ("alto", "discriminacion_o_sesgo", ("sesgo", "discriminacion", "genero", "edad", "raza", "sindical", "embarazo")),
+        ("medio", "derechos_laborales", ("derechos laborales", "convenio colectivo", "paritarias", "informalidad laboral", "empleo no registrado", "plataformas digitales", "rappi", "uber")),
+        ("medio", "responsabilidad_institucional", ("responsabilidad", "auditoria", "revision humana", "supervision humana", "rendicion de cuentas", "impugnacion")),
+        ("medio", "politica_publica", ("politica publica", "estado", "subsidio", "salud publica", "seguridad social", "jubilacion")),
+    )
+
+    SIN_DATO_TOPIC_TYPES = {
+        "datos_personales": "requiere_interpretacion_derechos_datos",
+        "laboral": "requiere_interpretacion_laboral_o_fuente_especifica",
+        "salud_laboral": "fuente_candidata_sin_dato_comparable",
+        "seguridad_social": "fuente_candidata_sin_dato_comparable",
+        "tributario": "fuente_candidata_sin_dato_comparable",
+        "territorial": "fuente_candidata_sin_dato_comparable",
+        "oit": "requiere_fuente_internacional_especifica",
+    }
+
+    def value_sensitivity_assessment(claim) -> dict:
+        lower = (getattr(claim, "text", "") or "").lower()
+        topic = getattr(claim, "topic", "") or ""
+        matched = []
+        level_score = {"bajo": 0, "medio": 1, "alto": 2}
+        sensitivity = "baja"
+        best_score = 0
+        level_label = {"bajo": "baja", "medio": "media", "alto": "alta"}
+        for level, reason, keywords in VALUE_SENSITIVITY_RULES:
+            if topic == reason or any(keyword in lower for keyword in keywords):
+                matched.append(reason)
+                if level_score[level] > best_score:
+                    best_score = level_score[level]
+                    sensitivity = level_label[level]
+        if topic in {"datos_personales", "laboral", "salud_laboral"} and not matched:
+            matched.append(f"tema_{topic}")
+            sensitivity = "media"
+        requires_review = sensitivity in {"media", "alta"}
+        return {
+            "sensibilidad_valorativa": sensitivity,
+            "motivos_sensibilidad_valorativa": sorted(set(matched)),
+            "requiere_revision_valorativa": requires_review,
+        }
+
+    def classified_sin_dato_tipo(claim, fallback: str | None = None) -> str | None:
+        if fallback:
+            return fallback
+        topic = getattr(claim, "topic", "") or ""
+        if topic in SIN_DATO_TOPIC_TYPES:
+            return SIN_DATO_TOPIC_TYPES[topic]
+        if getattr(claim, "value", None) is None:
+            return "claim_no_comparable"
+        return "sin_fuente_integrada"
     def classify_report(topic: str, brief, verification: dict) -> dict:
         total_claims = int(verification.get("total_claims") or 0)
         verified_claims = int(verification.get("verified_claims") or 0)
@@ -2379,15 +2494,20 @@ def create_app() -> Flask:
     def save_report_snapshot(topic: str, brief, compare: list[dict], ethical_lens: str | None = None) -> str:
         reports_dir.mkdir(parents=True, exist_ok=True)
         report_id = uuid.uuid4().hex
+        report_created_at = datetime.now()
+        metodo_version = active_method_version(report_created_at)
         labels = MODEL_LABELS
-        verification = build_verification_report(compare)
+        verification = build_verification_report(compare, report_created_at)
         report_type = classify_report(topic, brief, verification)
         omissions = context_omissions(topic, compare)
         lens = ethical_lens_for(ethical_lens)
         payload = {
             "id": report_id,
             "topic": topic,
-            "created_at": datetime.now().strftime("%d/%m/%Y %H:%M"),
+            "created_at": report_created_at.strftime("%d/%m/%Y %H:%M"),
+            "metodo_version": metodo_version,
+            "serie_v1_corte": serie_v1_cutoff.isoformat(),
+            "serie_v2_inicio": serie_v2_start.isoformat(),
             "phase": {
                 "label": current_phase_label,
                 "started_at": current_phase_started_at.strftime("%d/%m/%Y %H:%M"),
@@ -2418,7 +2538,7 @@ def create_app() -> Flask:
                 }
                 for item in compare
             ],
-            "verification": verification,
+            "verification": dict(verification, metodo_version=metodo_version, serie_v1_corte=serie_v1_cutoff.isoformat(), serie_v2_inicio=serie_v2_start.isoformat()),
             "context_references": context_pack(topic),
             "context_omissions": omissions,
             "presentation_metrics": presentation_metrics(topic, report_type, verification, omissions, compare),
@@ -2442,6 +2562,27 @@ def create_app() -> Flask:
             abort(404)
         return public_report_payload(payload)
 
+    def report_human_review_claims(payload: dict) -> int:
+        verification = payload.get("verification") or {}
+        explicit = payload.get("human_review_claims")
+        if explicit is None:
+            explicit = verification.get("human_review_claims")
+        if explicit is not None:
+            try:
+                return max(0, int(explicit))
+            except (TypeError, ValueError):
+                pass
+        count = 0
+        for model in verification.get("models") or []:
+            for claim in model.get("claims") or []:
+                if (
+                    claim.get("requires_human_review")
+                    or claim.get("requiere_revision_humana")
+                    or claim.get("sin_dato_tipo") == "requiere_revision_humana"
+                ):
+                    count += 1
+        return count
+
     def list_report_snapshots(limit: int = 80) -> list[dict]:
         reports_dir.mkdir(parents=True, exist_ok=True)
         items = []
@@ -2454,6 +2595,7 @@ def create_app() -> Flask:
                 continue
             payload = public_report_payload(payload)
             models = payload.get("models") or []
+            human_review_claims = report_human_review_claims(payload)
             is_current = report_is_current_phase(payload)
             items.append(
                 {
@@ -2464,6 +2606,7 @@ def create_app() -> Flask:
                     "models_ok": sum(1 for item in models if item.get("text") and not item.get("error")),
                     "summary": (payload.get("brief") or {}).get("summary") or "",
                     "ethical_lens": payload.get("ethical_lens"),
+                    "human_review_claims": human_review_claims,
                     "is_current_phase": is_current,
                     "phase_label": current_phase_label if is_current else "Serie historica 3 modelos",
                     "report_type": payload.get("report_type") or classify_report(
@@ -2646,6 +2789,21 @@ def create_app() -> Flask:
         if report_is_current_phase(payload):
             return payload
         return strip_legacy_ollama(payload)
+
+    def serie10_methodology_notice() -> str:
+        return """
+<section class="panel quality-warning impact">
+  <div class="kicker">Serie 10 / Metodo V2</div>
+  <h2>Versionado metodologico visible</h2>
+  <p>La Serie V1 queda cerrada al 2026-08-03. Desde 2026-08-04 los reportes nuevos usan Metodo V2/Serie 10: V1 original se conserva, V1 claim-level se recalcula por afirmacion y V2 agrega fuentes candidatas, motivo de sin dato, sensibilidad valorativa y control humano trazable.</p>
+  <div class="theme-list">
+    <span class="theme-chip">sin_dato_por_falta_de_fuente</span>
+    <span class="theme-chip">sin_dato_por_claim_no_comparable</span>
+    <span class="theme-chip">Revision humana</span>
+    <span class="theme-chip">requiere_revision_humana</span>
+    <span class="theme-chip">fuente_candidata_integrada</span>`r`n    <span class="theme-chip">sensibilidad_valorativa</span>`r`n    <span class="theme-chip">revision_valorativa</span>
+  </div>
+</section>"""
 
     def current_phase_notice() -> str:
         return f"""
@@ -3935,7 +4093,9 @@ def create_app() -> Flask:
   </div>
 </section>"""
 
-    def build_verification_report(results) -> dict:
+    def build_verification_report(results, report_created_at: datetime | None = None) -> dict:
+        serie10_active = serie10_is_active(report_created_at)
+        metodo_version = active_method_version(report_created_at)
         extractor = ClaimExtractor(None)
         validator = OfficialSourceValidator()
         labels = MODEL_LABELS
@@ -3959,6 +4119,11 @@ def create_app() -> Flask:
                 continue
 
             claims = extractor._extract_locally(item["text"])
+            if not serie10_active:
+                claims = [
+                    claim for claim in claims
+                    if not (claim.metric == "revision_publica_v2" or claim.unit == "fuente_publica_candidata")
+                ]
             if not claims:
                 entry["status"] = "orientativo"
                 models.append(entry)
@@ -3967,6 +4132,7 @@ def create_app() -> Flask:
             for claim in claims:
                 total_claims += 1
                 result = validator.validate(claim) if validator.can_validate(claim) else None
+                value_assessment = value_sensitivity_assessment(claim) if serie10_active else {"sensibilidad_valorativa": "baja", "motivos_sensibilidad_valorativa": [], "requiere_revision_valorativa": False}
                 if result is None:
                     record = {
                         "claim": claim.text,
@@ -3980,6 +4146,13 @@ def create_app() -> Flask:
                         "verdict": "sin_dato",
                         "confidence": 0.0,
                         "explanation": "No hay validador automatico para este claim.",
+                        "sin_dato_tipo": classified_sin_dato_tipo(claim) if serie10_active else None,
+                        "metodo_version": metodo_version,
+                        "requires_human_review": bool(serie10_active or value_assessment["requiere_revision_valorativa"]),
+                        "requires_value_review": bool(value_assessment["requiere_revision_valorativa"]),
+                        "sensibilidad_valorativa": value_assessment["sensibilidad_valorativa"],
+                        "motivos_sensibilidad_valorativa": value_assessment["motivos_sensibilidad_valorativa"],
+                        "source_type": "orientativo-generado-por-modelo" if serie10_active else "sin-fuente-automatica",
                     }
                 else:
                     verified_claims += 1 if result.verdict in {"verificado", "refutado"} else 0
@@ -3996,16 +4169,47 @@ def create_app() -> Flask:
                         "verdict": result.verdict,
                         "confidence": result.confidence,
                         "explanation": result.explanation,
+                        "sin_dato_tipo": classified_sin_dato_tipo(claim, result.sin_dato_tipo) if serie10_active else None,
+                        "metodo_version": metodo_version,
+                        "requires_human_review": bool(serie10_active and (result.requires_human_review or value_assessment["requiere_revision_valorativa"] or result.verdict == "refutado")),
+                        "requires_value_review": bool(value_assessment["requiere_revision_valorativa"]),
+                        "sensibilidad_valorativa": value_assessment["sensibilidad_valorativa"],
+                        "motivos_sensibilidad_valorativa": value_assessment["motivos_sensibilidad_valorativa"],
+                        "source_type": result.source_type,
                     }
                 if record["verdict"] == "sin_dato":
                     unknown_claims += 1
                 entry["claims"].append(record)
             models.append(entry)
+        sin_dato_breakdown = {}
+        value_sensitivity_breakdown = {"alta": 0, "media": 0, "baja": 0}
+        value_review_claims = 0
+        human_review_claims = 0
+        for model in models:
+            for claim in model.get("claims") or []:
+                if claim.get("verdict") == "sin_dato":
+                    key = claim.get("sin_dato_tipo") or "sin_clasificar"
+                    sin_dato_breakdown[key] = sin_dato_breakdown.get(key, 0) + 1
+                sensitivity = claim.get("sensibilidad_valorativa") or "baja"
+                if sensitivity not in value_sensitivity_breakdown:
+                    value_sensitivity_breakdown[sensitivity] = 0
+                value_sensitivity_breakdown[sensitivity] += 1
+                if claim.get("requires_value_review"):
+                    value_review_claims += 1
+                if claim.get("requires_human_review"):
+                    human_review_claims += 1
         return {
             "total_claims": total_claims,
             "verified_claims": verified_claims,
             "refuted_claims": refuted_claims,
             "unknown_claims": unknown_claims,
+            "sin_dato_breakdown": sin_dato_breakdown,
+            "human_review_claims": human_review_claims,
+            "value_review_claims": value_review_claims,
+            "value_sensitivity_breakdown": value_sensitivity_breakdown,
+            "metodo_version": metodo_version,
+            "serie_v1_corte": serie_v1_cutoff.isoformat(),
+            "serie_v2_inicio": serie_v2_start.isoformat(),
             "models": models,
         }
 
@@ -4748,6 +4952,7 @@ def create_app() -> Flask:
 </section>
 
 {current_phase_notice()}
+{serie10_methodology_notice()}
 
 <section class="panel">
   <div class="section-head" style="margin-top:0;">
@@ -5024,6 +5229,8 @@ def create_app() -> Flask:
   </aside>
 </section>
 
+{serie10_methodology_notice()}
+
 <section class="status-grid">
   <article class="status-card"><div class="label">Fuentes catalogadas</div><div class="metric-value">{len(ARGENTINA_API_SOURCES)}</div><p class="help">APIs, portales y fuentes oficiales.</p></article>
   <article class="status-card"><div class="label">Preparadas</div><div class="metric-value">{counts.get('preparada', 0)}</div><p class="help">Listas para mapeo tecnico o consulta.</p></article>
@@ -5042,8 +5249,14 @@ def create_app() -> Flask:
 </section>
 
 <section class="panel">
-  <h2>Proxima capa tecnica</h2>
-  <p>El paso siguiente es crear clientes vivos para Datos Argentina y BCRA, mapear indicadores a identificadores estables y guardar cada consulta en la bitacora de evidencia. Asi el reporte puede decir no solo que modelo respondio, sino contra que dato oficial se lo contrasto, con fecha, URL y criterio.</p>
+  <h2>Lectura Serie 10</h2>
+  <p>La capa de fuentes ya distingue entre fuente integrada, fuente candidata y falta de dato comparable. Cuando el sistema detecta una fuente publica relevante pero no alcanza para verificar o refutar automaticamente, el claim queda marcado para revision humana en el historial.</p>
+  <div class="theme-list">
+    <span class="theme-chip">fuente_integrada</span>
+    <span class="theme-chip">fuente_candidata_integrada</span>`r`n    <span class="theme-chip">sensibilidad_valorativa</span>`r`n    <span class="theme-chip">revision_valorativa</span>
+    <span class="theme-chip">claim_no_comparable</span>
+    <span class="theme-chip">requiere_revision_humana</span>
+  </div>
 </section>"""
         return layout("Capa 2 - Verificacion publica", "/ejes/fuentes", body)
 
@@ -5491,6 +5704,7 @@ def create_app() -> Flask:
 </section>
 {prefill_notice}
 {crawler_notice}
+{serie10_methodology_notice()}
 {result_html}
 
 <section class="how-strip">
@@ -5629,6 +5843,7 @@ def create_app() -> Flask:
 
 {alert_overview_chart(alerts)}
 {current_phase_notice()}
+{serie10_methodology_notice()}
 
 <section class="panel query-panel" id="crear-alerta">
   <div class="section-head" style="margin-top:0;">
@@ -5775,6 +5990,7 @@ def create_app() -> Flask:
         downloads = report_download_counts()
         query = request.args.get("buscar", "").strip()
         selected_type = request.args.get("tipo", "").strip()
+        only_human_review = request.args.get("revision", "").strip() == "humana"
         allowed_types = {
             "verified": "Verificados",
             "partial": "Parciales",
@@ -5795,6 +6011,8 @@ def create_app() -> Flask:
             ]
         if selected_type:
             rows = [row for row in rows if (row.get("report_type") or {}).get("tone") == selected_type]
+        if only_human_review:
+            rows = [row for row in rows if int(row.get("human_review_claims") or 0) > 0]
 
         type_options = "".join(
             f'<option value="{escape(value)}"{" selected" if selected_type == value else ""}>{escape(label)}</option>'
@@ -5814,12 +6032,19 @@ def create_app() -> Flask:
       {type_options}
     </select>
   </div>
+  <div class="filter-field">
+    <label for="revision">Revision humana</label>
+    <label class="button" for="revision" style="justify-content:flex-start;">
+      <input id="revision" type="checkbox" name="revision" value="humana" {"checked" if only_human_review else ""}>
+      Solo pendientes
+    </label>
+  </div>
   <div class="basic-actions">
     <button class="button primary" type="submit">Filtrar</button>
     <a class="button" href="/historial">Limpiar</a>
   </div>
 </form>
-<p class="filter-count">{len(rows)} reporte{'s' if len(rows) != 1 else ''} visible{'s' if len(rows) != 1 else ''}. {len(automated_ids)} automatico{'s' if len(automated_ids) != 1 else ''} oculto{'s' if len(automated_ids) != 1 else ''}. <a href="/historial{'?incluir_automatizados=1' if not include_automated else ''}">{'Incluir automatizados' if not include_automated else 'Ocultar automatizados'}</a></p>"""
+<p class="filter-count">{len(rows)} reporte{'s' if len(rows) != 1 else ''} visible{'s' if len(rows) != 1 else ''}. {sum(1 for row in rows if int(row.get('human_review_claims') or 0) > 0)} con revision humana pendiente. {len(automated_ids)} automatico{'s' if len(automated_ids) != 1 else ''} oculto{'s' if len(automated_ids) != 1 else ''}. <a href="/historial{'?incluir_automatizados=1' if not include_automated else ''}">{'Incluir automatizados' if not include_automated else 'Ocultar automatizados'}</a></p>"""
         if rows:
             cards = "\n".join(
                 f"""
@@ -5828,10 +6053,11 @@ def create_app() -> Flask:
   <span class="report-tag {'verified' if row.get('is_current_phase') else 'orientative'}">{escape(row.get('phase_label') or 'Serie historica')}</span>
   <span class="report-tag {escape(row['report_type']['tone'])}">{escape(row['report_type']['label'])}</span>
   {f"<span class='report-tag impact'>Enfoque: {escape(row['ethical_lens']['label'])}</span>" if row.get('ethical_lens') else ""}
+  {f"<span class='report-tag false'>Revision humana: {int(row.get('human_review_claims') or 0)}</span>" if int(row.get('human_review_claims') or 0) > 0 else ""}
   <h3>{escape(row['topic'])}</h3>
   <p>{escape(row['report_type']['executive_summary'][:240])}{'...' if len(row['report_type']['executive_summary']) > 240 else ''}</p>
   <p class="model-meta">{row['models_ok']} de {row['models_count']} modelos con respuesta guardada.</p>
-  <p class="model-meta">Claims: {row['report_type']['total_claims']} · Verificados: {row['report_type']['verified_claims']}</p>
+  <p class="model-meta">Claims: {row['report_type']['total_claims']} - Verificados: {row['report_type']['verified_claims']} - Revision humana: {int(row.get('human_review_claims') or 0)}</p>
   <p class="model-meta">Descargas: {downloads.get(row['id'], {}).get('total', 0)} · PDF {downloads.get(row['id'], {}).get('pdf', 0)} · JSON {downloads.get(row['id'], {}).get('json', 0)}</p>
   <div class="basic-actions">
     <a class="button primary" href="/reportes/{escape(row['id'])}">Ver reporte</a>
@@ -5863,7 +6089,9 @@ def create_app() -> Flask:
   </div>
 </section>
 {history_dashboard(all_rows, downloads)}
+{methodology_reconciliation_notice()}
 {current_phase_notice()}
+{serie10_methodology_notice()}
 {filter_panel}
 <section class="cards">
   {cards}
@@ -6869,6 +7097,18 @@ def create_app() -> Flask:
 
     {scope_notice()}
 
+    <section class="panel quality-warning impact">
+      <div class="kicker">Serie 10 - Metodo V2</div>
+      <h2>Que cambia desde el 4 de agosto de 2026</h2>
+      <p>La Serie V1 queda cerrada al 3 de agosto de 2026. Desde la Serie 10, cada reporte separa mejor lo verificable de lo orientativo: agrega fuentes candidatas, clasifica por que un claim queda sin dato, marca sensibilidad valorativa y senala cuando hace falta revision humana.</p>
+      <div class="theme-list">
+        <span class="theme-chip">fuentes candidatas</span>
+        <span class="theme-chip">sin_dato clasificado</span>
+        <span class="theme-chip">Revision humana</span>
+        <span class="theme-chip">trazabilidad V1/V2</span>`r`n        <span class="theme-chip">sensibilidad valorativa</span>
+      </div>
+    </section>
+
     <div class="section-head">
       <h2>Donde hago cada cosa</h2>
       <p>La herramienta tiene pocas pantallas importantes. Esta es la forma mas simple de ubicarse.</p>
@@ -7011,8 +7251,8 @@ def create_app() -> Flask:
   <div class="axis-body">
     <div class="axis-grid">
       <div class="axis-box"><strong>Que mirar</strong><span>Claims, fechas, cifras, leyes, indicadores y fuentes sugeridas.</span></div>
-      <div class="axis-box"><strong>Que fuentes</strong><span>INDEC, BCRA, InfoLEG, Boletin Oficial, AAIP, Georef, EPH/SIPA y otras segun tema.</span></div>
-      <div class="axis-box"><strong>Salida util</strong><span>Verificado, refutado, sin dato suficiente u orientativo.</span></div>
+      <div class="axis-box"><strong>Que fuentes</strong><span>INDEC, BCRA, InfoLEG, Boletin Oficial, AAIP, Georef, SRT, ANSES, ARCA/AFIP, OIT, IGN y Secretaria de Trabajo segun tema.</span></div>
+      <div class="axis-box"><strong>Salida util</strong><span>Verificado, refutado, sin dato clasificado, orientativo o pendiente de Revision humana.</span></div>
     </div>
     <p><br><a class="button primary" href="/ejes/fuentes">Abrir capa 2</a> <a class="button" href="{analysis_link('Que establece la Ley de Contrato de Trabajo en Argentina?')}">Probar caso</a></p>
   </div>
@@ -7069,7 +7309,6 @@ def create_app() -> Flask:
 
     @app.get("/metodologia-ia")
     def metodologia_ia():
-        return redirect("/")
         body = """
 <section class="hero">
   <div class="hero-main">
@@ -7170,6 +7409,3 @@ def create_app() -> Flask:
 
 
 app = create_app()
-
-
-

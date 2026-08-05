@@ -20,18 +20,18 @@ logger = logging.getLogger(__name__)
 RetryCall = Callable[[], Awaitable[str]]
 
 
-async def _with_retries(provider: str, model: str, call: RetryCall, retries: int = 2) -> LLMResult:
+async def _with_retries(provider: str, model: str, call: RetryCall, retries: int = 2, timeout: int = 45) -> LLMResult:
     start = time.perf_counter()
     last_error: Exception | None = None
     for attempt in range(retries + 1):
         try:
-            text = await asyncio.wait_for(call(), timeout=45)
+            text = await asyncio.wait_for(call(), timeout=timeout)
             return LLMResult(provider=provider, model=model, text=text, latency_ms=elapsed_ms(start))
         except Exception as exc:  # SDKs expose provider-specific error classes; keep boundary stable.
             last_error = exc
             logger.warning(
                 "llm.query_failed",
-                extra={"provider": provider, "model": model, "attempt": attempt + 1, "error": repr(exc)},
+                extra={"provider": provider, "model": model, "attempt": attempt + 1, "timeout": timeout, "error": repr(exc)},
             )
             if attempt < retries:
                 await asyncio.sleep(0.5 * (attempt + 1))
@@ -80,7 +80,7 @@ class DeepSeekProvider(LLMProvider):
                 return ""
             return response.choices[0].message.content or ""
 
-        return await _with_retries(self.provider, self.model, call)
+        return await _with_retries(self.provider, self.model, call, timeout=90)
 
 
 class OllamaProvider(LLMProvider):
@@ -103,7 +103,15 @@ class OllamaProvider(LLMProvider):
             headers = {"Content-Type": "application/json"}
             if self.api_key:
                 headers["Authorization"] = f"Bearer {self.api_key}"
-            payload = {"prompt": prompt, "stream": False}
+            payload = {
+                "prompt": prompt,
+                "stream": False,
+                "options": {
+                    "temperature": 0.2,
+                    "top_p": 0.9,
+                    "num_predict": 1200,
+                },
+            }
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=150)) as session:
                 async with session.post(
                     f"{self.base_url}/api/generate", json=payload, headers=headers
@@ -112,7 +120,7 @@ class OllamaProvider(LLMProvider):
                     data = await response.json()
             return data.get("response") or ""
 
-        return await _with_retries(self.provider, self.model, call)
+        return await _with_retries(self.provider, self.model, call, timeout=180)
 
 
 class AnthropicProvider(LLMProvider):

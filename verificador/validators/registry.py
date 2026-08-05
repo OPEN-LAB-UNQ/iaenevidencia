@@ -3,16 +3,22 @@ from __future__ import annotations
 from verificador.models import Claim, ValidationResult
 
 from .indec import IndecInflationValidator
-from .official_sources import BcraValidator, BoletinOficialValidator, InfolegValidator
+from .official_sources import (
+    BcraValidator,
+    BoletinOficialValidator,
+    InfolegValidator,
+    PublicSourceRouterValidator,
+)
 
 
 class OfficialSourceValidator:
     def __init__(self) -> None:
         self.validators = [
             IndecInflationValidator(),
-            BcraValidator(),
             InfolegValidator(),
             BoletinOficialValidator(),
+            BcraValidator(),
+            PublicSourceRouterValidator(),
         ]
 
     def can_validate(self, claim: Claim) -> bool:
@@ -30,4 +36,6 @@ class OfficialSourceValidator:
             observed_value=claim.value,
             confidence=0.0,
             source_type="orientativo-generado-por-modelo",
+            sin_dato_tipo="sin_fuente_integrada",
+            requires_human_review=True,
         )

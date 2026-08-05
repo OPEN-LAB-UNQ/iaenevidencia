@@ -118,6 +118,18 @@ Texto:
                         metric="boletin_oficial",
                     )
                 )
+            public_topic = self._public_source_topic(lower)
+            if public_topic:
+                claims.append(
+                    Claim(
+                        text=sentence.strip(),
+                        topic=public_topic,
+                        value=self._first_number(sentence),
+                        unit="fuente_publica_candidata",
+                        period=period,
+                        metric="revision_publica_v2",
+                    )
+                )
         return self._dedupe(claims)
 
     def _sentences(self, text: str) -> list[str]:
@@ -220,6 +232,21 @@ Texto:
             or self._has_word(lower, "dnu")
             or self._has_word(lower, "resolucion")
         )
+
+    def _public_source_topic(self, lower: str) -> str | None:
+        topic_keywords = [
+            ("datos_personales", ["aaip", "datos personales", "privacidad", "habeas data", "derechos arco", "convenio 108"]),
+            ("salud_laboral", ["srt", "riesgos del trabajo", "seguridad e higiene", "accidente laboral", "enfermedad profesional", "salud laboral"]),
+            ("laboral", ["ministerio de trabajo", "secretaria de trabajo", "empleo registrado", "empleo no registrado", "informalidad laboral", "convenio colectivo", "paritarias", "plataformas digitales", "rappi", "uber"]),
+            ("seguridad_social", ["anses", "jubilacion", "jubilaciones", "pension", "asignacion universal", "auh", "seguridad social"]),
+            ("tributario", ["arca", "afip", "monotributo", "autonomo", "registracion fiscal", "cuit", "iva", "ganancias"]),
+            ("territorial", ["georef", "ign", "provincia", "municipio", "localidad", "departamento", "federalismo", "territorio"]),
+            ("oit", ["oit", "organizacion internacional del trabajo", "trabajo decente", "convenio 190", "convenio 87", "convenio 98"]),
+        ]
+        for topic, keywords in topic_keywords:
+            if any(keyword in lower for keyword in keywords):
+                return topic
+        return None
 
     def _has_word(self, lower: str, word: str) -> bool:
         return re.search(rf"\b{re.escape(word)}\b", lower) is not None

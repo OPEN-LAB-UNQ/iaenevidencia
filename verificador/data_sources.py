@@ -232,6 +232,33 @@ ARGENTINA_CONTEXT_FACTS = [
         "source_name": "INDEC / InfoLEG / Boletin Oficial / organismos laborales",
         "source_url": "https://servicios.infoleg.gob.ar/",
     },
+
+    {
+        "id": "serie10_fuentes_laborales_ampliadas",
+        "keywords": ["srt", "anses", "arca", "afip", "monotributo", "salud laboral", "riesgos del trabajo", "seguridad social", "trabajo decente", "oit", "convenio colectivo", "paritarias", "plataformas digitales"],
+        "title": "Fuentes ampliadas para Serie 10",
+        "facts": [
+            "Para salud y seguridad en el trabajo, la fuente candidata es SRT y debe identificarse norma, guia o estadistica puntual.",
+            "Para prestaciones, jubilaciones o asignaciones, la fuente candidata es ANSES; no debe confundirse con registracion laboral o fiscal.",
+            "Para monotributo, CUIT o registracion fiscal, la fuente candidata es ARCA/AFIP; no prueba por si sola relacion laboral.",
+            "Para trabajo decente y convenios internacionales, la fuente candidata es OIT; debe identificarse convenio, recomendacion o informe exacto.",
+            "Para plataformas digitales, conviene separar dato estadistico, norma vigente, fallo, proyecto legislativo e interpretacion doctrinaria.",
+        ],
+        "source_name": "SRT / ANSES / ARCA-AFIP / OIT / Secretaria de Trabajo",
+        "source_url": "https://www.argentina.gob.ar/trabajo",
+    },
+    {
+        "id": "serie10_territorio_georef_ign",
+        "keywords": ["territorio", "provincia", "municipio", "localidad", "departamento", "federalismo", "georef", "ign", "cartografia"],
+        "title": "Territorio, Georef e IGN",
+        "facts": [
+            "Georef permite normalizar provincias, municipios, departamentos y localidades, pero no valida por si solo indicadores sociales o economicos.",
+            "IGN funciona como fuente cartografica y territorial cuando se requiere geografia oficial.",
+            "Los claims territoriales deben distinguir nombre de entidad, jurisdiccion, dato social/economico y periodo.",
+        ],
+        "source_name": "GeorefAR / Instituto Geografico Nacional",
+        "source_url": "https://apis.datos.gob.ar/georef/api",
+    },
     {
         "id": "ia_gestion_personas_trabajo",
         "keywords": [

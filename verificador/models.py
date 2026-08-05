@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
@@ -33,6 +33,11 @@ class ValidationResult:
     tolerance: float | None = None
     confidence: float = 0.0
     source_type: str = "orientativo-generado-por-modelo"
+    sin_dato_tipo: str | None = None
+    metodo_version: str = "V2"
+    requires_human_review: bool = False
+    sensibilidad_valorativa: str = "baja"
+    motivos_sensibilidad_valorativa: list[str] = field(default_factory=list)
 
     def claim_payload(self, claim: Claim) -> dict[str, Any]:
         return {
@@ -47,4 +52,9 @@ class ValidationResult:
             "veredicto": self.verdict,
             "confianza": self.confidence,
             "explicacion": self.explanation,
+            "sin_dato_tipo": self.sin_dato_tipo,
+            "metodo_version": self.metodo_version,
+            "requiere_revision_humana": self.requires_human_review,
+            "sensibilidad_valorativa": self.sensibilidad_valorativa,
+            "motivos_sensibilidad_valorativa": self.motivos_sensibilidad_valorativa,
         }

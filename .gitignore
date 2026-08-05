@@ -10,3 +10,7 @@ data/
 
 reports/*.json
 reports/*.md
+
+# Generated operational artifacts
+backups/
+db/import_current_reports.sql

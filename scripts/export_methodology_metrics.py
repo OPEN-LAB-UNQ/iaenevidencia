@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+OUTPUT = Path("/home/verificador/data/methodology_metrics.json")
+
+SQL = r"""
+with claim_level as (
+    select
+        count(*)::int as total_claims,
+        count(*) filter (where verdict = 'verificado')::int as verified_claims,
+        count(*) filter (where verdict = 'refutado')::int as refuted_claims,
+        count(*) filter (where coalesce(verdict, 'sin_dato') in ('sin_dato', 'orientativo'))::int as unknown_claims,
+        count(*) filter (where veredicto_v2 = 'verificado')::int as verified_claims_v2,
+        count(*) filter (where veredicto_v2 = 'refutado')::int as refuted_claims_v2,
+        count(*) filter (where coalesce(veredicto_v2, 'sin_dato') in ('sin_dato', 'orientativo'))::int as unknown_claims_v2
+    from iae_model_claims
+), report_level as (
+    select
+        count(*)::int as reports,
+        count(distinct alert_id) filter (where alert_id is not null)::int as alerts,
+        coalesce(sum(total_claims), 0)::int as total_claims,
+        coalesce(sum(verified_claims), 0)::int as verified_claims,
+        coalesce(sum(refuted_claims), 0)::int as refuted_claims,
+        coalesce(sum(unknown_claims), 0)::int as unknown_claims,
+        coalesce(sum(total_claims_v2), 0)::int as total_claims_v2,
+        coalesce(sum(verified_claims_v2), 0)::int as verified_claims_v2,
+        coalesce(sum(refuted_claims_v2), 0)::int as refuted_claims_v2,
+        coalesce(sum(unknown_claims_v2), 0)::int as unknown_claims_v2
+    from iae_reports
+), discrepancies as (
+    select coalesce(jsonb_agg(jsonb_build_object(
+        'report_id', report_id,
+        'created_at', created_at,
+        'topic', topic,
+        'report_verified_v1', report_verified_v1,
+        'claim_verified_v1', claim_verified_v1,
+        'claim_verified_v2', claim_verified_v2,
+        'delta_report_vs_claims', delta_report_vs_claims
+    ) order by abs(delta_report_vs_claims) desc, created_at desc), '[]'::jsonb) as items,
+    count(*)::int as reports_with_discrepancy,
+    coalesce(sum(delta_report_vs_claims), 0)::int as verified_delta
+    from (
+        select
+            r.report_id,
+            r.created_at,
+            r.topic,
+            r.verified_claims as report_verified_v1,
+            count(mc.id) filter (where mc.verdict = 'verificado')::int as claim_verified_v1,
+            count(mc.id) filter (where mc.veredicto_v2 = 'verificado')::int as claim_verified_v2,
+            (r.verified_claims - count(mc.id) filter (where mc.verdict = 'verificado'))::int as delta_report_vs_claims
+        from iae_reports r
+        join iae_model_claims mc on mc.report_id = r.report_id
+        group by r.report_id, r.created_at, r.topic, r.verified_claims
+        having r.verified_claims <> count(mc.id) filter (where mc.verdict = 'verificado')
+    ) q
+)
+select jsonb_pretty(jsonb_build_object(
+    'generated_at', now(),
+    'serie_v1_corte', '2026-08-03',
+    'serie_v2_inicio', '2026-08-04',
+    'summary', jsonb_build_object(
+        'reports', rl.reports,
+        'alerts', rl.alerts,
+        'v1_original', jsonb_build_object(
+            'total_claims', rl.total_claims,
+            'verified_claims', rl.verified_claims,
+            'refuted_claims', rl.refuted_claims,
+            'unknown_claims', rl.unknown_claims,
+            'verification_rate', round((rl.verified_claims::numeric / nullif(rl.total_claims, 0)) * 100, 1)
+        ),
+        'v1_claim_level', jsonb_build_object(
+            'total_claims', cl.total_claims,
+            'verified_claims', cl.verified_claims,
+            'refuted_claims', cl.refuted_claims,
+            'unknown_claims', cl.unknown_claims,
+            'verification_rate', round((cl.verified_claims::numeric / nullif(cl.total_claims, 0)) * 100, 1)
+        ),
+        'v2_revisada', jsonb_build_object(
+            'total_claims', rl.total_claims_v2,
+            'verified_claims', rl.verified_claims_v2,
+            'refuted_claims', rl.refuted_claims_v2,
+            'unknown_claims', rl.unknown_claims_v2,
+            'verification_rate', round((rl.verified_claims_v2::numeric / nullif(rl.total_claims_v2, 0)) * 100, 1)
+        ),
+        'delta_v1_original_vs_claim_level', rl.verified_claims - cl.verified_claims
+    ),
+    'discrepancy', jsonb_build_object(
+        'reports_with_discrepancy', d.reports_with_discrepancy,
+        'verified_delta', d.verified_delta,
+        'interpretation', 'Diferencia de agregacion: V1 original por reporte no coincide con suma claim-level. No implica baja sustantiva de verificabilidad.',
+        'reports', d.items
+    )
+))
+from report_level rl, claim_level cl, discrepancies d;
+"""
+
+
+def main() -> int:
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    cmd = ["runuser", "-u", "postgres", "--", "psql", "-d", "ia_evidencia", "-t", "-A", "-v", "ON_ERROR_STOP=1", "-c", SQL]
+    proc = subprocess.run(cmd, text=True, capture_output=True)
+    if proc.returncode != 0:
+        sys.stderr.write(proc.stderr)
+        return proc.returncode
+    text = proc.stdout.strip()
+    data = json.loads(text)
+    OUTPUT.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"metricas metodologicas exportadas: {OUTPUT}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
