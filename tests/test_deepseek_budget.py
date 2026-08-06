@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
@@ -69,3 +69,82 @@ def test_deepseek_provider_records_usage_after_success(tmp_path):
     assert response.text == "Respuesta DeepSeek"
     assert response.raw["budget"]["calls"] == 1
     assert response.raw["budget"]["estimated_spend_usd"] == 0.002
+
+
+def _settings_for_llm():
+    from verificador.config import Settings
+    from pathlib import Path
+
+    return Settings(
+        anthropic_api_key="",
+        openai_api_key="test-openai",
+        gemini_api_key="",
+        gemini_model="gemini-test",
+        deepseek_api_key="test-deepseek",
+        deepseek_base_url="https://api.deepseek.test",
+        deepseek_model="deepseek-v4-flash",
+        google_cloud_project="",
+        google_cloud_location="global",
+        google_genai_use_enterprise=False,
+        google_application_credentials="",
+        ollama_base_url="",
+        ollama_api_key="",
+        ollama_model="ollama-test",
+        flask_secret_key="test-secret",
+        db_path=Path("test.sqlite3"),
+        report_dir=Path("reports"),
+        audit_log=Path("audit.jsonl"),
+    )
+
+
+def test_llm_deepseek_provider_blocks_without_api_call(tmp_path):
+    from verificador.llm.providers import DeepSeekProvider as LLMDeepSeekProvider
+
+    budget = DeepSeekBudget(
+        monthly_budget_usd=0.01,
+        call_reserve_usd=0.25,
+        input_price_per_1m_usd=1.0,
+        output_price_per_1m_usd=1.0,
+        usage_dir=tmp_path,
+    )
+    provider = LLMDeepSeekProvider(_settings_for_llm(), budget=budget)
+
+    async def fail_create(**kwargs):
+        raise AssertionError("DeepSeek API should not be called when budget is blocked")
+
+    provider.client.chat.completions.create = fail_create
+    response = asyncio.run(provider.query("Prompt de prueba"))
+
+    assert response.provider == "deepseek"
+    assert response.error == "monthly_budget_exceeded"
+    assert response.ok is False
+    assert "fallback operativo" in response.text
+
+
+def test_llm_deepseek_provider_records_usage_after_success(tmp_path):
+    from verificador.llm.providers import DeepSeekProvider as LLMDeepSeekProvider
+
+    budget = DeepSeekBudget(
+        monthly_budget_usd=20.0,
+        call_reserve_usd=0.25,
+        input_price_per_1m_usd=1.0,
+        output_price_per_1m_usd=2.0,
+        usage_dir=tmp_path,
+    )
+    provider = LLMDeepSeekProvider(_settings_for_llm(), budget=budget)
+
+    async def fake_create(**kwargs):
+        return SimpleNamespace(
+            id="llm-resp-1",
+            choices=[SimpleNamespace(message=SimpleNamespace(content="Respuesta DeepSeek web"))],
+            usage=SimpleNamespace(prompt_tokens=1000, completion_tokens=500),
+        )
+
+    provider.client.chat.completions.create = fake_create
+    response = asyncio.run(provider.query("Prompt de prueba"))
+
+    assert response.text == "Respuesta DeepSeek web"
+    assert response.ok is True
+    usage = budget._read_usage(budget.usage_path())
+    assert usage["calls"] == 1
+    assert usage["estimated_spend_usd"] == 0.002

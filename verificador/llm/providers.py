@@ -13,6 +13,7 @@ from google.genai.types import HttpOptions
 from openai import AsyncOpenAI
 
 from verificador.config import Settings
+from verificador.deepseek_budget import DeepSeekBudget
 from .base import LLMProvider, LLMResult, elapsed_ms
 
 logger = logging.getLogger(__name__)
@@ -62,20 +63,46 @@ class OpenAIProvider(LLMProvider):
 class DeepSeekProvider(LLMProvider):
     provider = "deepseek"
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, budget: DeepSeekBudget | None = None) -> None:
         self.model = settings.deepseek_model
         self.client = AsyncOpenAI(
             api_key=settings.deepseek_api_key or "missing-deepseek-key",
             base_url=settings.deepseek_base_url,
         )
+        self.budget = budget or DeepSeekBudget.from_env()
 
     async def query(self, prompt: str) -> LLMResult:
+        allowed, budget_status = self.budget.can_call()
+        if not allowed:
+            self.budget.record_blocked_call("monthly_budget_exceeded")
+            return LLMResult(
+                provider=self.provider,
+                model=self.model,
+                text=(
+                    "DeepSeek no fue consultado porque se alcanzo el presupuesto mensual "
+                    "configurado para la API. Esta respuesta es un fallback operativo."
+                ),
+                latency_ms=0,
+                error="monthly_budget_exceeded",
+            )
+
         async def call() -> str:
             response = await self.client.chat.completions.create(
                 model=self.model,
                 messages=[{"role": "user", "content": prompt}],
                 stream=False,
             )
+            usage = getattr(response, "usage", None)
+            input_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
+            output_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+            if input_tokens or output_tokens:
+                self.budget.record_call(
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    response_id=getattr(response, "id", ""),
+                )
+            else:
+                self.budget.record_unmetered_call(response_id=getattr(response, "id", ""))
             if not response.choices:
                 return ""
             return response.choices[0].message.content or ""
