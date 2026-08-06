@@ -16,6 +16,14 @@ from verificador.data_sources import (
 )
 from verificador.models import Claim, ValidationResult
 
+# Confianza asignada a fuentes "candidatas" integradas via PublicSourceRouterValidator
+# (SRT, ANSES, ARCA/AFIP, OIT, IGN/Georef): el router las reconoce por tema pero
+# todavia no compara un valor puntual contra la fuente, por eso el veredicto es
+# siempre sin_dato con revision humana obligatoria. Nombrada aca para que quede
+# documentado por que es 0.45 y no otro numero, y para que un futuro ajuste se
+# haga en un solo lugar.
+CANDIDATE_SOURCE_CONFIDENCE = 0.45
+
 
 class BcraValidator:
     def can_validate(self, claim: Claim) -> bool:
@@ -326,7 +334,7 @@ class PublicSourceRouterValidator:
             source_name=route["name"],
             source_url=route["url"],
             observed_value=claim.value,
-            confidence=0.45,
+            confidence=CANDIDATE_SOURCE_CONFIDENCE,
             source_type="fuente-candidata-integrada",
             sin_dato_tipo="requiere_revision_humana",
             requires_human_review=True,

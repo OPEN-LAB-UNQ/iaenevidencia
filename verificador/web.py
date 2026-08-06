@@ -1670,10 +1670,11 @@ def create_app() -> Flask:
         "ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek."
     )
     serie_v1_cutoff = date(2026, 8, 3)
-    serie_v2_calibration = date(2026, 8, 4)
-    serie_v2_start = date(2026, 8, 5)
+    serie_v2_calibration_start = date(2026, 8, 4)
+    serie_v2_calibration_end = date(2026, 8, 5)
+    serie_v2_start = date(2026, 8, 6)
     serie10_days = 10
-    serie10_end = date(2026, 8, 14)
+    serie10_end = date(2026, 8, 15)
 
     def serie10_is_active(at: datetime | None = None) -> bool:
         reference = at or datetime.now()
@@ -2801,7 +2802,7 @@ def create_app() -> Flask:
 <section class="panel quality-warning impact">
   <div class="kicker">Serie 10 / Metodo V2</div>
   <h2>Medicion congelada durante {serie10_days} dias</h2>
-  <p>La Serie V1 queda cerrada al 2026-08-03. El {serie_v2_calibration.strftime('%d/%m/%Y')} queda registrado como corrida inaugural de calibracion del Metodo V2: hito de arranque empirico para ajustar fuentes, trazabilidad y criterios antes de congelar la medicion. La Serie 10 corre del {serie_v2_start.strftime('%d/%m/%Y')} al {serie10_end.strftime('%d/%m/%Y')}: durante esta ventana no se cambian modelos, prompts principales, validadores, set de alertas ni reglas de agregacion. V1 original se conserva, V1 claim-level se recalcula por afirmacion y V2 agrega fuentes candidatas, motivo de sin dato, sensibilidad valorativa e intervencion humana como capa metodologica de control.</p>
+  <p>La Serie V1 queda cerrada al 2026-08-03. Los dias {serie_v2_calibration_start.strftime('%d/%m/%Y')} y {serie_v2_calibration_end.strftime('%d/%m/%Y')} quedan registrados como corridas de calibracion del Metodo V2: hito de arranque empirico para ajustar fuentes, trazabilidad y criterios antes de congelar la medicion. La Serie 10 corre del {serie_v2_start.strftime('%d/%m/%Y')} al {serie10_end.strftime('%d/%m/%Y')}: durante esta ventana no se cambian modelos, prompts principales, validadores, set de alertas ni reglas de agregacion. V1 original se conserva, V1 claim-level se recalcula por afirmacion y V2 agrega fuentes candidatas, motivo de sin dato, sensibilidad valorativa e intervencion humana como capa metodologica de control.</p>
   <div class="theme-list">
     <span class="theme-chip">sin_dato_por_falta_de_fuente</span>
     <span class="theme-chip">sin_dato_por_claim_no_comparable</span>
@@ -7412,7 +7413,8 @@ def create_app() -> Flask:
         return {
             "method_locked": True,
             "method_version": active_method_version(),
-            "calibration_date": serie_v2_calibration.isoformat(),
+            "calibration_start": serie_v2_calibration_start.isoformat(),
+            "calibration_end": serie_v2_calibration_end.isoformat(),
             "calibration_role": "corrida inaugural de calibracion V2; no integra la ventana congelada de 10 dias",
             "start_date": serie_v2_start.isoformat(),
             "end_date": serie10_end.isoformat(),

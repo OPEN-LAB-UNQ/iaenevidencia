@@ -71,8 +71,8 @@ with claim_level as (
 select jsonb_pretty(jsonb_build_object(
     'generated_at', now(),
     'serie_v1_corte', '2026-08-03',
-    'serie_v2_calibracion', '2026-08-04',
-    'serie10_inicio', '2026-08-05',
+    'serie_v2_calibracion', '2026-08-04 a 2026-08-05',
+    'serie10_inicio', '2026-08-06',
     'scope', 'Serie V1 cerrada: reportes con created_at anterior a 2026-08-04 00:00:00',
     'inventory', jsonb_build_object(
         'reports_in_database', inv.reports,
