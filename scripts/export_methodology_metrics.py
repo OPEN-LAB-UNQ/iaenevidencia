@@ -11,14 +11,16 @@ OUTPUT = Path("/home/verificador/data/methodology_metrics.json")
 SQL = r"""
 with claim_level as (
     select
-        count(*)::int as total_claims,
-        count(*) filter (where verdict = 'verificado')::int as verified_claims,
-        count(*) filter (where verdict = 'refutado')::int as refuted_claims,
-        count(*) filter (where coalesce(verdict, 'sin_dato') in ('sin_dato', 'orientativo'))::int as unknown_claims,
-        count(*) filter (where veredicto_v2 = 'verificado')::int as verified_claims_v2,
-        count(*) filter (where veredicto_v2 = 'refutado')::int as refuted_claims_v2,
-        count(*) filter (where coalesce(veredicto_v2, 'sin_dato') in ('sin_dato', 'orientativo'))::int as unknown_claims_v2
-    from iae_model_claims
+        count(mc.*)::int as total_claims,
+        count(mc.*) filter (where mc.verdict = 'verificado')::int as verified_claims,
+        count(mc.*) filter (where mc.verdict = 'refutado')::int as refuted_claims,
+        count(mc.*) filter (where coalesce(mc.verdict, 'sin_dato') in ('sin_dato', 'orientativo'))::int as unknown_claims,
+        count(mc.*) filter (where mc.veredicto_v2 = 'verificado')::int as verified_claims_v2,
+        count(mc.*) filter (where mc.veredicto_v2 = 'refutado')::int as refuted_claims_v2,
+        count(mc.*) filter (where coalesce(mc.veredicto_v2, 'sin_dato') in ('sin_dato', 'orientativo'))::int as unknown_claims_v2
+    from iae_model_claims mc
+    join iae_reports r on r.report_id = mc.report_id
+    where r.created_at < timestamp '2026-08-04 00:00:00'
 ), report_level as (
     select
         count(*)::int as reports,
@@ -31,6 +33,12 @@ with claim_level as (
         coalesce(sum(verified_claims_v2), 0)::int as verified_claims_v2,
         coalesce(sum(refuted_claims_v2), 0)::int as refuted_claims_v2,
         coalesce(sum(unknown_claims_v2), 0)::int as unknown_claims_v2
+    from iae_reports
+    where created_at < timestamp '2026-08-04 00:00:00'
+), inventory as (
+    select
+        count(*)::int as reports,
+        coalesce(sum(total_claims), 0)::int as total_claims
     from iae_reports
 ), discrepancies as (
     select coalesce(jsonb_agg(jsonb_build_object(
@@ -55,6 +63,7 @@ with claim_level as (
             (r.verified_claims - count(mc.id) filter (where mc.verdict = 'verificado'))::int as delta_report_vs_claims
         from iae_reports r
         join iae_model_claims mc on mc.report_id = r.report_id
+        where r.created_at < timestamp '2026-08-04 00:00:00'
         group by r.report_id, r.created_at, r.topic, r.verified_claims
         having r.verified_claims <> count(mc.id) filter (where mc.verdict = 'verificado')
     ) q
@@ -62,7 +71,13 @@ with claim_level as (
 select jsonb_pretty(jsonb_build_object(
     'generated_at', now(),
     'serie_v1_corte', '2026-08-03',
-    'serie_v2_inicio', '2026-08-04',
+    'serie_v2_calibracion', '2026-08-04',
+    'serie10_inicio', '2026-08-05',
+    'scope', 'Serie V1 cerrada: reportes con created_at anterior a 2026-08-04 00:00:00',
+    'inventory', jsonb_build_object(
+        'reports_in_database', inv.reports,
+        'report_level_claims_in_database', inv.total_claims
+    ),
     'summary', jsonb_build_object(
         'reports', rl.reports,
         'alerts', rl.alerts,
@@ -96,7 +111,7 @@ select jsonb_pretty(jsonb_build_object(
         'reports', d.items
     )
 ))
-from report_level rl, claim_level cl, discrepancies d;
+from report_level rl, claim_level cl, discrepancies d, inventory inv;
 """
 
 
