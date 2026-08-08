@@ -3,6 +3,13 @@
 Cronologia de decisiones que afectan como se leen las metricas de verificabilidad.
 Sigue el mismo principio que la Serie V1/V2: nada se borra, se corrige con nota visible.
 
+
+## 2026-08-08 — Export limpio blindado
+
+- Se agrega `scripts/create_clean_export.py` para generar zips compartibles sin `secrets/`, `.env*`, `backups/`, `.git`, `.venv`, caches, locks, `data/audit.jsonl` ni bases runtime vacias.
+- Se agrega `tests/test_clean_export.py` para impedir regresiones del filtro de exportacion.
+- Nota de seguridad: si algun zip anterior con `secrets/` o backups `.env` salio del servidor, conviene rotar la cuenta de servicio de Google Vertex y la clave de DeepSeek fuera del codigo.
+
 ## 2026-08-06 — Reclasificacion del 5 de agosto como calibracion V2
 
 - El 5 de agosto pasa de ser el dia 1 de Serie 10 congelada a ser un segundo dia

@@ -53,6 +53,17 @@ La cuenta de servicio necesita el rol `roles/aiplatform.user` en el proyecto.
 
 La aplicacion valida las variables requeridas al arrancar. Si falta una requerida, falla de forma explicita con el nombre de la variable faltante.
 
+
+## Export limpio
+
+Para generar zips compartibles usar siempre el script seguro:
+
+```bash
+python scripts/create_clean_export.py --output /tmp/ia-en-evidencia-programa-limpio-$(date +%F).zip
+```
+
+El export excluye `secrets/`, `.env*`, `backups/`, `.git`, `.venv`, caches, locks, `data/audit.jsonl` y bases vacias/runtime. Si un archivo sensible pasa el filtro, el script aborta antes de crear el zip.
+
 ## Instalacion local
 
 ```bash
