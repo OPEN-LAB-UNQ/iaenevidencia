@@ -59,9 +59,7 @@ Sigue el mismo principio que la Serie V1/V2: nada se borra, se corrige con nota 
 - Reinicio de linea base, historial previo archivado
   (`data/archive/alertas_pre_5modelos_20260720_220539/`).
 
-## Pendiente de confirmar
+## Confirmado — proteccion contra corridas concurrentes
 
-- `data/alert_runner.lock`: no hay codigo en este repo que cree o lea ese archivo
-  (ni en `scripts/alert_runner.py` ni en ningun otro modulo). Probablemente lo
-  gestiona un `flock` en el crontab del servidor, fuera de este repo. Confirmar y
-  documentar aca antes de asumir que hay proteccion contra corridas concurrentes.
+- `data/alert_runner.lock` no lo crea ni lee `scripts/alert_runner.py`: lo gestiona systemd con `flock -n` en `/etc/systemd/system/verificador-alerts.service`.
+- La corrida diaria usa `ExecStart=/usr/bin/flock -n /home/verificador/data/alert_runner.lock /home/verificador/.venv/bin/python /home/verificador/scripts/alert_runner.py --force`, por lo que una segunda ejecucion concurrente falla en vez de pisar la medicion.
