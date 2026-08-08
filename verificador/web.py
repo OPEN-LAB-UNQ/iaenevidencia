@@ -7376,6 +7376,8 @@ def create_app() -> Flask:
             verification = payload.get("verification") or {}
             metrics = payload.get("presentation_metrics") or {}
             models = payload.get("models") or []
+            contrasted_claims = int(verification.get("verified_claims") or 0)
+            refuted_claims = int(verification.get("refuted_claims") or 0)
             rows.append({
                 "report_id": path.stem,
                 "topic": payload.get("topic") or "",
@@ -7384,8 +7386,9 @@ def create_app() -> Flask:
                 "models_ok": sum(1 for item in models if item.get("text") and not item.get("error")),
                 "models_total": len(models),
                 "total_claims": int(verification.get("total_claims") or 0),
-                "verified_claims": int(verification.get("verified_claims") or 0),
-                "refuted_claims": int(verification.get("refuted_claims") or 0),
+                "contrasted_claims": contrasted_claims,
+                "verified_claims": max(contrasted_claims - refuted_claims, 0),
+                "refuted_claims": refuted_claims,
                 "unknown_claims": int(verification.get("unknown_claims") or 0),
                 "evidence_grade": metrics.get("evidence_grade", ""),
                 "evidence_letter": metrics.get("evidence_letter", ""),
@@ -7396,10 +7399,11 @@ def create_app() -> Flask:
         rows = serie10_reports()
         by_day: dict[str, dict] = {}
         for row in rows:
-            bucket = by_day.setdefault(row["date"], {"date": row["date"], "reports": 0, "models_ok": 0, "claims": 0, "verified": 0, "refuted": 0, "unknown": 0})
+            bucket = by_day.setdefault(row["date"], {"date": row["date"], "reports": 0, "models_ok": 0, "claims": 0, "contrasted": 0, "verified": 0, "refuted": 0, "unknown": 0})
             bucket["reports"] += 1
             bucket["models_ok"] += row["models_ok"]
             bucket["claims"] += row["total_claims"]
+            bucket["contrasted"] += row["contrasted_claims"]
             bucket["verified"] += row["verified_claims"]
             bucket["refuted"] += row["refuted_claims"]
             bucket["unknown"] += row["unknown_claims"]
@@ -7429,8 +7433,12 @@ def create_app() -> Flask:
             "reports_total": len(rows),
             "models_ok_total": sum(row["models_ok"] for row in rows),
             "claims_total": sum(row["total_claims"] for row in rows),
+            "contrasted_total": sum(row["contrasted_claims"] for row in rows),
             "verified_total": sum(row["verified_claims"] for row in rows),
-            "days": [by_day.get(day, {"date": day, "reports": 0, "models_ok": 0, "claims": 0, "verified": 0, "refuted": 0, "unknown": 0}) for day in days],
+            "refuted_total": sum(row["refuted_claims"] for row in rows),
+            "unknown_total": sum(row["unknown_claims"] for row in rows),
+            "metric_note": "verified significa claims verificados estrictos; contrasted significa claims con contraste automatico contra fuente e incluye refutados.",
+            "days": [by_day.get(day, {"date": day, "reports": 0, "models_ok": 0, "claims": 0, "contrasted": 0, "verified": 0, "refuted": 0, "unknown": 0}) for day in days],
             "recent_reports": list(reversed(rows[-12:])),
         }
 
@@ -7476,7 +7484,9 @@ def create_app() -> Flask:
               <td>{day['reports']}/6</td>
               <td>{day['models_ok']}/30</td>
               <td>{day['claims']}</td>
+              <td>{day['contrasted']}</td>
               <td>{day['verified']}</td>
+              <td>{day['refuted']}</td>
               <td>{day['unknown']}</td>
             </tr>"""
             for day in payload["days"]
@@ -7486,7 +7496,7 @@ def create_app() -> Flask:
             <article class="card">
               <div class="kicker">{escape(item['date'])}</div>
               <h3>{escape(item['topic'])}</h3>
-              <p>Modelos OK: {item['models_ok']}/{item['models_total']} · Claims: {item['total_claims']} · Verificados: {item['verified_claims']}</p>
+              <p>Modelos OK: {item['models_ok']}/{item['models_total']} · Claims: {item['total_claims']} · Contrastados: {item['contrasted_claims']} · Verificados: {item['verified_claims']} · Refutados: {item['refuted_claims']}</p>
               <p><a class="button" href="/reportes/{escape(item['report_id'])}">Ver reporte</a></p>
             </article>"""
             for item in payload["recent_reports"]
@@ -7497,7 +7507,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Serie 10</div>
     <h1>Medicion congelada de 10 dias</h1>
-    <p class="lead">Calibracion V2: {escape(payload['calibration_date'])}. Ventana congelada: {escape(payload['start_date'])} a {escape(payload['end_date'])}. Durante esta serie no se cambian modelos, prompts principales, validadores, set de alertas ni reglas de agregacion; la revision humana funciona como capa de control, no como correccion de la medicion.</p>
+    <p class="lead">Calibracion V2: {escape(payload['calibration_start'])} a {escape(payload['calibration_end'])}. Ventana congelada: {escape(payload['start_date'])} a {escape(payload['end_date'])}. Durante esta serie no se cambian modelos, prompts principales, validadores, set de alertas ni reglas de agregacion; la revision humana funciona como capa de control, no como correccion de la medicion.</p>
     <div class="hero-actions">
       <a class="button primary" href="/api/serie10">Ver JSON</a>
       <a class="button" href="/health/deep">Health profundo</a>
@@ -7509,14 +7519,14 @@ def create_app() -> Flask:
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Dias completos</strong><span>{payload['completed_days']} de {payload['days_expected']}</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Reportes</strong><span>{payload['reports_total']} de {payload['days_expected'] * payload['reports_per_day_expected']}</span></div></div>
-      <div class="guide-step"><span class="num">3</span><div><strong>Claims</strong><span>{payload['claims_total']} totales, {payload['verified_total']} verificados</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Claims</strong><span>{payload['claims_total']} totales, {payload['contrasted_total']} contrastados, {payload['verified_total']} verificados</span></div></div>
     </div>
   </aside>
 </section>
 <section class="panel">
   <h2>Control diario</h2>
   <br>
-  <table class="data-table"><thead><tr><th>Dia</th><th>Reportes</th><th>Modelos OK</th><th>Claims</th><th>Verificados</th><th>Sin dato</th></tr></thead><tbody>{rows}</tbody></table>
+  <table class="data-table"><thead><tr><th>Dia</th><th>Reportes</th><th>Modelos OK</th><th>Claims</th><th>Contrastados</th><th>Verificados</th><th>Refutados</th><th>Sin dato</th></tr></thead><tbody>{rows}</tbody></table>
 </section>
 <div class="section-head"><h2>Reportes recientes</h2><p>Lectura de los ultimos reportes dentro de la ventana congelada.</p></div>
 <section class="cards">{recent}</section>
