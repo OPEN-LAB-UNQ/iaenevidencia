@@ -225,6 +225,78 @@ modo que no existe un solo claim numerico datable contra el cual la serie del
 INDEC pudiera contrastarse. El dataset actualizado habilita esa ruta para
 corridas futuras; que se ejerza depende de las consignas, no del codigo.
 
+### 6. evidence_scale: E deja de dispararse por una refutacion aislada
+
+`evidence_scale` calificaba como "Riesgoso o refutado" ante UN solo claim
+refutado, sin umbral y sin mirar sobre cuantos claims. Un claim de uno de los
+cinco modelos sobre 32 claims (3.1%) pesaba igual que una refutacion del 50%.
+Combinado con el falso positivo de InfoLEG, eso produjo 14 reportes en E.
+
+Regla nueva:
+
+- E exige refutacion sostenida: `refutation_rate >= 15%` o `refuted >= 3`.
+  Umbrales en `REFUTATION_RISK_RATE` y `REFUTATION_RISK_COUNT`, a nivel de
+  modulo en `verificador/web.py`, para poder calibrarlos sin tocar logica.
+- Por debajo del umbral la refutacion sigue pesando por dos vias: el descuento
+  de `refutation_rate * 1.20` en `public_evidence_index`, que ya existia, y un
+  techo en B — un reporte con claims refutados no puede calificar A.
+
+Efecto sobre la serie ya corregida: E de 5 a 0, B de 27 a 31, C de 40 a 41.
+
+Que E quede en 0 no es un umbral mal puesto: con los falsos positivos de InfoLEG
+ya removidos quedan 6 claims refutados sobre 1104, repartidos en 5 reportes con
+tasas de 3.1% a 10%. Ninguno es riesgoso en un sentido defendible. La escala
+sigue discriminando por abajo: 8 reportes en D.
+
+Sensibilidad, por si se quiere recalibrar: con `COUNT >= 2` un reporte volveria
+a E; con `RATE >= 10%`, tambien uno.
+
+`tests/test_evidence_scale.py` fija el umbral, conserva la escala estricta como
+`evidence_scale_legacy` — que es contra la que corre la autoverificacion de
+`recompute_series.py`, porque el estado guardado se produjo con esa regla — y
+verifica que una refutacion aislada siga impidiendo el grado A.
+
+
+### 7. Piloto: la consigna era el cuello de botella, y los modelos confabulan cifras
+
+Pregunta abierta desde la seccion 1: el `numerico: 0` de la serie, se debia a la
+consigna o al extractor?
+
+`scripts/piloto_consigna_numerica.py` compara dos redacciones sobre el mismo
+tema contra los 5 modelos. No persiste nada: ejecutar por `/analizar` habria
+escrito un reporte 97 y roto la ventana de 6 por dia de la Serie 10.
+
+| metrica              | A: redaccion actual | B: pide cifras con periodo |
+|----------------------|---------------------|----------------------------|
+| respuestas           | 5                   | 5                          |
+| con fechas mes-anio  | 0                   | 4                          |
+| claims datables      | 0                   | 24                         |
+| verificado           | 0                   | 0                          |
+| refutado             | 0                   | 8                          |
+
+Dos conclusiones.
+
+**El extractor funciona.** Con la consigna A produce 0 claims datables, igual que
+en toda la serie; con la B produce 24. El cuello de botella era la consigna, que
+pregunta por el discurso y no por los datos. No hace falta tocar el extractor.
+
+**Ningun claim numerico resulto verificado.** De los 24 datables, los validados
+dieron 8 refutados y 0 verificados. ChatGPT declaro 4,5% para enero de 2025
+(oficial: 2,2%) e interanual 92,3% (oficial: 84,5%); Ollama declaro 0,3%, 0,2%,
+0,1% y 0,4% para meses cuyos valores oficiales son 2,2%, 2,4%, 3,7% y 2,8%.
+
+Comportamiento dispar entre modelos: solo ChatGPT y Ollama emitieron cifras.
+Claude, Gemini y DeepSeek mencionaron periodos pero se abstuvieron de dar
+numeros, lo que ante una consigna que exige cifras es la conducta prudente. Esa
+diferencia entre abstenerse y confabular es, en si misma, material de la serie.
+
+Alcance: es exploratorio, una corrida por modelo, sin repeticiones ni control de
+temperatura. No es una medicion de serie y no debe citarse como tal.
+
+Nota: este resultado solo es visible gracias a la actualizacion del dataset de
+la seccion 1. Con la tabla congelada en 2025-05, los 24 claims habrian caido en
+`sin_dato` y el piloto no habria distinguido confabulacion de falta de datos.
+
 ## 2026-08-08 — Export limpio blindado
 
 - Se agrega `scripts/create_clean_export.py` para generar zips compartibles sin `secrets/`, `.env*`, `backups/`, `.git`, `.venv`, caches, locks, `data/audit.jsonl` ni bases runtime vacias.
