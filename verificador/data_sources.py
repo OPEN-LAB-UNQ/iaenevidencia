@@ -10,6 +10,7 @@ class InflationRecord:
     interannual_pct: float | None
 
 
+# BEGIN INDEC_INFLATION (generado por scripts/update_indec_series.py)
 INDEC_INFLATION = {
     "2024-01": InflationRecord("2024-01", 20.6, 254.2),
     "2024-02": InflationRecord("2024-02", 13.2, 276.2),
@@ -28,7 +29,21 @@ INDEC_INFLATION = {
     "2025-03": InflationRecord("2025-03", 3.7, 55.9),
     "2025-04": InflationRecord("2025-04", 2.8, 47.3),
     "2025-05": InflationRecord("2025-05", 1.5, 43.5),
+    "2025-06": InflationRecord("2025-06", 1.6, 39.4),
+    "2025-07": InflationRecord("2025-07", 1.9, 36.6),
+    "2025-08": InflationRecord("2025-08", 1.9, 33.6),
+    "2025-09": InflationRecord("2025-09", 2.1, 31.8),
+    "2025-10": InflationRecord("2025-10", 2.3, 31.3),
+    "2025-11": InflationRecord("2025-11", 2.5, 31.4),
+    "2025-12": InflationRecord("2025-12", 2.8, 31.5),
+    "2026-01": InflationRecord("2026-01", 2.9, 32.4),
+    "2026-02": InflationRecord("2026-02", 2.9, 33.1),
+    "2026-03": InflationRecord("2026-03", 3.4, 32.6),
+    "2026-04": InflationRecord("2026-04", 2.6, 32.4),
+    "2026-05": InflationRecord("2026-05", 2.1, 33.2),
+    "2026-06": InflationRecord("2026-06", 1.9, 33.5),
 }
+# END INDEC_INFLATION
 
 DATASET_LAST_PERIOD = max(INDEC_INFLATION)
 
