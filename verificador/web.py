@@ -24,6 +24,11 @@ from .validators import OfficialSourceValidator
 from .argentina_apis import ARGENTINA_API_SOURCES, api_status_counts, match_argentina_apis
 from .data_sources import ARGENTINA_CONTEXT_FACTS
 
+#: Umbrales a partir de los cuales la refutacion califica un reporte como
+#: riesgoso (letra E). Ver CHANGELOG 2026-08-09, seccion 6.
+REFUTATION_RISK_RATE = 15.0
+REFUTATION_RISK_COUNT = 3
+
 logger = logging.getLogger(__name__)
 
 MODEL_PROVIDER_NAMES = ["chatgpt", "claude", "gemini", "ollama", "deepseek"]
@@ -2421,10 +2426,21 @@ def create_app() -> Flask:
             "useful_model_rate": pct(useful_hits, models_ok),
         }
 
-    def evidence_scale(public_index: float, verification_rate: float, refuted: int, verified: int) -> dict:
-        if refuted:
+    def evidence_scale(
+        public_index: float,
+        verification_rate: float,
+        refuted: int,
+        verified: int,
+        refutation_rate: float = 0.0,
+    ) -> dict:
+        # E exige refutacion sostenida. Antes bastaba UN claim refutado de uno
+        # de los cinco modelos para calificar el reporte entero como riesgoso,
+        # sin importar sobre cuantos claims.
+        if refuted and (refutation_rate >= REFUTATION_RISK_RATE or refuted >= REFUTATION_RISK_COUNT):
             return {"letter": "E", "label": "Riesgoso o refutado", "grade": "riesgo"}
-        if public_index >= 70 and verification_rate >= 60:
+        # Por debajo del umbral la refutacion sigue pesando: descuenta en
+        # public_index y pone techo en B.
+        if public_index >= 70 and verification_rate >= 60 and not refuted:
             return {"letter": "A", "label": "Evidencia fuerte", "grade": "fuerte"}
         if public_index >= 50 and verified > 0:
             return {"letter": "B", "label": "Evidencia parcial robusta", "grade": "verificable"}
@@ -2454,7 +2470,7 @@ def create_app() -> Flask:
             - min(int(dimension_data.get("critical_omissions_count") or 0), 5) * 4
             - min(omissions_count, 8) * 2
         )
-        scale = evidence_scale(public_index, verification_rate, refuted, verified)
+        scale = evidence_scale(public_index, verification_rate, refuted, verified, refutation_rate)
         if scale["letter"] == "E":
             sentence = "La alerta detecta afirmaciones refutadas: sirve para mostrar por qué la verificación pública no puede quedar en intuición."
         elif scale["letter"] == "A":

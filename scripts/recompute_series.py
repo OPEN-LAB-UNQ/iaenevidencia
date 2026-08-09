@@ -57,8 +57,18 @@ def clamp_score(value: float) -> float:
     return round(max(0.0, min(100.0, value)), 1)
 
 
-def evidence_scale(public_index: float, verification_rate: float, refuted: int, verified: int) -> dict:
-    """Replica exacta de web.py:2424. Validada contra los 96 reportes originales."""
+#: Umbrales vigentes, espejo de verificador/web.py
+REFUTATION_RISK_RATE = 15.0
+REFUTATION_RISK_COUNT = 3
+
+
+def evidence_scale_legacy(public_index: float, verification_rate: float, refuted: int, verified: int) -> dict:
+    """Escala estricta original: cualquier refutacion daba E.
+
+    Se conserva SOLO para la autoverificacion: el estado guardado se produjo con
+    esta regla, y el selfcheck mide fidelidad de la reimplementacion contra ese
+    estado. No usar para recomputar.
+    """
     if refuted:
         return {"letter": "E", "label": "Riesgoso o refutado", "grade": "riesgo"}
     if public_index >= 70 and verification_rate >= 60:
@@ -72,7 +82,28 @@ def evidence_scale(public_index: float, verification_rate: float, refuted: int, 
     return {"letter": "C", "label": "Orientativo útil", "grade": "mixto"}
 
 
-def build_metrics(pm: dict, total: int, verified: int, refuted: int, unknown: int) -> dict:
+def evidence_scale(
+    public_index: float,
+    verification_rate: float,
+    refuted: int,
+    verified: int,
+    refutation_rate: float = 0.0,
+) -> dict:
+    """Replica de web.py. E exige refutacion sostenida; una aislada pone techo en B."""
+    if refuted and (refutation_rate >= REFUTATION_RISK_RATE or refuted >= REFUTATION_RISK_COUNT):
+        return {"letter": "E", "label": "Riesgoso o refutado", "grade": "riesgo"}
+    if public_index >= 70 and verification_rate >= 60 and not refuted:
+        return {"letter": "A", "label": "Evidencia fuerte", "grade": "fuerte"}
+    if public_index >= 50 and verified > 0:
+        return {"letter": "B", "label": "Evidencia parcial robusta", "grade": "verificable"}
+    if public_index >= 35 and verified > 0:
+        return {"letter": "C", "label": "Orientativo útil", "grade": "mixto"}
+    if verified == 0:
+        return {"letter": "D", "label": "Narrativo sin respaldo suficiente", "grade": "orientativo"}
+    return {"letter": "C", "label": "Orientativo útil", "grade": "mixto"}
+
+
+def build_metrics(pm: dict, total: int, verified: int, refuted: int, unknown: int, legacy: bool = False) -> dict:
     """Recalcula solo lo que depende de los veredictos.
 
     response_quality_score, dimension_coverage_rate, critical_omissions_count y
@@ -89,7 +120,8 @@ def build_metrics(pm: dict, total: int, verified: int, refuted: int, unknown: in
         - min(int(pm.get("critical_omissions_count") or 0), 5) * 4
         - min(int(pm.get("omissions_count") or 0), 8) * 2
     )
-    scale = evidence_scale(public_index, vr, refuted, verified)
+    scale = (evidence_scale_legacy(public_index, vr, refuted, verified) if legacy
+             else evidence_scale(public_index, vr, refuted, verified, rr))
     out = dict(pm)
     out.update({
         "evidence_grade": scale["grade"],
@@ -114,7 +146,7 @@ def selfcheck() -> int:
         verified = int(ver.get("verified_claims") or 0)
         refuted = int(ver.get("refuted_claims") or 0)
         unknown = int(ver.get("unknown_claims") or max(total - verified - refuted, 0))
-        rebuilt = build_metrics(pm, total, verified, refuted, unknown)
+        rebuilt = build_metrics(pm, total, verified, refuted, unknown, legacy=True)
         same_letter = rebuilt["evidence_letter"] == pm.get("evidence_letter")
         same_index = abs(rebuilt["public_evidence_index"] - float(pm.get("public_evidence_index") or 0)) < 0.05
         ok, bad = (ok + 1, bad) if (same_letter and same_index) else (ok, bad + 1)
