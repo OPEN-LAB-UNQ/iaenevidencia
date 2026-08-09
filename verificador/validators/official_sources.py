@@ -170,6 +170,55 @@ class InfolegValidator:
 
     def validate(self, claim: Claim) -> ValidationResult:
         lower = claim.text.lower()
+        observed_law = _law_number(claim.text)
+
+        # Si el claim cita un numero de ley, ese numero define contra que
+        # registro se lo compara. Antes mandaba el primer keyword que
+        # coincidiera, lo que refutaba leyes correctas contra otra ley.
+        if observed_law:
+            catalog = _infoleg_catalog_by_law()
+            fact = catalog.get(observed_law)
+            if fact is not None:
+                return ValidationResult(
+                    verdict="verificado",
+                    explanation=f"Coincide con el registro normativo cargado: {fact['expected']}",
+                    source_name=INFOLEG_SOURCE_NAME,
+                    source_url=fact["source_url"],
+                    observed_value=claim.value,
+                    confidence=0.82,
+                    source_type="verificado-contra-fuente",
+                )
+
+            for candidate in INFOLEG_FACTS:
+                if observed_law in _infoleg_variant_laws(candidate):
+                    return ValidationResult(
+                        verdict="refutado",
+                        explanation=(
+                            f"La referencia normativa no coincide: el registro cargado en InfoLEG es "
+                            f"{candidate['expected']}."
+                        ),
+                        source_name=INFOLEG_SOURCE_NAME,
+                        source_url=candidate["source_url"],
+                        observed_value=claim.value,
+                        confidence=0.85,
+                        source_type="verificado-contra-fuente",
+                    )
+
+            return ValidationResult(
+                verdict="sin_dato",
+                explanation=(
+                    "La norma citada no figura en el catalogo local de InfoLEG, que es inicial y no "
+                    "exhaustivo. No se puede confirmar ni desmentir la referencia sin consultar la fuente."
+                ),
+                source_name=INFOLEG_SOURCE_NAME,
+                source_url=INFOLEG_SOURCE_URL,
+                observed_value=claim.value,
+                confidence=0.3,
+                source_type="fuente-integrada-sin-catalogo-local",
+                sin_dato_tipo="norma_fuera_de_catalogo_local",
+                requires_human_review=True,
+            )
+
         for fact in INFOLEG_FACTS:
             if any(_has_keyword(lower, keyword) for keyword in fact["keywords"]):
                 expected_law = _law_number(fact["expected"])
@@ -340,6 +389,31 @@ class PublicSourceRouterValidator:
             requires_human_review=True,
         )
 
+
+
+def _infoleg_catalog_by_law() -> dict[str, dict]:
+    """Indice del catalogo por numero de ley correcto."""
+    catalog: dict[str, dict] = {}
+    for fact in INFOLEG_FACTS:
+        number = _law_number(fact["expected"])
+        if number:
+            catalog.setdefault(number, fact)
+    return catalog
+
+
+def _infoleg_variant_laws(fact: dict) -> set[str]:
+    """Numeros de ley que figuran como keyword pero NO son la ley del registro.
+
+    Son confusiones conocidas cargadas a proposito (ej. "ley 25365" dentro del
+    fact de la Ley 25.326): citarlas sigue siendo un error verificable.
+    """
+    expected = _law_number(fact["expected"])
+    variants: set[str] = set()
+    for keyword in fact["keywords"]:
+        number = _law_number(keyword)
+        if number and number != expected:
+            variants.add(number)
+    return variants
 
 def _law_number(text: str) -> str | None:
     match = re.search(r"\b(?:ley\s*)?(\d{2})\.?(\d{3})\b", text.lower())
