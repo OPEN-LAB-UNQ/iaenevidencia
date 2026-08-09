@@ -4,6 +4,227 @@ Cronologia de decisiones que afectan como se leen las metricas de verificabilida
 Sigue el mismo principio que la Serie V1/V2: nada se borra, se corrige con nota visible.
 
 
+## 2026-08-09 — Dataset INDEC desactualizado y separacion de tipos de verificacion
+
+Hallazgo con impacto retroactivo sobre como se leen TODAS las metricas de
+verificabilidad publicadas hasta hoy, incluida la Serie V1 cerrada y la Serie 10.
+
+### 1. El dataset local de INDEC estuvo congelado 14 meses
+
+`INDEC_INFLATION` en `verificador/data_sources.py` terminaba en `2025-05`.
+Como `DATASET_LAST_PERIOD = max(INDEC_INFLATION)`, todo claim de inflacion
+posterior a mayo de 2025 caia en la rama "el periodo es posterior al ultimo
+dato cargado" y devolvia `sin_dato`.
+
+Los temas analizados son de coyuntura, con lo cual el validador numerico de
+INDEC — el unico que hace contraste de valores contra una serie oficial —
+no produjo un solo veredicto en las 961 filas de `iae_model_claims`.
+
+Por que no se detecto antes: `tests/test_validators.py` usa periodos
+historicos hardcodeados (`2024-05`, `2024-01`), que siempre estan en la tabla.
+Los 12 tests pasaban en verde mientras en produccion el validador no podia
+verificar nada.
+
+Correcciones:
+
+- `scripts/update_indec_series.py` trae la serie desde la API oficial
+  (`apis.datos.gob.ar`, serie `148.3_INIVELNAL_DICI_M_26`, IPC Nivel General
+  Nacional base dic 2016) y recalcula variacion mensual e interanual.
+  Antes de aplicar se recalcularon los 17 periodos ya cargados a mano:
+  coincidieron 17/17 en ambas variaciones, lo que valida el metodo de calculo.
+  El script aborta si la API contradice un dato historico en vez de pisarlo.
+- Dataset actualizado de `2025-05` a `2026-06` (13 periodos nuevos).
+  El inicio de la serie se mantiene en `2024-01`: la API tiene historia desde
+  2016, pero extender el alcance hacia atras es una decision metodologica
+  separada.
+- `tests/test_dataset_freshness.py` falla si `DATASET_LAST_PERIOD` queda a mas
+  de 3 meses de la fecha actual (INDEC publica con ~1 mes de rezago), si la
+  serie tiene huecos, o si el ultimo periodo cargado no se puede verificar
+  contra si mismo.
+
+Verificado de punta a punta tras la actualizacion: "La inflacion de junio de
+2026 fue de 1,9%" ahora da `verificado`, y "fue 4,5%" da `refutado` citando el
+valor oficial. Antes ambos daban `sin_dato`.
+
+### 2. `verdict = verificado` agrupaba evidencia de peso muy distinto
+
+Desglose de los 229 `verificado` y 18 `refutado` historicos:
+
+| tipo de contraste                                  | claims |
+|----------------------------------------------------|--------|
+| numero de ley coincide con el catalogo local        | 239    |
+| el modelo nombro correctamente al organismo emisor  | 8      |
+| contraste numerico contra serie oficial             | **0**  |
+
+Las tres cosas sumaban a la misma metrica de verificabilidad. Verificar que un
+modelo cito bien "Ley 25.326" comprueba la cita, no el contenido; verificar que
+sabe que el IPC lo publica INDEC comprueba un metadato.
+
+Correcciones:
+
+- `verificador/verification_kind.py` clasifica cada veredicto en `numerico`,
+  `nominal_normativo`, `nominal_fuente` o `sin_contraste`. El criterio es
+  objetivo y no depende del texto de la explicacion: hubo contraste numerico
+  solo si la fuente aporto un `expected_value` y el modelo un valor observado.
+  Se confirmo que `expected_value` es NULL en las 961 filas.
+- `db/verification_kind_migration.sql` agrega `verificacion_tipo` y
+  `source_type` a `iae_model_claims`. Es aditiva: no modifica `verdict` ni
+  `veredicto_v2`, y ningun veredicto historico cambia de valor.
+- `scripts/backfill_verification_kind.py` reclasifica las filas historicas
+  leyendo el jsonb `raw`, que conserva `source_type`, `metric`,
+  `expected_value` y `model_value`.
+- `tests/test_verification_kind.py` fija la separacion.
+
+Consecuencia para el preprint: el 47,5% de verificabilidad de la Serie V1 y las
+cifras de la Serie 10 miden coincidencia nominal, no contraste numerico. La
+metrica no era falsa, pero el nombre no decia que media.
+
+### 3. `source_name` vacio en las 961 filas (bug de importacion)
+
+`scripts/import_reports_to_postgres.py` leia `claim.get("source_name")`, clave
+que no existe en el payload de reporte — la real es `"source"`. La columna
+quedaba vacia mientras `source_url` se cargaba bien. Corregido con fallback a
+`"source"`; las filas nuevas ya persisten tambien `source_type` y
+`verificacion_tipo`.
+
+
+### 4. Falso positivo en InfolegValidator: 13 de 18 refutaciones eran erroneas
+
+`InfolegValidator.validate()` recorria `INFOLEG_FACTS` y tomaba como referencia
+el PRIMER registro cuyo keyword coincidiera con el texto del claim. El registro
+de la Ley 25.326 tiene el keyword generico `datos personales`, con lo cual
+cualquier claim que mencionara datos personales quedaba anclado a esa ley. Si
+el modelo citaba correctamente la Ley 27.699 o la Ley 20.744 — ambas presentes
+en el mismo catalogo, mas abajo — el resultado era `refutado` contra una ley
+que no correspondia.
+
+Sintoma que lo delata: la misma ley recibia veredictos opuestos.
+
+| ley citada | verificado | refutado |
+|------------|-----------|----------|
+| 27.699     | 29        | 9        |
+| 20.744     | 23        | 1        |
+| 25.326     | 130       | 0        |
+
+Caso concreto: Gemini escribio "La Ley de Contrato de Trabajo N 20.744", que es
+correcto, y salio refutado contra la Ley 25.326 de datos personales.
+
+Correccion: si el claim cita un numero de ley, ese numero define contra que
+registro se compara, por encima del keyword.
+
+1. La ley citada esta en el catalogo como ley correcta -> `verificado` contra
+   SU registro.
+2. Es una variante erronea conocida — los numeros de ley cargados a proposito
+   como keyword de otro registro, por ejemplo `ley 25365` dentro del registro
+   de la 25.326 -> `refutado`. Las refutaciones intencionales del diseno
+   original se conservan.
+3. No figura en el catalogo -> `sin_dato` con revision humana. El catalogo
+   local es explicitamente inicial y no exhaustivo: que una ley no este cargada
+   no prueba que la cita sea falsa. Refutar sobre esa base era una
+   sobreafirmacion.
+
+Los claims sin numero de ley siguen el camino por keyword de siempre.
+
+Impacto medido revalidando los claims normativos ya cargados:
+
+| veredicto  | antes | ahora |
+|------------|-------|-------|
+| verificado | 219   | 231   |
+| refutado   | 18    | 5     |
+| sin_dato   | 221   | 222   |
+
+Transiciones: 10 `refutado -> verificado`, 4 `refutado -> sin_dato`,
+2 `sin_dato -> verificado`, 1 `sin_dato -> refutado`.
+
+Las refutaciones falsas se concentraban en el tema "IA y datos personales en el
+Estado", que acumulaba 19 de 24 refutaciones y 9 de los 14 reportes calificados
+`E — Riesgoso o refutado`. Esa calificacion se apoyaba mayoritariamente en
+citas normativas correctas marcadas como falsas.
+
+`tests/test_infoleg_validator.py` cubre los tres caminos, incluido un test que
+falla si alguna ley correcta del catalogo figura como variante erronea de otro
+registro, que es la condicion que reintroduciria veredictos contradictorios.
+Hasta esta fecha `verificador/validators/official_sources.py` no tenia ningun
+test, pese a ser el origen del 100% de los veredictos efectivos del sistema.
+
+Pendiente de decision metodologica: el fix corrige las corridas nuevas de forma
+automatica. Aplicarlo hacia atras implica recalcular los veredictos de la serie
+ya publicada, y con ellos las calificaciones A–E. No se recalculo nada todavia.
+
+### 5. Recomputo de la capa analitica de la serie
+
+Los tres bugs anteriores (dataset INDEC congelado, conflacion de tipos de
+verificacion, falso positivo de InfoLEG) afectaban como se leian los datos, no
+los datos. Como la serie todavia no estaba publicada en ningun lado, se decidio
+recomputar hacia atras en vez de congelar el error y corregir solo hacia
+adelante.
+
+Que NO se toco — el dato duro:
+
+- Los textos de las 470 respuestas de modelo (96 reportes x 5 modelos).
+- Los claims extraidos: su texto, topico, metrica y valor declarado por el
+  modelo. La extraccion depende de un LLM y no es reproducible, asi que los
+  claims ya extraidos son parte del registro y no se rehicieron.
+- `iae_alert_runs` (522 filas) y los snapshots diarios. La sincronizacion a
+  Postgres se hizo por UPDATE en su lugar, localizando cada fila por
+  (report_id, model_name, md5(claim_text)); un delete+insert habria destruido
+  ese historico por cascada de claves foraneas.
+
+Que se recomputo — la lectura del dato: veredicto de cada claim con los
+validadores corregidos, los agregados de verificacion por reporte, y la
+calificacion A-E derivada de ellos.
+
+Control de fidelidad antes de recomputar: `scripts/recompute_series.py --check`
+reimplementa la formula de `presentation_metrics` y `evidence_scale` (que viven
+anidadas dentro de `create_app()` en web.py y no son importables) y verifica que,
+alimentada con los conteos ORIGINALES, reproduzca las letras y el indice
+originales de los 96 reportes. Reproduce 96/96 exacto, incluido
+`public_evidence_index` con tolerancia 0.05. El recomputo aborta si esa
+autoverificacion falla.
+
+Resultado sobre los claims:
+
+| veredicto  | antes | ahora |
+|------------|-------|-------|
+| verificado | 295   | 321   |
+| refutado   | 24    | 6     |
+| sin_dato   | 785   | 777   |
+
+Resultado sobre la calificacion de los 96 reportes:
+
+| letra | antes | ahora |
+|-------|-------|-------|
+| A     | 14    | 16    |
+| B     | 15    | 27    |
+| C     | 39    | 40    |
+| D     | 14    | 8     |
+| E     | 14    | 5     |
+
+Transiciones: 8 `E -> B`, 5 `D -> B`, 1 `E -> A`, 1 `B -> A`, 1 `D -> C`.
+
+Los 9 reportes que salieron de E se explican por el falso positivo de InfoLEG
+combinado con `evidence_scale`, que asigna E ante UNA sola refutacion, sin
+umbral: bastaba un claim mal refutado de uno de los cinco modelos para calificar
+el reporte entero como "Riesgoso o refutado". Esa fragilidad del umbral queda
+documentada pero no modificada: cambiarla es una decision metodologica, no una
+correccion de bug.
+
+Snapshot previo conservado para auditoria del antes/despues:
+
+- `data/archive/pre_recompute_20260809/` — los 96 reportes originales.
+- `backups/pre_recompute_20260809.sql` — dump de `iae_reports` y
+  `iae_model_claims` previo al recomputo.
+
+Estado final en Postgres: 961 claims (717 sin_dato, 239 verificado, 5 refutado),
+961 filas con `verificacion_tipo` asignado (717 sin_contraste, 159
+nominal_normativo, 85 nominal_fuente), 0 `numerico`.
+
+Ese cero sigue siendo el hallazgo de fondo y no lo corrige ningun recomputo: en
+las 470 respuestas guardadas hay 10 porcentajes y ninguna fecha mes-anio, de
+modo que no existe un solo claim numerico datable contra el cual la serie del
+INDEC pudiera contrastarse. El dataset actualizado habilita esa ruta para
+corridas futuras; que se ejerza depende de las consignas, no del codigo.
+
 ## 2026-08-08 — Export limpio blindado
 
 - Se agrega `scripts/create_clean_export.py` para generar zips compartibles sin `secrets/`, `.env*`, `backups/`, `.git`, `.venv`, caches, locks, `data/audit.jsonl` ni bases runtime vacias.
