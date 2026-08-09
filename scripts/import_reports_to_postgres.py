@@ -8,6 +8,24 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+import sys as _sys
+from pathlib import Path as _Path
+
+_sys.path.insert(0, str(_Path(__file__).resolve().parent.parent))
+
+from verificador.verification_kind import classify as classify_verification
+
+
+
+def claim_verification_kind(claim: dict) -> str:
+    """Categoria de verificacion de un claim del payload de reporte."""
+    return classify_verification(
+        verdict=claim.get("verdict") or "sin_dato",
+        source_type=claim.get("source_type"),
+        metric=claim.get("metric"),
+        expected_value=claim.get("expected_value"),
+        observed_value=claim.get("model_value"),
+    )
 
 
 def parse_local_datetime(value: str | None) -> str | None:
@@ -251,7 +269,7 @@ def build_sql(root: Path) -> str:
             model_name = vm.get("name") or vm.get("model") or "unknown"
             for claim in vm.get("claims") or []:
                 statements.append(
-                    "insert into iae_model_claims(report_id, model_name, claim_text, verdict, explanation, source_name, source_url, raw) values ("
+                    "insert into iae_model_claims(report_id, model_name, claim_text, verdict, explanation, source_name, source_url, source_type, verificacion_tipo, raw) values ("
                     + ", ".join(
                         [
                             sql_literal(report_id),
@@ -259,8 +277,12 @@ def build_sql(root: Path) -> str:
                             sql_literal(claim.get("claim") or claim.get("text") or ""),
                             sql_literal(claim.get("verdict") or "sin_dato"),
                             sql_literal(claim.get("explanation")),
-                            sql_literal(claim.get("source_name")),
+                            # El payload usa la clave "source"; "source_name"
+                            # nunca existio y dejaba la columna vacia.
+                            sql_literal(claim.get("source_name") or claim.get("source")),
                             sql_literal(claim.get("source_url")),
+                            sql_literal(claim.get("source_type")),
+                            sql_literal(claim_verification_kind(claim)),
                             json_literal(claim),
                         ]
                     )
