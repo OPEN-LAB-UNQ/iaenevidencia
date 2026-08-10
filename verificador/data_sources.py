@@ -84,6 +84,23 @@ BOLETIN_SOURCE_URL = "https://www.boletinoficial.gob.ar/"
 
 INFOLEG_FACTS = [
     {
+        # Cargada el 10/08/2026. El tema de servicios publicos y administracion
+        # era el unico de los seis de la ventana sin fuente de contraste: por
+        # construccion solo podia producir sin_dato. Los keywords se mantienen
+        # acotados al identificador de la norma y a su denominacion exacta,
+        # para no capturar cualquier mencion generica a transparencia.
+        "id": "acceso_informacion_27275",
+        "keywords": [
+            "acceso a la informacion publica",
+            "acceso a la informacion publica",
+            "ley 27275",
+            "ley 27.275",
+            "derecho de acceso a la informacion",
+        ],
+        "expected": "Ley 27.275, Derecho de Acceso a la Informacion Publica, sancionada en 2016.",
+        "source_url": "https://servicios.infoleg.gob.ar/",
+    },
+    {
         "id": "datos_personales_25326",
         "keywords": [
             "datos personales",
