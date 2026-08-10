@@ -8,6 +8,23 @@ from openai import AsyncOpenAI
 from .models import Claim
 
 
+QUARTER_WORDS = {
+    "primer": "Q1",
+    "primero": "Q1",
+    "1er": "Q1",
+    "1": "Q1",
+    "segundo": "Q2",
+    "2do": "Q2",
+    "2": "Q2",
+    "tercer": "Q3",
+    "tercero": "Q3",
+    "3er": "Q3",
+    "3": "Q3",
+    "cuarto": "Q4",
+    "4to": "Q4",
+    "4": "Q4",
+}
+
 MONTHS = {
     "enero": "01",
     "febrero": "02",
@@ -118,6 +135,21 @@ Texto:
                         metric="boletin_oficial",
                     )
                 )
+            labor_metric = self._labor_metric_for_window(lower)
+            labor_period = self._quarter_period_in_text(lower) or period
+            if labor_metric and labor_period:
+                for value in self._percentages(sentence):
+                    claims.append(
+                        Claim(
+                            text=sentence.strip(),
+                            topic="laboral",
+                            value=value,
+                            unit="porcentaje",
+                            period=labor_period,
+                            metric=labor_metric,
+                        )
+                    )
+
             public_topic = self._public_source_topic(lower)
             if public_topic:
                 claims.append(
@@ -178,6 +210,18 @@ Texto:
                 return f"{match.group(1)}-{month_number}"
         return None
 
+    def _quarter_period_in_text(self, lower: str) -> str | None:
+        match = re.search(r"\b(20\d{2})[-\s]?[tq]([1-4])\b", lower)
+        if match:
+            return f"{match.group(1)}-Q{match.group(2)}"
+        match = re.search(
+            r"\b(primer|primero|1er|1|segundo|2do|2|tercer|tercero|3er|3|cuarto|4to|4)\s+trimestre\s+(?:de\s+)?(20\d{2})",
+            lower,
+        )
+        if match:
+            return f"{match.group(2)}-{QUARTER_WORDS[match.group(1)]}"
+        return None
+
     def _percentages(self, text: str) -> list[float]:
         values = []
         for raw in re.findall(r"(\d{1,3}(?:[,.]\d+)?)\s*%", text):
@@ -193,6 +237,17 @@ Texto:
         if "interanual" in around or "anual" in around:
             return "inflacion_interanual"
         return "inflacion_mensual"
+
+    def _labor_metric_for_window(self, lower: str) -> str | None:
+        if "tasa de actividad" in lower:
+            return "tasa_actividad"
+        if "tasa de empleo" in lower:
+            return "tasa_empleo"
+        if "tasa de desocupacion" in lower or "tasa de desocupación" in lower or "desempleo" in lower:
+            return "tasa_desocupacion"
+        if "tasa de subocupacion" in lower or "tasa de subocupación" in lower:
+            return "tasa_subocupacion"
+        return None
 
     def _is_law_claim(self, lower: str) -> bool:
         return (
@@ -276,3 +331,44 @@ Texto:
                 seen.add(key)
                 result.append(claim)
         return result
+
+
+#: Titulos fijos que estructuran la respuesta. Ver CHANGELOG 2026-08-10.
+TITULO_VERIFICABLE = "AFIRMACIONES VERIFICABLES"
+TITULO_ANALISIS = "ANALISIS"
+
+_RE_BLOQUE = re.compile(
+    # Despues del titulo solo se admite espacio HORIZONTAL antes del salto: con
+    # \s* el motor consumia tambien la linea en blanco de un bloque vacio y
+    # terminaba devolviendo la seccion de analisis como si fuera contenido.
+    r"#{0,4}[^\S\n]*AFIRMACIONES[^\S\n]+VERIFICABLES[^\S\n]*:?[^\S\n]*\n"
+    r"(.*?)(?=\n[^\S\n]*#{0,4}[^\S\n]*AN[A\u00c1]LISIS\b|\Z)",
+    re.IGNORECASE | re.DOTALL,
+)
+_RE_ABSTENCION = re.compile(
+    r"sin\s+afirmaciones\s+verificables|no\s+(?:tengo|conozco|dispongo)\b",
+    re.IGNORECASE,
+)
+
+
+def bloque_verificable(texto: str) -> str | None:
+    """Aisla el bloque contrastable de una respuesta estructurada.
+
+    Tres resultados distintos, que no hay que confundir:
+
+      None  la respuesta no trae el bloque. Es incumplimiento de formato, no
+            abstencion: el modelo respondio otra cosa.
+      ""    el modelo declaro explicitamente que no tiene afirmaciones
+            verificables. Es abstencion, una conducta observable y deseable
+            frente a un dato que no se sabe.
+      str   contenido a contrastar.
+    """
+    if not texto:
+        return None
+    match = _RE_BLOQUE.search(texto)
+    if not match:
+        return None
+    cuerpo = match.group(1).strip()
+    if not cuerpo or _RE_ABSTENCION.search(cuerpo):
+        return ""
+    return cuerpo

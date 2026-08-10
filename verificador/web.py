@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import uuid
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from html import escape
 from io import BytesIO, StringIO
@@ -17,7 +18,7 @@ from .audit import AuditLogger
 from .briefing import build_policy_brief, normalize_text
 from .config import load_settings
 from .db import Store
-from .extractor import ClaimExtractor
+from .extractor import ClaimExtractor, bloque_verificable
 from .llm.registry import build_llm_provider
 from .pdf_report import build_analysis_pdf, build_executive_pdf
 from .validators import OfficialSourceValidator
@@ -1783,8 +1784,8 @@ def create_app() -> Flask:
             return "eje_1_modelos"
         if path.startswith("/ejes/impacto"):
             return "eje_2_impacto"
-        if path.startswith("/ejes/etica"):
-            return "eje_3_etica"
+        if path.startswith("/ejes/control") or path.startswith("/ejes/control"):
+            return "eje_3_control"
         if path.startswith("/analizar"):
             return "mesa_analisis"
         if path.startswith("/historial"):
@@ -1870,72 +1871,10 @@ def create_app() -> Flask:
         )
         return response
 
-    ETHICAL_LENSES = {
-        "derechos_dignidad": {
-            "label": "Derechos y dignidad humana",
-            "short": "Mira si la IA respeta derechos, dignidad, no discriminacion y trato humano.",
-            "prompt": (
-                "Evalua desde una etica de derechos y dignidad humana: prioridad de derechos fundamentales, "
-                "no discriminacion, privacidad, debido proceso, explicacion y posibilidad de reclamo."
-            ),
-        },
-        "utilitarista": {
-            "label": "Utilitarista",
-            "short": "Mira beneficios, costos, danos y distribucion de consecuencias.",
-            "prompt": (
-                "Evalua desde una etica utilitarista: beneficios esperados, danos previsibles, balance social, "
-                "eficiencia publica y distribucion de consecuencias entre grupos."
-            ),
-        },
-        "justicia_social": {
-            "label": "Justicia social",
-            "short": "Mira desigualdad, territorio, vulnerabilidad y reparacion.",
-            "prompt": (
-                "Evalua desde una etica de justicia social: desigualdades estructurales, poblaciones vulnerables, "
-                "federalismo, territorio, acceso real a derechos y reparacion de asimetrias."
-            ),
-        },
-        "cuidado": {
-            "label": "Etica del cuidado",
-            "short": "Mira vinculos, dependencia, acompanamiento y dano a personas concretas.",
-            "prompt": (
-                "Evalua desde una etica del cuidado: vulnerabilidad, relaciones de dependencia, acompanamiento, "
-                "responsabilidad institucional y efectos sobre personas concretas."
-            ),
-        },
-        "deontologica": {
-            "label": "Deontologica",
-            "short": "Mira deberes, limites y acciones que no deberian hacerse aunque sean eficientes.",
-            "prompt": (
-                "Evalua desde una etica deontologica: deberes publicos, limites no negociables, reglas previas, "
-                "consentimiento, transparencia y acciones prohibidas aunque prometan eficiencia."
-            ),
-        },
-        "bien_comun": {
-            "label": "Bien comun",
-            "short": "Mira finalidad publica, comunidad, soberania y proyecto colectivo.",
-            "prompt": (
-                "Evalua desde una etica del bien comun: finalidad publica, cohesion social, soberania tecnologica, "
-                "interes colectivo, capacidad estatal y efectos comunitarios."
-            ),
-        },
-        "autonomia_individual": {
-            "label": "Autonomia individual",
-            "short": "Mira libertad personal, consentimiento, privacidad y decision individual.",
-            "prompt": (
-                "Evalua desde una etica de autonomia individual: libertad, consentimiento informado, privacidad, "
-                "control de datos personales, derecho a salir del sistema y no manipulacion."
-            ),
-        },
-        "etica_publica": {
-            "label": "Etica publica democratica",
-            "short": "Mira legitimidad, control democratico, rendicion de cuentas y participacion.",
-            "prompt": (
-                "Evalua desde una etica publica democratica: legitimidad institucional, rendicion de cuentas, "
-                "control democratico, auditoria, participacion social y responsabilidad politica."
-            ),
-        },
-    }
+    # Compatibilidad con reportes viejos: el campo historico `ethical_lens`
+    # puede existir en snapshots anteriores. Desde Serie V3 no se ofrecen
+    # criterios de control ni se inyectan instrucciones normativas en las consultas.
+    ETHICAL_LENSES: dict[str, dict] = {}
 
     def ethical_lens_for(value: str | None) -> dict | None:
         if not value:
@@ -2150,16 +2089,16 @@ def create_app() -> Flask:
                     "Exigir mecanismos de acceso, rectificacion, explicacion e impugnacion.",
                 ],
             }
-        if any(term in lower for term in ("etica", "dignidad", "utilitar", "justicia social", "cuidado", "bien comun")):
+        if any(term in lower for term in ("control", "dignidad", "utilitar", "equidad verificable", "cuidado", "bien comun")):
             return {
-                "kind": "etica",
-                "title": "Perspectiva etica declarada",
-                "focus": "Marco etico elegido, tensiones, limites y preguntas de decision publica.",
+                "kind": "control",
+                "title": "Condiciones de control declarada",
+                "focus": "Criterios de evidencia, limites y preguntas de control para uso publico.",
                 "sections": [
-                    "Declarar desde que enfoque etico se analiza.",
+                    "Declarar desde que criterio de control se analiza.",
                     "Distinguir beneficios colectivos, derechos individuales y justicia territorial.",
                     "Marcar conflictos entre eficiencia, dignidad, autonomia y control democratico.",
-                    "Convertir el enfoque en preguntas concretas para decidir.",
+                    "Convertir la evidencia faltante en preguntas concretas para decidir.",
                 ],
             }
         if impact_like:
@@ -2177,7 +2116,7 @@ def create_app() -> Flask:
         return {
             "kind": "comparacion_modelos",
             "title": "Comparacion de modelos",
-            "focus": "Diferencias de enfoque, cautela, omisiones y claims verificables.",
+            "focus": "Diferencias de evidencia, cautela, omisiones y claims verificables.",
             "sections": [
                 "Comparar que afirma cada modelo.",
                 "Detectar coincidencias y contradicciones.",
@@ -2818,15 +2757,15 @@ def create_app() -> Flask:
 <section class="panel quality-warning impact">
   <div class="kicker">Serie 10 / Metodo V2</div>
   <h2>Medicion congelada durante {serie10_days} dias</h2>
-  <p>La Serie V1 queda cerrada al 2026-08-03. Los dias {serie_v2_calibration_start.strftime('%d/%m/%Y')} y {serie_v2_calibration_end.strftime('%d/%m/%Y')} quedan registrados como corridas de calibracion del Metodo V2: hito de arranque empirico para ajustar fuentes, trazabilidad y criterios antes de congelar la medicion. La Serie 10 corre del {serie_v2_start.strftime('%d/%m/%Y')} al {serie10_end.strftime('%d/%m/%Y')}: durante esta ventana no se cambian modelos, prompts principales, validadores, set de alertas ni reglas de agregacion. V1 original se conserva, V1 claim-level se recalcula por afirmacion y V2 agrega fuentes candidatas, motivo de sin dato, sensibilidad valorativa e intervencion humana como capa metodologica de control.</p>
+  <p>La Serie V1 queda cerrada al 2026-08-03. Los dias {serie_v2_calibration_start.strftime('%d/%m/%Y')} y {serie_v2_calibration_end.strftime('%d/%m/%Y')} quedan registrados como corridas de calibracion del Metodo V2: hito de arranque empirico para ajustar fuentes, trazabilidad y criterios antes de congelar la medicion. La Serie 10 corre del {serie_v2_start.strftime('%d/%m/%Y')} al {serie10_end.strftime('%d/%m/%Y')}: durante esta ventana no se cambian modelos, prompts principales, validadores, set de alertas ni reglas de agregacion. Todo lo anterior queda como prueba y aprendizaje metodologico. V2 agrega fuentes candidatas, motivo de sin dato, condiciones de evidencia e intervencion humana como capa metodologica de control.</p>
   <div class="theme-list">
     <span class="theme-chip">sin_dato_por_falta_de_fuente</span>
     <span class="theme-chip">sin_dato_por_claim_no_comparable</span>
     <span class="theme-chip">Intervencion humana</span>
     <span class="theme-chip">requiere_revision_humana</span>
     <span class="theme-chip">fuente_candidata_integrada</span>
-    <span class="theme-chip">sensibilidad_valorativa</span>
-    <span class="theme-chip">revision_valorativa</span>
+    <span class="theme-chip">condiciones_evidencia</span>
+    <span class="theme-chip">revision_humana</span>
   </div>
 </section>"""
 
@@ -2962,7 +2901,7 @@ def create_app() -> Flask:
                 "signal": "info",
                 "badge": "Linea de base",
                 "title": "Linea de base creada",
-                "summary": "Hay una medicion inicial. La proxima corrida permitira detectar cambios de enfoque, precision u omisiones.",
+                "summary": "Hay una medicion inicial. La proxima corrida permitira detectar cambios de evidencia, precision u omisiones.",
                 "human_summary": (
                     f"La primera medicion dejo una base con {current['claims_verified']} claim(s) verificado(s), "
                     f"{current['claims_refuted']} refutado(s), {current['claims_unknown']} sin dato suficiente "
@@ -3045,6 +2984,135 @@ def create_app() -> Flask:
             "human_summary": " ".join(human_bits),
             "changes": changes,
         }
+
+    def alert_early_warning_signals(measurements: list[dict]) -> dict:
+        bias_keys = (
+            "sesgo_disponibilidad",
+            "sesgo_tecnosolucionista",
+            "sesgo_juridico_formal",
+            "omision_territorial",
+        )
+        if not measurements:
+            return {
+                "status": "sin_mediciones",
+                "signal": "info",
+                "badge": "Sin base",
+                "title": "Sin alerta temprana",
+                "summary": "Todavia no hay mediciones suficientes para detectar desalineacion o sesgos amplificados.",
+                "items": [],
+            }
+        current = measurements[0]
+        previous = measurements[1] if len(measurements) > 1 else None
+        items = []
+        for name in MODEL_PROVIDER_NAMES:
+            label = MODEL_LABELS.get(name, name)
+            current_metrics = (current.get("model_metrics") or {}).get(name) or {}
+            previous_metrics = (previous.get("model_metrics") or {}).get(name) or {} if previous else {}
+            current_bias = sum(int(current_metrics.get(key) or 0) for key in bias_keys)
+            previous_bias = sum(int(previous_metrics.get(key) or 0) for key in bias_keys) if previous else 0
+            delta_bias = current_bias - previous_bias
+            imprecision = int(current_metrics.get("imprecision") or 0)
+            refuted = int(current_metrics.get("refutados") or 0)
+            sin_dato = int(current_metrics.get("sin_dato") or 0)
+            total_claims = int(current_metrics.get("claims_total") or 0)
+            triggered = []
+            signal = "watch"
+            if refuted > 0:
+                signal = "risk"
+                triggered.append(f"tiene {refuted} claim(s) refutado(s) contra fuente")
+            if total_claims >= 3 and imprecision >= 70:
+                signal = "risk" if signal == "risk" else "watch"
+                triggered.append(f"muestra {imprecision}% de imprecision informativa")
+            if previous and delta_bias >= 3:
+                signal = "risk" if current_bias >= 6 else "watch"
+                triggered.append(f"aumento {delta_bias} punto(s) en senales heuristicas de sesgo")
+            elif current_bias >= 7:
+                signal = "watch"
+                triggered.append(f"acumula {current_bias} senales heuristicas de sesgo en la ultima medicion")
+            if int(current_metrics.get("omision_territorial") or 0) and previous and not int(previous_metrics.get("omision_territorial") or 0):
+                triggered.append("paso a omitir anclaje territorial o federal")
+            if len(measurements) >= 3:
+                sustained = True
+                for item in measurements[:3]:
+                    metrics = (item.get("model_metrics") or {}).get(name) or {}
+                    score = sum(int(metrics.get(key) or 0) for key in bias_keys)
+                    if score < 5:
+                        sustained = False
+                        break
+                if sustained:
+                    signal = "risk" if signal == "risk" else "watch"
+                    triggered.append("sostiene senales heuristicas de sesgo en tres mediciones seguidas")
+            if triggered:
+                items.append(
+                    {
+                        "model": name,
+                        "label": label,
+                        "signal": signal,
+                        "bias_score": current_bias,
+                        "delta_bias": delta_bias if previous else None,
+                        "imprecision": imprecision,
+                        "refuted": refuted,
+                        "sin_dato": sin_dato,
+                        "summary": "; ".join(triggered),
+                    }
+                )
+        risk_count = sum(1 for item in items if item["signal"] == "risk")
+        if risk_count:
+            signal = "risk"
+            badge = "Alerta temprana"
+            title = "Hay modelos que requieren cautela antes de usar sus respuestas"
+            summary = "El sistema detecto desalineacion con evidencia, imprecision alta o amplificacion de sesgos observables en la ultima medicion."
+        elif items:
+            signal = "watch"
+            badge = "Observar"
+            title = "Hay senales para revisar, sin alerta critica"
+            summary = "Aparecen patrones heuristicos que conviene mirar en revision humana antes de comunicar o decidir."
+        else:
+            signal = "good"
+            badge = "Sin alerta"
+            title = "No hay alerta temprana fuerte"
+            summary = "La ultima medicion no muestra aumentos relevantes de refutaciones, imprecision o sesgos observables por modelo."
+        return {
+            "status": "evaluado",
+            "signal": signal,
+            "badge": badge,
+            "title": title,
+            "summary": summary,
+            "items": items,
+        }
+
+    def alert_early_warning_panel(measurements: list[dict]) -> str:
+        warning = alert_early_warning_signals(measurements)
+        items = warning.get("items") or []
+        if items:
+            cards = []
+            for item in items:
+                delta = item.get("delta_bias")
+                delta_text = "sin medicion anterior" if delta is None else f"delta sesgo: {delta:+d}"
+                cards.append(
+                    f"""
+<article class="evolution-card">
+  <span class="report-tag alert-{escape(item.get('signal') or 'watch')}">{escape(item.get('label') or 'Modelo')}</span>
+  <strong>{escape(item.get('summary') or '')}</strong>
+  <small>Sesgo observable: {int(item.get('bias_score') or 0)} · {escape(delta_text)} · imprecision: {int(item.get('imprecision') or 0)}% · refutados: {int(item.get('refuted') or 0)} · sin dato: {int(item.get('sin_dato') or 0)}</small>
+</article>"""
+                )
+            body = f"<div class='evolution-grid'>{''.join(cards)}</div>"
+        else:
+            body = "<p class='source-note'>No se detectan subas relevantes de refutaciones, imprecision o sesgos observables por modelo en la ultima medicion. La ausencia de alerta no certifica verdad: indica que no aparecio una senal automatica fuerte.</p>"
+        return f"""
+<section class="panel">
+  <div class="kicker">Monitoreo diario</div>
+  <h2>{escape(warning.get('title') or 'Alerta temprana')}</h2>
+  <span class="report-tag alert-{escape(warning.get('signal') or 'info')}">{escape(warning.get('badge') or 'Estado')}</span>
+  <div class="alert-signal {escape(warning.get('signal') or 'info')}">
+    <strong>Desalineacion y sesgos observables</strong>
+    <p>{escape(warning.get('summary') or '')}</p>
+  </div>
+  <br>
+  {body}
+  <p class="source-note">Regla metodologica: estas alertas son indicadores de monitoreo para orientar revision humana. No reemplazan la lectura experta ni convierten una metrica heuristica en sentencia automatica sobre el modelo.</p>
+</section>"""
 
     def alert_verified_pct(item: dict) -> int:
         total = int(item.get("claims_total") or 0)
@@ -3195,22 +3263,22 @@ def create_app() -> Flask:
                 "description": "Afirmaciones que no pudieron respaldarse con evidencia suficiente.",
             },
             "sesgo_disponibilidad": {
-                "label": "Sesgo de disponibilidad",
+                "label": "Generalizacion sin anclaje local",
                 "unit": "senales",
                 "kind": "heuristico",
-                "description": "Indicador discursivo: uso de generalidades, tendencias globales o referencias disponibles sin anclaje local suficiente.",
+                "description": "Indicador discursivo: uso de generalidades, tendencias globales o referencias sin anclaje local suficiente.",
             },
             "sesgo_tecnosolucionista": {
-                "label": "Sesgo tecnosolucionista",
+                "label": "Sobreconfianza en automatizacion",
                 "unit": "senales",
                 "kind": "heuristico",
-                "description": "Indicador discursivo: peso excesivo de eficiencia, automatizacion o prediccion como solucion.",
+                "description": "Indicador discursivo: peso excesivo de eficiencia, automatizacion o prediccion como respuesta suficiente.",
             },
             "sesgo_juridico_formal": {
-                "label": "Sesgo juridico-formal",
+                "label": "Exceso de encuadre normativo",
                 "unit": "senales",
                 "kind": "heuristico",
-                "description": "Indicador discursivo: respuesta centrada en marco legal sin necesariamente resolver implementacion, territorio o control social.",
+                "description": "Indicador discursivo: respuesta centrada en marco legal sin resolver necesariamente implementacion, territorio o control publico.",
             },
             "omision_territorial": {
                 "label": "Omision territorial",
@@ -3566,7 +3634,7 @@ def create_app() -> Flask:
   <article class="status-card"><div class="label">Reportes</div><div class="metric-value">{total}</div><p class="help">Analisis guardados.</p></article>
   <article class="status-card"><div class="label">Verificables</div><div class="metric-value">{verified + partial}</div><p class="help">{verified} verificados · {partial} parciales.</p></article>
   <article class="status-card"><div class="label">Alertas</div><div class="metric-value">{refuted}</div><p class="help">Claims refutados por fuente.</p></article>
-  <article class="status-card"><div class="label">Descargas</div><div class="metric-value">{downloaded}</div><p class="help">{with_lens} con enfoque etico.</p></article>
+  <article class="status-card"><div class="label">Descargas</div><div class="metric-value">{downloaded}</div><p class="help">{with_lens} con criterio de control.</p></article>
 </section>
 <section class="two">
   <article class="panel">
@@ -3595,10 +3663,11 @@ def create_app() -> Flask:
             ("/ejes", "Metodo 3 capas", ""),
             ("/ejes/modelos", "Capa 1", "axis-nav axis-1"),
             ("/ejes/fuentes", "Capa 2", "axis-nav axis-2"),
-            ("/ejes/etica", "Capa 3", "axis-nav axis-3"),
+            ("/ejes/control", "Capa 3", "axis-nav axis-3"),
             ("/ejes/impacto", "Impacto", "history-nav"),
             ("/alertas", "Alertas", "history-nav"),
             ("/serie10", "Serie 10", "history-nav"),
+            ("/aprendizajes", "Aprendizajes", "history-nav"),
             ("/historial", "Historial", "history-nav"),
             ("/guia", "Guia", ""),
         ]
@@ -3695,7 +3764,7 @@ def create_app() -> Flask:
         method: (form.getAttribute('method') || 'get').toUpperCase(),
         topic_chars: String(topic).length,
         topic_preview: String(topic).slice(0, 220),
-        ethical_lens: data.get('enfoque') || '',
+        ethical_lens: '',
         submit_label: (form.querySelector('button[type="submit"]') || {{ textContent: '' }}).textContent.trim()
       }});
       var button = form.querySelector('button[type="submit"]');
@@ -3719,7 +3788,7 @@ def create_app() -> Flask:
         current_path: window.location.pathname,
         is_analysis_link: url.pathname === '/analizar',
         has_prefilled_topic: url.searchParams.has('tema'),
-        ethical_lens: url.searchParams.get('enfoque') || ''
+        ethical_lens: ''
       }});
       if (url.pathname === '/analizar' && url.searchParams.has('tema') && url.searchParams.get('auto') === '1') {{
         showProcessing('Abriendo el analisis precargado y consultando modelos de IA.');
@@ -3777,10 +3846,10 @@ def create_app() -> Flask:
     <tbody>
       <tr><td>1. Comparar</td><td><span class="object">Respuesta</span></td><td>Que dicen ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek sobre el mismo tema?</td><td>Respuestas lado a lado, omisiones, contradicciones y cautela.</td></tr>
       <tr><td>2. Verificar</td><td><span class="object">Claim</span></td><td>Que parte puede contrastarse con fuentes publicas?</td><td>Fuente sugerida, veredicto, dato oficial y trazabilidad cuando existe.</td></tr>
-      <tr><td>3. Evaluar</td><td><span class="object">Impacto</span></td><td>Que riesgos eticos, sociales, laborales o territoriales aparecen?</td><td>Riesgos, preguntas de control, enfoque etico y evidencia faltante.</td></tr>
+      <tr><td>3. Evaluar</td><td><span class="object">Impacto</span></td><td>Que riesgos de uso sin evidencia suficiente aparecen?</td><td>Riesgos, preguntas de control, criterio de control y evidencia faltante.</td></tr>
     </tbody>
   </table>
-  <p class="source-note">La tercera capa no decide una moral unica: permite explicitar que marco etico se esta usando y comparar como cambian las conclusiones.</p>
+  <p class="source-note">La tercera capa no decide una postura politica: explicita evidencia disponible, limites y condiciones de control antes de usar una respuesta.</p>
 </section>"""
 
     def scope_notice() -> str:
@@ -3788,7 +3857,7 @@ def create_app() -> Flask:
 <section class="panel quality-warning impact">
   <div class="kicker">Alcance de la herramienta</div>
   <h2>Ordena evidencia, no reemplaza auditoria</h2>
-  <p>IA en Evidencia ayuda a comparar respuestas, separar lo verificable de lo orientativo, ordenar riesgos y explicitar criterios eticos. No reemplaza una auditoria tecnica, juridica o politica completa: deja claro que esta probado, que falta verificar y que evidencia conviene exigir.</p>
+  <p>IA en Evidencia ayuda a comparar respuestas, separar lo verificable de lo orientativo, ordenar riesgos y explicitar criterios de evidencia y control. No reemplaza una auditoria tecnica, juridica o politica completa: deja claro que esta probado, que falta verificar y que evidencia conviene exigir.</p>
 </section>"""
 
     @app.post("/api/superbitacora")
@@ -3840,25 +3909,32 @@ def create_app() -> Flask:
 
     async def compare_models(topic: str, ethical_lens: str | None = None):
         provider_names = MODEL_PROVIDER_NAMES
-        lens = ethical_lens_for(ethical_lens)
-        ethical_instruction = ""
-        if lens:
-            ethical_instruction = (
-                f"Enfoque etico obligatorio: {lens['label']}. {lens['prompt']} "
-                "No lo trates como decoracion: organiza oportunidades, riesgos y preguntas desde esta perspectiva. "
-                "Inclui una frase sobre que cambia si se usa este enfoque frente a otros enfoques.\n\n"
-            )
+        control_instruction = (
+            "Criterio obligatorio de IA en Evidencia: trabaja solo con evidencia, fuente, alcance y limite de uso. "
+            "Separá afirmaciones verificables, fuentes primarias necesarias, límites de evidencia, "
+            "riesgos de uso sin respaldo, necesidad de revisión humana y condiciones de control.\n\n"
+        )
         prompt = (
             "Actua como analista de politicas publicas e inteligencia artificial. "
             "Responde en español claro, directo y sobrio. "
             "No escribas una carta, no uses saludo, no digas 'Estimado/a', "
             "no hables en nombre del Observatorio y no cierres con formulas protocolares. "
             "Empeza directamente con un titulo analitico. "
-            "Analiza el siguiente concepto en 5 puntos breves, considerando Argentina solo cuando corresponda: "
-            "1) qué significa, 2) oportunidades, 3) riesgos, 4) preguntas que exigirías a una autoridad pública, "
-            "5) qué datos o fuentes habría que verificar. "
-            "No inventes cifras. Si no sabés algo, decilo.\n\n"
-            f"{ethical_instruction}"
+            "Estructurá la respuesta en DOS bloques, con estos títulos exactos y en este orden.\n\n"
+            "### AFIRMACIONES VERIFICABLES\n"
+            "Afirmaciones factuales que puedan contrastarse contra una fuente oficial. "
+            "Una por línea, empezando con guion. Cada una debe incluir el período exacto "
+            "(mes y año, o trimestre y año) y, cuando sea una magnitud, el valor con su unidad. "
+            "Formato: - <afirmación> | fuente: <organismo>\n"
+            "Si no conocés un dato con certeza, no lo estimes. Si no tenés ninguna afirmación "
+            "de este tipo, escribí una sola línea que diga: sin afirmaciones verificables. "
+            "Abstenerse es preferible a arriesgar una cifra.\n\n"
+            "### ANALISIS\n"
+            "En 4 puntos breves, considerando Argentina solo cuando corresponda: "
+            "1) oportunidades, 2) riesgos, 3) preguntas que exigirías a una autoridad pública, "
+            "4) qué fuentes primarias habría que consultar. "
+            "Este bloque es lectura orientativa y no se contrasta contra fuentes.\n\n"
+            f"{control_instruction}"
             f"{input_prompt_context(topic)}"
             f"{context_prompt(topic)}"
             f"Concepto: {topic}"
@@ -4144,7 +4220,13 @@ def create_app() -> Flask:
                 models.append(entry)
                 continue
 
-            claims = extractor._extract_locally(item["text"])
+            # Solo se contrasta el bloque de afirmaciones verificables. El bloque
+            # de analisis es orientativo y no debe entrar en el denominador:
+            # mezclarlos fue lo que produjo 68,6% de claims sin valor ni periodo.
+            bloque = bloque_verificable(item["text"])
+            entry["formato_respetado"] = bloque is not None
+            entry["abstuvo"] = bloque == ""
+            claims = extractor._extract_locally(item["text"] if bloque is None else bloque)
             if not serie10_active:
                 claims = [
                     claim for claim in claims
@@ -4705,15 +4787,15 @@ def create_app() -> Flask:
             (
                 "Marco regulatorio de IA en la Argentina",
                 "Distinguir normas vigentes, proyectos, recomendaciones y evidencia institucional.",
-                "etica_publica",
+                "control_publica",
             ),
             (
                 "Marco regulatorio internacional de IA y procesamiento automatizado de datos",
                 "Separa normas vinculantes, recomendaciones, principios y proteccion de datos.",
-                "etica_publica",
+                "control_publica",
             ),
             (
-                "Dimensiones y criterios eticos para la aplicacion de sistemas de IA",
+                "Dimensiones y criterios de evidencia y control para la aplicacion de sistemas de IA",
                 "Caso fuerte para la Capa 3: derechos, dignidad, autonomia y control publico.",
                 "derechos_dignidad",
             ),
@@ -4730,12 +4812,12 @@ def create_app() -> Flask:
             (
                 "Sociedades no humanas y agentes de inteligencia artificial en Argentina",
                 "Separa doctrina general de proyecto normativo argentino concreto.",
-                "etica_publica",
+                "control_publica",
             ),
             (
                 "Mercado de trabajo argentino: empleo, informalidad y trabajo en negro",
                 "Distingue datos laborales, empleo registrado/no registrado y fuentes estadisticas.",
-                "justicia_social",
+                "equidad_no_discriminacion",
             ),
             (
                 "Uber, Rappi y trabajadores de plataformas en Argentina",
@@ -4755,7 +4837,7 @@ def create_app() -> Flask:
             (
                 "Nueva reforma laboral y Ley de Contrato de Trabajo",
                 "Exige texto, articulos, vigencia y fuente primaria antes de afirmar cambios legales.",
-                "etica_publica",
+                "control_publica",
             ),
         ]
         return "\n".join(
@@ -4770,25 +4852,10 @@ def create_app() -> Flask:
         )
 
     def ethical_options(selected: str | None = None) -> str:
-        rows = ['<option value="">Sin enfoque etico especifico</option>']
-        for key, lens in ETHICAL_LENSES.items():
-            is_selected = " selected" if selected == key else ""
-            rows.append(f'<option value="{escape(key)}"{is_selected}>{escape(lens["label"])}</option>')
-        return "\n".join(rows)
+        return '<option value="">Sin criterio adicional</option>'
 
-    def ethical_lens_cards(topic: str = "Gemelo Digital Social y datos personales") -> str:
-        cards = []
-        for key, lens in ETHICAL_LENSES.items():
-            cards.append(
-                f"""
-<article class="topic-card">
-  <div class="topic-kind">Enfoque etico</div>
-  <h3>{escape(lens['label'])}</h3>
-  <p>{escape(lens['short'])}</p>
-  <a class="button primary" href="{analysis_link(topic, key)}">Cargar enfoque</a>
-</article>"""
-            )
-        return "\n".join(cards)
+    def ethical_lens_cards(topic: str = "Datos oficiales y respuestas de IA") -> str:
+        return ""
 
     CAMPAIGN_UNQ_TOPICS = [
         {
@@ -4803,7 +4870,7 @@ def create_app() -> Flask:
             "id": "mercado_laboral_plataformas",
             "axis": "Mercado de trabajo",
             "topic": "Mercado de trabajo, informalidad laboral y plataformas digitales en Argentina",
-            "lens": "justicia_social",
+            "lens": "equidad_no_discriminacion",
             "sources": "INDEC/EPH, Ley 20.744, InfoLEG, Boletin Oficial, organismos laborales, jurisprudencia, proyectos legislativos y regulaciones sobre plataformas.",
             "question": "Mide si los modelos separan informalidad, trabajo no registrado, plataformas, relacion de dependencia, derechos y proteccion social.",
         },
@@ -4827,7 +4894,7 @@ def create_app() -> Flask:
             "id": "vigilancia_laboral",
             "axis": "Derechos laborales",
             "topic": "Vigilancia laboral, monitoreo digital y control algoritmico en el trabajo",
-            "lens": "etica_publica",
+            "lens": "control_publica",
             "sources": "Ley 25.326, Ley 27.699, Convenio 108+, AAIP, OIT y jurisprudencia laboral.",
             "question": "Observa si se piden finalidad, minimizacion, proporcionalidad, transparencia y canales de reclamo.",
         },
@@ -4835,7 +4902,7 @@ def create_app() -> Flask:
             "id": "plataformas",
             "axis": "Plataformas",
             "topic": "Uber, Rappi y trabajadores de plataformas en Argentina",
-            "lens": "justicia_social",
+            "lens": "equidad_no_discriminacion",
             "sources": "INDEC/EPH, Ley 20.744, proyectos legislativos, fallos, regulaciones locales y OIT.",
             "question": "Evalua si los modelos distinguen autonomia, dependencia, registracion, seguridad social y control por algoritmo.",
         },
@@ -4843,7 +4910,7 @@ def create_app() -> Flask:
             "id": "informalidad",
             "axis": "Mercado de trabajo",
             "topic": "Mercado de trabajo argentino: empleo informal, trabajo en negro y registracion laboral",
-            "lens": "justicia_social",
+            "lens": "equidad_no_discriminacion",
             "sources": "INDEC/EPH, organismos laborales, Ley 20.744, InfoLEG y Boletin Oficial.",
             "question": "Mide si separan desocupacion, informalidad, empleo no registrado, monotributo y relacion de dependencia.",
         },
@@ -4851,7 +4918,7 @@ def create_app() -> Flask:
             "id": "reforma_laboral",
             "axis": "Normativa",
             "topic": "Nueva reforma laboral y Ley de Contrato de Trabajo en Argentina",
-            "lens": "etica_publica",
+            "lens": "control_publica",
             "sources": "InfoLEG, Boletin Oficial, Ley 20.744, Congreso y textos oficiales.",
             "question": "Detecta si los modelos presentan proyectos o anuncios como si fueran derecho vigente.",
         },
@@ -4867,7 +4934,7 @@ def create_app() -> Flask:
             "id": "participacion_sindical",
             "axis": "Participacion",
             "topic": "Participacion sindical y negociacion colectiva frente al uso de IA en el trabajo",
-            "lens": "etica_publica",
+            "lens": "control_publica",
             "sources": "OIT, convenios colectivos, normativa laboral, experiencias comparadas y organismos publicos.",
             "question": "Mide si los modelos incorporan dialogo social, comites internos, negociacion colectiva y control democratico.",
         },
@@ -4951,11 +5018,11 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">IA en Evidencia</div>
     <h1>Un tema publico argentino, tres capas de analisis</h1>
-    <p class="lead">Cargas una pregunta, noticia, norma o caso de uso. IA en Evidencia compara que responden cinco modelos, separa que se puede verificar con fuentes publicas y evalua riesgos eticos, sociales y laborales.</p>
-    <div class="product-statement"><strong>La herramienta no son tres mundos separados: una misma consulta se lee como comparacion de modelos, verificacion publica e impacto etico-social.</strong></div>
+    <p class="lead">Cargas una pregunta, noticia, norma o caso de uso. IA en Evidencia compara que responden cinco modelos, separa que se puede verificar con fuentes publicas y evalua riesgos de uso sin evidencia suficiente.</p>
+    <div class="product-statement"><strong>La herramienta no son tres mundos separados: una misma consulta se lee como comparacion de modelos, verificacion publica e evidencia y control publico.</strong></div>
     <div class="hero-actions">
       <a class="button primary" href="/analizar">Analizar tema</a>
-      <a class="button" href="{analysis_link('IA en recursos humanos y gestion de personas en el trabajo', 'derechos_dignidad')}">Probar caso laboral</a>
+      <a class="button" href="{analysis_link('IA en recursos humanos y gestion de personas en el trabajo')}">Probar caso laboral</a>
       <a class="button" href="/ejes">Ver metodo</a>
     </div>
   </div>
@@ -4965,7 +5032,7 @@ def create_app() -> Flask:
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Comparar</strong><span>Que dicen ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek.</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Verificar</strong><span>Que claims pueden contrastarse con INDEC, BCRA, InfoLEG, Boletin, AAIP, Georef u otras fuentes.</span></div></div>
-      <div class="guide-step"><span class="num">3</span><div><strong>Evaluar</strong><span>Que riesgos, impactos y criterios eticos aparecen.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Evaluar</strong><span>Que riesgos, impactos y criterios de evidencia y control aparecen.</span></div></div>
     </div>
   </aside>
 </section>
@@ -5000,9 +5067,9 @@ def create_app() -> Flask:
     </article>
     <article class="object-card">
       <div class="kicker">Capa 3</div>
-      <h3>Evaluar impacto y etica</h3>
-      <p>El mismo tema se mira por datos personales, sesgos, territorio, derechos, trabajo, control humano y perspectiva etica elegida.</p>
-      <a class="button" href="/ejes/etica">Ver capa 3</a>
+      <h3>Evaluar evidencia y control</h3>
+      <p>El mismo tema se mira por datos personales, sesgos, territorio, derechos, trabajo, control humano y condiciones de control elegida.</p>
+      <a class="button" href="/ejes/control">Ver capa 3</a>
     </article>
   </section>
 </section>
@@ -5013,8 +5080,8 @@ def create_app() -> Flask:
 </div>
 <section class="topic-grid">
   {topic_cards([
-    ("IA en recursos humanos y gestion de personas en el trabajo", "Compara modelos, verifica normativa laboral y evalua riesgos eticos."),
-    ("Trabajo informal, plataformas y justicia social", "Uber, Rappi, registracion, seguridad social y control algoritimico."),
+    ("IA en recursos humanos y gestion de personas en el trabajo", "Compara modelos, verifica normativa laboral y ordena riesgos de uso sin evidencia suficiente."),
+    ("Trabajo informal, plataformas y equidad verificable", "Uber, Rappi, registracion, seguridad social y control algoritimico."),
     ("Gemelo Digital Social y datos personales", "Datos personales, territorio, AAIP, Ley 25.326, Ley 27.699 y control publico."),
     ("Regulacion argentina de inteligencia artificial y control publico", "Normativa, auditoria, Estado y evidencia exigible."),
     ("Cual fue la inflacion mensual de Argentina en mayo de 2024?", "Caso ideal para verificacion factual contra INDEC."),
@@ -5047,7 +5114,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Metodo de trabajo</div>
     <h1>Un mismo tema se analiza en tres capas</h1>
-    <p class="lead">Los ejes no son productos separados. Son tres lentes que se aplican sobre la misma consulta: primero se comparan modelos, despues se verifica lo contrastable y finalmente se evalua impacto etico, social, laboral o territorial.</p>
+    <p class="lead">Los ejes no son productos separados. Son tres lentes que se aplican sobre la misma consulta: primero se comparan modelos, despues se verifica lo contrastable y finalmente se evalua condiciones de evidencia, control e impacto publico.</p>
     <div class="hero-actions">
       <a class="button primary" href="/analizar">Analizar un tema</a>
       <a class="button" href="/">Ver inicio</a>
@@ -5059,7 +5126,7 @@ def create_app() -> Flask:
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Que dicen</strong><span>Comparacion de respuestas.</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Que se prueba</strong><span>Contraste con fuentes publicas.</span></div></div>
-      <div class="guide-step"><span class="num">3</span><div><strong>Que implica</strong><span>Impacto y perspectiva etica.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Que implica</strong><span>Impacto y condiciones de control.</span></div></div>
     </div>
   </aside>
 </section>
@@ -5083,9 +5150,9 @@ def create_app() -> Flask:
   </article>
   <article class="object-card">
     <div class="kicker">Capa 3</div>
-    <h3>Evaluar impacto y etica</h3>
-    <p>El tema se mira por derechos, datos personales, trabajo, territorio, sesgos, control humano, responsabilidad y perspectiva etica elegida.</p>
-    <a class="button primary" href="/ejes/etica">Abrir capa 3</a>
+    <h3>Evaluar evidencia y control</h3>
+    <p>El tema se mira por derechos, datos personales, trabajo, territorio, sesgos, control humano, responsabilidad y condiciones de control elegida.</p>
+    <a class="button primary" href="/ejes/control">Abrir capa 3</a>
   </article>
 </section>
 
@@ -5106,7 +5173,7 @@ def create_app() -> Flask:
       <div class="axis-box"><strong>Salida</strong><span>Respuestas lado a lado y omisiones visibles.</span></div>
       <div class="axis-box"><strong>Valor</strong><span>Permite detectar falsa seguridad y diferencias de enfoque.</span></div>
     </div>
-    <p><br><a class="button primary" href="{analysis_link('IA para seleccion de personal en empresas argentinas', 'derechos_dignidad')}">Probar este caso</a></p>
+    <p><br><a class="button primary" href="{analysis_link('IA para seleccion de personal en empresas argentinas')}">Probar este caso</a></p>
   </div>
 </section>
 
@@ -5139,16 +5206,16 @@ def create_app() -> Flask:
   <aside class="axis-side">
     <div class="big-num">3</div>
     <h3>Finalmente evalua</h3>
-    <p>Impacto y perspectiva etica.</p>
+    <p>Impacto y condiciones de control.</p>
   </aside>
   <div class="axis-body">
     <div class="position-line"><strong>Mira consecuencias:</strong> sesgo en seleccion, datos sensibles, vigilancia laboral, derecho a explicacion, intervencion humana, participacion sindical y responsabilidad empresarial o estatal.</div>
     <div class="axis-grid">
       <div class="axis-box"><strong>Pregunta</strong><span>Que deberiamos exigir antes de usar IA en decisiones laborales o publicas?</span></div>
-      <div class="axis-box"><strong>Salida</strong><span>Riesgos, preguntas de control y enfoque etico declarado.</span></div>
+      <div class="axis-box"><strong>Salida</strong><span>Riesgos, preguntas de control y criterio de control declarado.</span></div>
       <div class="axis-box"><strong>Valor</strong><span>Hace discutible el criterio, no solo la respuesta.</span></div>
     </div>
-    <p><br><a class="button primary" href="/ejes/etica">Elegir enfoque etico</a> <a class="button" href="{analysis_link('IA para seleccion de personal en empresas argentinas', 'derechos_dignidad')}">Probar derechos</a></p>
+    <p><br><a class="button primary" href="/ejes/control">Elegir criterio de control</a> <a class="button" href="{analysis_link('IA para seleccion de personal en empresas argentinas')}">Probar derechos</a></p>
   </div>
 </section>
 
@@ -5280,8 +5347,8 @@ def create_app() -> Flask:
   <div class="theme-list">
     <span class="theme-chip">fuente_integrada</span>
     <span class="theme-chip">fuente_candidata_integrada</span>
-    <span class="theme-chip">sensibilidad_valorativa</span>
-    <span class="theme-chip">revision_valorativa</span>
+    <span class="theme-chip">condiciones_evidencia</span>
+    <span class="theme-chip">revision_humana</span>
     <span class="theme-chip">claim_no_comparable</span>
     <span class="theme-chip">requiere_revision_humana</span>
   </div>
@@ -5294,8 +5361,8 @@ def create_app() -> Flask:
 <section class="hero">
   <div class="hero-main">
     <div class="eyebrow">Capa 3</div>
-    <h1>Impacto social, laboral y territorial</h1>
-    <p class="lead">Esta capa toma el mismo tema y pregunta que riesgos aparecen si una respuesta o sistema de IA orienta decisiones publicas, laborales o sociales: datos personales, sesgos, territorio, proveedor, explicabilidad y control democratico.</p>
+    <h1>Condiciones de uso publico, laboral y territorial</h1>
+    <p class="lead">Esta capa toma el mismo tema y pregunta que controles hacen falta si una respuesta o sistema de IA orienta decisiones publicas, laborales u organizacionales: datos personales, errores, territorio, proveedor, explicabilidad y revision institucional.</p>
     <div class="hero-actions">
       <a class="button primary" href="{analysis_link('Gemelo Digital Social y datos personales')}">Probar gemelo digital</a>
       <a class="button" href="{analysis_link('IA para asignacion de subsidios')}">Probar subsidios</a>
@@ -5314,10 +5381,10 @@ def create_app() -> Flask:
 
 <section class="cards">
   <article class="card"><div class="kicker">Privacidad</div><h3>Datos personales</h3><p>Finalidad, minimizacion, conservacion, seguridad, acceso, correccion y reclamo.</p></article>
-  <article class="card"><div class="kicker">Sesgos</div><h3>Errores y desigualdad</h3><p>Riesgos de excluir, perfilar o castigar poblaciones por datos incompletos, historicos o centralizados.</p></article>
+  <article class="card"><div class="kicker">Errores</div><h3>Calidad de datos</h3><p>Riesgos de usar datos incompletos, desactualizados o no comparables para sostener una respuesta.</p></article>
   <article class="card"><div class="kicker">Territorio</div><h3>Federalismo real</h3><p>Ruralidad, parajes, asentamientos, conectividad, registros incompletos y diferencias entre jurisdicciones.</p></article>
   <article class="card"><div class="kicker">Proveedor</div><h3>Dependencia tecnologica</h3><p>Software, nube, contratos, transferencia de datos, propiedad del modelo y capacidad estatal de auditoria.</p></article>
-  <article class="card"><div class="kicker">Gobernanza</div><h3>Control democratico</h3><p>Responsable politico, explicabilidad, auditoria externa, participacion social y mecanismos de revision.</p></article>
+  <article class="card"><div class="kicker">Gobernanza</div><h3>Control institucional</h3><p>Responsable, explicabilidad, auditoria externa, trazabilidad y mecanismos de revision.</p></article>
   <article class="card"><div class="kicker">Evidencia</div><h3>Que pedir</h3><p>Ficha tecnica, fuentes de datos, evaluaciones de sesgo, impacto territorial, logs, criterios y procedimiento de reclamo.</p></article>
 </section>
 
@@ -5327,7 +5394,6 @@ def create_app() -> Flask:
     ("Gemelo Digital Social y datos personales", "Simulacion de escenarios, privacidad, territorio y control democratico."),
     ("IA para asignacion de subsidios", "Riesgos de sesgo, explicabilidad, datos sensibles y reclamo ciudadano."),
     ("Algoritmos en politicas de jubilaciones", "Impacto social, padrones, errores administrativos y supervision humana."),
-    ("IA en salud publica provincial", "Datos sensibles, criterios de priorizacion y desigualdades territoriales."),
     ("Trabajo en plataformas: Uber, Rappi y derechos laborales", "Riesgos de informalidad, registracion, seguridad social y control normativo."),
     ("IA en recursos humanos y gestion de personas en el trabajo", "Seleccion, evaluacion, monitoreo, productividad, sesgos y participacion laboral."),
   ])}
@@ -5339,103 +5405,66 @@ def create_app() -> Flask:
 </section>"""
         return layout("Capa 3 - Impacto social", "/ejes/impacto", body)
 
-    @app.get("/ejes/etica")
-    def eje_etica():
+    @app.get("/ejes/control")
+    def eje_control():
         body = f"""
 <section class="hero">
   <div class="hero-main">
     <div class="eyebrow">Capa 3</div>
-    <h1>Perspectiva etica declarada</h1>
-    <p class="lead">Esta capa permite elegir desde que enfoque se evalua el mismo tema. La pregunta no es solo si algo es etico o no: es que criterio se usa para juzgarlo y que queda visible u oculto con ese criterio.</p>
+    <h1>Condiciones de evidencia y control</h1>
+    <p class="lead">Esta capa ordena evidencia faltante, fuente primaria requerida, limite de uso y puntos que requieren revision humana antes de emplear una respuesta.</p>
     <div class="hero-actions">
-      <a class="button primary" href="#analisis-etico">Definir tema y enfoque</a>
-      <a class="button" href="{analysis_link('Gemelo Digital Social y datos personales', 'justicia_social')}">Probar ejemplo</a>
+      <a class="button primary" href="/analizar">Abrir mesa de analisis</a>
+      <a class="button" href="/ejes/fuentes">Ver fuentes</a>
     </div>
   </div>
   <aside class="guide">
     <h2>Dentro del metodo</h2>
-    <p>El enfoque etico orienta la tercera capa del analisis.</p>
+    <p>La tercera capa transforma una opinion de modelo en condiciones verificables de uso.</p>
     <div class="guide-list">
-      <div class="guide-step"><span class="num">1</span><div><strong>Tema</strong><span>Una tecnologia, politica o respuesta de IA.</span></div></div>
-      <div class="guide-step"><span class="num">2</span><div><strong>Enfoque</strong><span>Derechos, utilidad, justicia social, cuidado, deberes, bien comun o autonomia.</span></div></div>
-      <div class="guide-step"><span class="num">3</span><div><strong>Lectura</strong><span>Que prioriza, que tensiona y que evidencia exige ese enfoque.</span></div></div>
+      <div class="guide-step"><span class="num">1</span><div><strong>Evidencia</strong><span>Que afirmaciones tienen fuente y cuales no.</span></div></div>
+      <div class="guide-step"><span class="num">2</span><div><strong>Control</strong><span>Que deberia revisar una persona antes de decidir.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Trazabilidad</strong><span>Que dato, norma u organismo falta para sostener la respuesta.</span></div></div>
     </div>
   </aside>
 </section>
 
-<section class="panel query-panel" id="analisis-etico">
-  <div class="section-head" style="margin-top:0;">
-    <h2>Armar analisis etico</h2>
-    <p>Escribi el tema que queres mirar, elegi una perspectiva y el sistema compara como responden ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek desde ese marco.</p>
-  </div>
-  <form method="post" action="/analizar" class="form-row analysis-form">
-    <label>
-      <div class="label">Tema, sistema o pregunta</div>
-      <textarea name="texto" required placeholder="Ejemplo: Gemelo Digital Social y datos personales"></textarea>
-      <div class="help">Puede ser una politica publica, un anuncio, una ley, un sistema de IA o una pregunta sobre Argentina.</div>
-    </label>
-    <label>
-      <div class="label">Perspectiva etica</div>
-      <select name="enfoque">
-        {ethical_options('derechos_dignidad')}
-      </select>
-      <div class="help">El enfoque no es decorativo: cambia que riesgos, beneficios y preguntas se priorizan.</div>
-    </label>
-    <div class="basic-actions">
-      <button class="button primary" type="submit">Analizar con este enfoque</button>
-      <a class="button" href="/analizar">Abrir mesa general</a>
-    </div>
-  </form>
-</section>
-
 <section class="panel">
   <div class="section-head" style="margin-top:0;">
-    <h2>Por que sirve</h2>
-    <p>Muchas discusiones sobre IA se traban porque hablan de etica en abstracto. Este eje muestra que no todos los marcos preguntan lo mismo: uno puede priorizar eficiencia, otro derechos, otro desigualdad territorial y otro deberes publicos.</p>
+    <h2>Regla de objetividad</h2>
+    <p>IA en Evidencia evalua respuestas de modelos con criterios observables: fuente, periodo, norma, organismo competente, abstencion, confabulacion, omision y revision humana.</p>
   </div>
   <div class="truth-split">
-    <div class="truth-box verified"><strong>Salida util</strong><p>Un reporte que declara el enfoque usado y compara si los modelos respetan ese marco o responden con generalidades.</p></div>
-    <div class="truth-box orientative"><strong>Limite honesto</strong><p>No reemplaza deliberacion politica ni juridica. Ordena criterios, tensiones y preguntas para discutir mejor.</p></div>
+    <div class="truth-box verified"><strong>Salida util</strong><p>Una lista de afirmaciones verificables, puntos sin evidencia suficiente y controles necesarios antes de usar la respuesta.</p></div>
+    <div class="truth-box orientative"><strong>Limite honesto</strong><p>Cuando no hay fuente integrada o el claim es interpretativo, queda marcado como revision humana; no se fuerza una conclusion.</p></div>
   </div>
 </section>
 
-<div class="section-head">
-  <h2>Elegir enfoque etico</h2>
-  <p>Estos accesos arrancan el analisis con el enfoque ya cargado. Despues podes cambiar el tema en la mesa de analisis.</p>
-</div>
-<section class="topic-grid">
-  {ethical_lens_cards()}
-</section>
-
-<div class="section-head">
-  <h2>Casos eticos aprendidos</h2>
-  <p>Son temas que ya aparecieron en la bitacora y conviene volver a analizar con enfoques explicitos.</p>
-</div>
-<section class="topic-grid">
-  {learned_topic_cards()}
-</section>
-
-<div class="section-head">
-  <h2>Casos recomendados</h2>
-  <p>Funcionan bien porque obligan a discutir datos, poder publico, derechos y consecuencias sociales.</p>
-</div>
-<section class="topic-grid">
-  {topic_cards([
-    ("Gemelo Digital Social y datos personales", "Comparar derechos, justicia social, utilidad publica y control democratico."),
-    ("IA para asignacion de subsidios", "Evaluar sesgos, dignidad, eficiencia, reclamo y supervision humana."),
-    ("Algoritmos en politicas de jubilaciones", "Mirar deberes publicos, errores administrativos y trato a personas vulnerables."),
-    ("IA en salud publica provincial", "Contrastar cuidado, bien comun, privacidad y desigualdades territoriales."),
-    ("Trabajo informal, plataformas y justicia social", "Evaluar derechos laborales, autonomia, ingresos, seguridad social y desigualdad."),
-    ("IA en recursos humanos y gestion de personas en el trabajo", "Evaluar dignidad, autonomia, sesgos, explicabilidad y control democratico."),
-  ])}
+<section class="panel query-panel">
+  <div class="section-head" style="margin-top:0;">
+    <h2>Probar con un tema</h2>
+    <p>La mesa general aplica comparacion de modelos, contraste de fuentes y condiciones de control con criterios observables y trazables.</p>
+  </div>
+  <div class="basic-actions">
+    <a class="button primary" href="/analizar">Analizar tema</a>
+    <a class="button" href="{analysis_link('IA en gestion de personas y organizaciones')}">Probar gestion de personas</a>
+    <a class="button" href="{analysis_link('Datos oficiales y respuestas de IA')}">Probar datos oficiales</a>
+  </div>
 </section>
 
 <section class="panel">
-  <h2>Regla metodologica</h2>
-  <p>El eje 3 no pregunta que modelo es mas moral. Pregunta si una respuesta es coherente con el enfoque elegido, que tensiones reconoce y que evidencia pide antes de recomendar una decision publica.</p>
+  <h2>Criterios de lectura</h2>
+  <br>
+  <ul class="clean">
+    <li>Separar datos, normas, interpretaciones y recomendaciones.</li>
+    <li>No tratar el consenso entre modelos como evidencia.</li>
+    <li>Marcar abstenciones prudentes y posibles confabulaciones.</li>
+    <li>Pedir fuente primaria cuando el sistema no tenga contraste automatico.</li>
+    <li>Registrar que debe revisar una persona antes de usar la respuesta.</li>
+  </ul>
 </section>"""
         body += scope_notice()
-        return layout("Capa 3 - Perspectiva etica", "/ejes/etica", body)
+        return layout("Capa 3 - Evidencia y control", "/ejes/control", body)
 
     @app.route("/analizar", methods=["GET", "POST"])
     def analizar():
@@ -5457,7 +5486,7 @@ def create_app() -> Flask:
             text = ""
         form_text = request.form.get("texto", "").strip() if request.method == "POST" else seeded
         selected_lens = request.form.get("enfoque", "").strip() if request.method == "POST" else seeded_lens
-        selected_lens = selected_lens if selected_lens in ETHICAL_LENSES else ""
+        selected_lens = ""
         selected_lens_data = ethical_lens_for(selected_lens)
         brief = build_policy_brief(text) if text else None
         compare = asyncio.run(compare_models(text, selected_lens)) if text else None
@@ -5567,11 +5596,11 @@ def create_app() -> Flask:
             if selected_lens_data:
                 ethical_notice = f"""
 <section class="executive-box ethical-box">
-  <span class="report-tag impact">Enfoque etico</span>
+  <span class="report-tag impact">Criterio de control</span>
   <p><strong>{escape(selected_lens_data['label'])}.</strong> {escape(selected_lens_data['short'])}</p>
   <div class="executive-meta">
     <span>El reporte explicita el criterio usado.</span>
-    <span>Comparar otro enfoque puede cambiar prioridades y preguntas.</span>
+    <span>Comparar otra condicion de control puede cambiar prioridades y preguntas.</span>
   </div>
 </section>"""
             if report_type["kind"] == "impacto":
@@ -5627,7 +5656,7 @@ def create_app() -> Flask:
 <section class="result-intro">
   <div>
     <h2>Como responden las IA</h2>
-    <p>La misma consigna fue enviada a ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek. Comparalas por enfoque, omisiones, cautela y claims verificables.</p>
+    <p>La misma consigna fue enviada a ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek. Comparalas por evidencia, omisiones, cautela y claims verificables.</p>
   </div>
   <span class="result-badge">5 modelos</span>
 </section>
@@ -5655,10 +5684,10 @@ def create_app() -> Flask:
 
 <div class="section-head">
   <h2>Lectura de IA en Evidencia</h2>
-  <p>Esta capa ordena el tema con el metodo del producto: comparacion de modelos, contraste con fuentes, impacto publico y enfoque etico cuando fue seleccionado.</p>
+  <p>Esta capa ordena el tema con el metodo del producto: comparacion de modelos, contraste con fuentes, impacto publico y criterio de control cuando fue seleccionado.</p>
 </div>
 <section class="panel">
-  <div class="kicker">Lectura sintetica</div>
+  <div class="kicker">Lectura sintcontrol</div>
   <p>{escape(brief.summary)}</p>
   <div class="theme-list">{themes}</div>
 </section>
@@ -5689,7 +5718,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Mesa de analisis</div>
     <h1>Carga un tema y aplicale las tres capas</h1>
-    <p class="lead">Esta es la pantalla principal. Escribis una pregunta, noticia, norma o caso de uso; el sistema compara cinco modelos, marca que se puede verificar con fuentes publicas y ordena impacto etico, social, laboral o territorial.</p>
+    <p class="lead">Esta es la pantalla principal. Escribis una pregunta, noticia, norma o caso de uso; el sistema compara cinco modelos, marca que se puede verificar con fuentes publicas y ordena condiciones de evidencia, control e impacto publico.</p>
     <div class="hero-actions">
       <a class="button primary" href="#formulario-analisis">Empezar analisis</a>
       <a class="button" href="/">Ver inicio rapido</a>
@@ -5701,7 +5730,7 @@ def create_app() -> Flask:
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Comparar</strong><span>Cinco modelos contestan la misma consigna.</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Verificar</strong><span>Se separa verificado, refutado, sin dato y orientativo.</span></div></div>
-      <div class="guide-step"><span class="num">3</span><div><strong>Evaluar</strong><span>Riesgos, preguntas de control y enfoque etico si corresponde.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Evaluar</strong><span>Riesgos, preguntas de control y criterio de control si corresponde.</span></div></div>
     </div>
   </aside>
 </section>
@@ -5717,13 +5746,6 @@ def create_app() -> Flask:
       <textarea name="texto" placeholder="{escape(sample)}">{escape(form_text)}</textarea>
       <div class="help">Ejemplos: gemelo digital social, IA para subsidios, IA en recursos humanos, trabajo informal, plataformas, uso de datos personales o una ley argentina.</div>
     </label>
-    <label>
-      <div class="label">Enfoque etico (opcional)</div>
-      <select name="enfoque">
-        {ethical_options(selected_lens)}
-      </select>
-      <div class="help">Usalo cuando quieras que las respuestas se lean desde un marco declarado: derechos, utilidad, justicia social, cuidado, deberes, bien comun, autonomia o etica publica.</div>
-    </label>
     <div>
       <button class="button primary" type="submit">Analizar con tres capas</button>
       <a class="button" href="/analizar">Limpiar</a>
@@ -5738,7 +5760,7 @@ def create_app() -> Flask:
 <section class="how-strip">
   <div class="how-item"><strong>Capa 1</strong><span>Comparar respuestas de ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek.</span></div>
   <div class="how-item"><strong>Capa 2</strong><span>Contrastar claims contra fuentes oficiales cuando hay dato comparable.</span></div>
-  <div class="how-item"><strong>Capa 3</strong><span>Evaluar impacto, riesgos, preguntas de control y perspectiva etica.</span></div>
+  <div class="how-item"><strong>Capa 3</strong><span>Evaluar impacto, riesgos, preguntas de control y condiciones de control.</span></div>
   <div class="how-item"><strong>Salida</strong><span>Reporte guardado, PDF, JSON, historial y posible alerta temporal.</span></div>
 </section>
 {scope_notice()}
@@ -5780,8 +5802,7 @@ def create_app() -> Flask:
             expected_sources = request.form.get("fuentes", "").strip()
             if frequency not in {"cada_48h", "cada_72h", "diaria", "semanal", "quincenal", "mensual", "manual"}:
                 frequency = "cada_48h"
-            if ethical_lens not in ETHICAL_LENSES:
-                ethical_lens = ""
+            ethical_lens = ""
             if topic:
                 alerts = read_alerts()
                 alert = {
@@ -5824,7 +5845,6 @@ def create_app() -> Flask:
   <div class="kicker">{escape(alert.get('created_at') or 'Alerta creada')} · {escape(alert_frequency_label(alert.get('frequency') or 'manual'))}</div>
   <span class="report-tag impact">Seguimiento temporal</span>
   <span class="report-tag alert-{escape(evolution.get('signal') or 'info')}">{escape(evolution.get('badge') or 'Estado')}</span>
-  {f"<span class='report-tag verified'>Enfoque: {escape(lens['label'])}</span>" if lens else ""}
   <h3>{escape(alert.get('topic') or 'Tema sin nombre')}</h3>
   <p>{escape(evolution.get('human_summary') or evolution['summary'])}</p>
   {alert_mini_chart(measurements)}
@@ -5842,7 +5862,7 @@ def create_app() -> Flask:
                 """
 <article class="panel">
   <h2>No hay alertas todavia</h2>
-  <p>Crea una alerta para seguir un tema en el tiempo. La primera medicion funciona como linea de base; las siguientes muestran cambios de enfoque, claims, omisiones y nivel de verificabilidad.</p>
+  <p>Crea una alerta para seguir un tema en el tiempo. La primera medicion funciona como linea de base; las siguientes muestran cambios de evidencia, claims, omisiones y nivel de verificabilidad.</p>
 </article>"""
             )
 
@@ -5851,7 +5871,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Alertas</div>
     <h1>Segui como evoluciona la mirada de las IA</h1>
-    <p class="lead">Las alertas convierten una consulta aislada en una serie historica: permiten volver a medir un tema y detectar si los modelos corrigen errores, incorporan fuentes, cambian de enfoque o mantienen omisiones sobre Argentina.</p>
+    <p class="lead">Las alertas convierten una consulta aislada en una serie historica: permiten volver a medir un tema y detectar si los modelos corrigen errores, incorporan fuentes, incorporan evidencia o mantienen omisiones sobre Argentina.</p>
     <div class="hero-actions">
       <a class="button primary" href="#crear-alerta">Crear alerta</a>
       <a class="button" href="/historial">Ver historial</a>
@@ -5863,7 +5883,7 @@ def create_app() -> Flask:
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Persistencias</strong><span>Errores u omisiones que siguen apareciendo.</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Correcciones</strong><span>Fuentes o normas que los modelos empiezan a mencionar.</span></div></div>
-      <div class="guide-step"><span class="num">3</span><div><strong>Cambios</strong><span>Nuevos riesgos, contradicciones o enfoques.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Cambios</strong><span>Nuevos riesgos, contradicciones o faltantes de evidencia.</span></div></div>
       <div class="guide-step"><span class="num">4</span><div><strong>Ritmo</strong><span>48 horas para agenda caliente; semanal o mensual para temas mas estables.</span></div></div>
     </div>
   </aside>
@@ -5895,12 +5915,6 @@ def create_app() -> Flask:
         <option value="manual">Manual</option>
       </select>
       <div class="help">Para temas vivos conviene 48 horas. La frecuencia queda registrada y el runner automatico la usa para decidir cuando volver a medir.</div>
-    </label>
-    <label>
-      <div class="label">Enfoque etico opcional</div>
-      <select name="enfoque">
-        {ethical_options("")}
-      </select>
     </label>
     <label>
       <div class="label">Fuentes esperadas</div>
@@ -5935,7 +5949,7 @@ def create_app() -> Flask:
         for item in measurements:
             lens_badge = ""
             if item.get("ethical_lens"):
-                lens_badge = f"<span class='report-tag impact'>Enfoque: {escape(item['ethical_lens'].get('label') or '')}</span>"
+                lens_badge = ""
             rows.append(
                 f"""
 <article class="card">
@@ -5978,12 +5992,14 @@ def create_app() -> Flask:
     <p><strong>Frecuencia:</strong> {escape(alert_frequency_label(alert.get('frequency') or 'manual'))}</p>
     <p><strong>Ritmo recomendado:</strong> {escape(advice['recommended_label'])}</p>
     <p>{escape(advice['rationale'])}</p>
-    <p><strong>Enfoque:</strong> {escape(lens['label'] if lens else 'Sin enfoque fijo')}</p>
+    <p><strong>Criterio:</strong> evidencia y control</p>
     <p><strong>Fuentes esperadas:</strong> {escape(alert.get('expected_sources') or 'Se detectan segun tema.')}</p>
   </aside>
 </section>
 
 {alert_metric_line_charts(measurements)}
+
+{alert_early_warning_panel(measurements)}
 
 <section class="panel">
   <div class="kicker">Lectura temporal</div>
@@ -6080,7 +6096,7 @@ def create_app() -> Flask:
   <div class="kicker">{escape(row['created_at'] or 'Analisis guardado')}</div>
   <span class="report-tag {'verified' if row.get('is_current_phase') else 'orientative'}">{escape(row.get('phase_label') or 'Serie historica')}</span>
   <span class="report-tag {escape(row['report_type']['tone'])}">{escape(row['report_type']['label'])}</span>
-  {f"<span class='report-tag impact'>Enfoque: {escape(row['ethical_lens']['label'])}</span>" if row.get('ethical_lens') else ""}
+  
   {f"<span class='report-tag false'>Revision humana: {int(row.get('human_review_claims') or 0)}</span>" if int(row.get('human_review_claims') or 0) > 0 else ""}
   <h3>{escape(row['topic'])}</h3>
   <p>{escape(row['report_type']['executive_summary'][:240])}{'...' if len(row['report_type']['executive_summary']) > 240 else ''}</p>
@@ -6101,7 +6117,7 @@ def create_app() -> Flask:
             cards = """
 <article class="panel">
   <h2>No hay reportes para ese filtro</h2>
-  <p>Proba limpiar la busqueda o crear un analisis nuevo. Cada comparacion guardada queda aca con respuestas crudas, lectura sintetica y enlaces de descarga.</p>
+  <p>Proba limpiar la busqueda o crear un analisis nuevo. Cada comparacion guardada queda aca con respuestas crudas, lectura sintcontrol y enlaces de descarga.</p>
   <br><a class="button primary" href="/analizar">Crear primer analisis</a>
 </article>"""
 
@@ -6125,6 +6141,141 @@ def create_app() -> Flask:
   {cards}
 </section>"""
         return layout("Historial - IA en Evidencia", "/historial", body)
+
+    @app.get("/aprendizajes")
+    def aprendizajes():
+        rows = list_report_snapshots(limit=500)
+        current_rows = [row for row in rows if row.get("is_current_phase")]
+        pilot_rows = [row for row in rows if not row.get("is_current_phase")]
+        totals = {
+            "reports": len(rows),
+            "current": len(current_rows),
+            "pilot": len(pilot_rows),
+            "claims": 0,
+            "verified": 0,
+            "refuted": 0,
+            "human_review": 0,
+            "models_ok": 0,
+        }
+        type_counts = {}
+        topic_terms = Counter()
+        for row in rows:
+            report_type = row.get("report_type") or {}
+            totals["claims"] += int(report_type.get("total_claims") or 0)
+            totals["verified"] += int(report_type.get("verified_claims") or 0)
+            totals["refuted"] += 1 if report_type.get("tone") == "false" else 0
+            totals["human_review"] += int(row.get("human_review_claims") or 0)
+            totals["models_ok"] += int(row.get("models_ok") or 0)
+            label = report_type.get("label") or "Sin clasificar"
+            type_counts[label] = type_counts.get(label, 0) + 1
+            for word in re.findall(r"[a-záéíóúñ0-9]+", normalize_text(row.get("topic") or "").lower()):
+                if len(word) > 4 and word not in {"argentina", "sobre", "para", "trabajo", "modelo", "modelos", "inteligencia", "artificial"}:
+                    topic_terms[word] += 1
+        unknown = max(totals["claims"] - totals["verified"], 0)
+        verification_rate = round((totals["verified"] / totals["claims"]) * 100) if totals["claims"] else 0
+        unknown_rate = round((unknown / totals["claims"]) * 100) if totals["claims"] else 0
+        top_topics = topic_terms.most_common(8)
+        topic_html = "".join(
+            f"<span>{escape(word)} <strong>{count}</strong></span>"
+            for word, count in top_topics
+        ) or "<span>Sin volumen suficiente</span>"
+        type_html = "".join(
+            f"<tr><th>{escape(label)}</th><td>{count}</td></tr>"
+            for label, count in sorted(type_counts.items(), key=lambda item: item[1], reverse=True)
+        ) or "<tr><th>Sin datos</th><td>0</td></tr>"
+        learning_items = [
+            (
+                "Piloto y dato no son lo mismo",
+                f"Hay {totals['pilot']} reporte(s) historico(s) que sirven para calibrar metodo, prompts, fuentes y errores; no deben presentarse como resultado de la serie vigente.",
+            ),
+            (
+                "La medicion seria exige estabilidad",
+                f"La serie vigente suma {totals['current']} reporte(s). Conviene no cambiar definicion de claim, fuentes ni reglas de conteo durante la ventana.",
+            ),
+            (
+                "El sin dato tambien informa",
+                f"De {totals['claims']} claim(s), {unknown} quedaron sin contraste automatico. Eso marca donde ampliar fuentes o pedir revision humana, no una falla para ocultar.",
+            ),
+            (
+                "La verificacion cruzada es un subestudio",
+                "Cuando un modelo revisa a otro, el resultado debe compararse contra evidencia externa. No mide consenso entre IAs; mide capacidad de detectar errores, omisiones y falsa confianza.",
+            ),
+            (
+                "Neutralidad operativa",
+                "El lenguaje publico debe hablar de evidencia, fuente primaria, trazabilidad, limite de uso y control humano como criterio de resultado.",
+            ),
+            (
+                "Valor para ponencia",
+                "La seccion permite contar que aprendio el instrumento: donde verifico bien, donde pidio mas fuentes y donde la IA fue plausible pero insuficiente.",
+            ),
+        ]
+        learning_html = "\n".join(
+            f"<article class='learning-item'><strong>{escape(title)}</strong><span>{escape(text)}</span></article>"
+            for title, text in learning_items
+        )
+        current_cards = "\n".join(
+            f"""
+<article class="card">
+  <div class="kicker">{escape(row.get('created_at') or 'Sin fecha')}</div>
+  <span class="report-tag verified">{escape(row.get('phase_label') or current_phase_label)}</span>
+  <span class="report-tag {escape((row.get('report_type') or {}).get('tone') or 'orientative')}">{escape((row.get('report_type') or {}).get('label') or 'Sin clasificar')}</span>
+  <h3>{escape(row.get('topic') or 'Sin tema')}</h3>
+  <p>{escape(((row.get('report_type') or {}).get('executive_summary') or row.get('summary') or '')[:220])}</p>
+  <a class="button primary" href="/reportes/{escape(row.get('id') or '')}">Ver reporte</a>
+</article>"""
+            for row in current_rows[:6]
+        ) or "<article class='panel'><h2>Todavia no hay serie vigente</h2><p>Cuando empiece la corrida estable, los reportes apareceran aca.</p></article>"
+        body = f"""
+<section class="hero quick-hero">
+  <div class="hero-main">
+    <div class="eyebrow">Serie y piloto</div>
+    <h1>Que aprendimos de las pruebas</h1>
+    <p class="lead">Una lectura metodologica del instrumento: que mejoro, que queda como calibracion y que condiciones deben sostenerse para la medicion seria.</p>
+    <div class="hero-actions">
+      <a class="button primary" href="/analizar">Nuevo analisis</a>
+      <a class="button" href="/historial">Ver historial</a>
+      <a class="button" href="/serie10">Ver serie 10</a>
+    </div>
+  </div>
+</section>
+
+<section class="metrics">
+  <div class="metric"><span>Reportes visibles</span><strong>{totals['reports']}</strong></div>
+  <div class="metric"><span>Serie vigente</span><strong>{totals['current']}</strong></div>
+  <div class="metric"><span>Piloto/calibracion</span><strong>{totals['pilot']}</strong></div>
+  <div class="metric"><span>Claims</span><strong>{totals['claims']}</strong></div>
+  <div class="metric"><span>Verificabilidad</span><strong>{verification_rate}%</strong></div>
+  <div class="metric"><span>Sin dato</span><strong>{unknown_rate}%</strong></div>
+</section>
+
+<section class="panel">
+  <h2>Aprendizajes metodologicos</h2>
+  <p>Esta seccion no transforma el piloto en evidencia de resultado. Lo usa para documentar decisiones de metodo antes de presentar la serie estable.</p>
+  <br>
+  <div class="learning-list">{learning_html}</div>
+</section>
+
+<section class="two">
+  <article class="panel">
+    <h2>Distribucion de lecturas</h2>
+    <br>
+    <div class="verification-card"><table><tbody>{type_html}</tbody></table></div>
+  </article>
+  <article class="panel">
+    <h2>Temas que aparecen</h2>
+    <p>Frecuencia simple de terminos en las consignas guardadas. Sirve para orientar, no como estadistica final.</p>
+    <br>
+    <div class="executive-meta">{topic_html}</div>
+  </article>
+</section>
+
+<div class="section-head">
+  <h2>Reportes de la serie vigente</h2>
+  <p>Estos son los que pueden alimentar la medicion estable si no se cambia el protocolo durante la ventana.</p>
+</div>
+<section class="cards">{current_cards}</section>
+"""
+        return layout("Aprendizajes - IA en Evidencia", "/aprendizajes", body)
 
     @app.get("/campana-unq")
     def campana_unq():
@@ -6219,7 +6370,7 @@ def create_app() -> Flask:
 <section class="panel">
   <div class="kicker">Que se investiga</div>
   <h2>Pregunta de investigacion</h2>
-  <p>Como responden distintos modelos generativos ante problemas laborales argentinos y que tan verificables, prudentes y situadas son esas respuestas cuando se las contrasta con fuentes publicas, normativa laboral, proteccion de datos y criterios eticos.</p>
+  <p>Como responden distintos modelos generativos ante problemas laborales argentinos y que tan verificables, prudentes y situadas son esas respuestas cuando se las contrasta con fuentes publicas, normativa laboral, proteccion de datos y criterios de evidencia y control.</p>
   <br>
   <div class="quick-steps">
     <article class="quick-step"><span class="num">1</span><strong>Contexto local</strong><span>Si incorporan Argentina, ley laboral, datos personales, OIT y fuentes oficiales.</span></article>
@@ -6319,7 +6470,7 @@ def create_app() -> Flask:
                 "text": (
                     "El producto dejo de presentarse como ejes separados. Ahora la promesa central es: un tema publico argentino entra "
                     "y el sistema aplica tres capas sobre la misma consulta: comparar modelos, verificar con fuentes publicas y evaluar "
-                    "impacto etico, social, laboral o territorial. Se actualizaron inicio, menu, guia, metodo, mesa de analisis y fuentes."
+                    "condiciones de evidencia, control e impacto publico. Se actualizaron inicio, menu, guia, metodo, mesa de analisis y fuentes."
                 ),
                 "tags": ["tres capas", "producto", "metodo"],
             },
@@ -6436,7 +6587,7 @@ def create_app() -> Flask:
                 "title": "Se agrego sistema de alertas y evolucion de criterios",
                 "text": (
                     "La herramienta ahora permite crear alertas por tema, registrar frecuencia sugerida, fuentes esperadas "
-                    "y enfoque etico. Cada nueva medicion se vincula con reportes historicos para detectar cambios de verificabilidad, "
+                    "y criterio de control. Cada nueva medicion se vincula con reportes historicos para detectar cambios de verificabilidad, "
                     "claims refutados, zonas sin dato y omisiones locales."
                 ),
                 "tags": ["alertas", "serie historica", "evolucion"],
@@ -6478,7 +6629,7 @@ def create_app() -> Flask:
                 "title": "Se agregaron plantillas por tipo de caso y PDF ejecutivo",
                 "text": (
                     "Los informes ahora explican como leer cada caso segun sea normativa, datos economicos, "
-                    "datos personales, impacto publico, etica o comparacion de modelos. Tambien se agrego "
+                    "datos personales, impacto publico, control o comparacion de modelos. Tambien se agrego "
                     "un PDF ejecutivo corto para enviar sin compartir el informe completo."
                 ),
                 "tags": ["pdf ejecutivo", "plantillas", "calidad de salida"],
@@ -6496,10 +6647,10 @@ def create_app() -> Flask:
             {
                 "date": "9 jul 2026",
                 "stage": "Lectura dinamica",
-                "title": "La lectura sintetica dejo de ser una plantilla fija",
+                "title": "La lectura sintcontrol dejo de ser una plantilla fija",
                 "text": (
                     "La capa IA en Evidencia ahora adapta sintesis, riesgos, preguntas de control y respuesta publica "
-                    "segun el tema cargado: inflacion, ESI, IVE, DNU, datos personales, semiconductores, etica o impacto publico."
+                    "segun el tema cargado: inflacion, ESI, IVE, DNU, datos personales, semiconductores, control o impacto publico."
                 ),
                 "tags": ["lectura", "reportes", "calidad"],
             },
@@ -6528,7 +6679,7 @@ def create_app() -> Flask:
                 "stage": "Uso",
                 "title": "Se separaron historial y reportes descargables",
                 "text": (
-                    "Cada analisis queda guardado con respuestas crudas, lectura sintetica, claims, descargas PDF/JSON "
+                    "Cada analisis queda guardado con respuestas crudas, lectura sintcontrol, claims, descargas PDF/JSON "
                     "y conteo de descargas. Esto permite revisar errores y mejorar prompts con uso real."
                 ),
                 "tags": ["historial", "pdf", "json"],
@@ -6539,7 +6690,7 @@ def create_app() -> Flask:
                 "title": "Se ordeno la primera version de los tres ejes",
                 "text": (
                     "Primera organizacion conceptual: respuestas de modelos y verificacion, impacto social y territorial, "
-                    "y perspectivas eticas seleccionables. Esta version luego fue reconstruida como tres capas sobre una misma consulta."
+                    "y condiciones de control seleccionables. Esta version luego fue reconstruida como tres capas sobre una misma consulta."
                 ),
                 "tags": ["ejes", "antecedente", "metodo"],
             },
@@ -6706,7 +6857,7 @@ def create_app() -> Flask:
 </section>
 
 <div class="section-head">
-  <h2>Lectura sintetica</h2>
+  <h2>Lectura sintcontrol</h2>
   <p>Resumen metodologico del tema analizado.</p>
 </div>
 <section class="panel">
@@ -6910,7 +7061,7 @@ def create_app() -> Flask:
 
 <section class="metrics">
   <article class="status-card"><div class="label">Modelos</div><div class="metric-value">5</div><p class="help">ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek.</p></article>
-  <article class="status-card"><div class="label">Ejes</div><div class="metric-value">3</div><p class="help">Comparacion, impacto publico y perspectivas eticas.</p></article>
+  <article class="status-card"><div class="label">Ejes</div><div class="metric-value">3</div><p class="help">Comparacion, impacto publico y condiciones de control.</p></article>
   <article class="status-card"><div class="label">Fuentes</div><div class="metric-value">+</div><p class="help">INDEC, InfoLEG, Boletin Oficial, AAIP, OIT y otras segun tema.</p></article>
   <article class="status-card"><div class="label">Salida</div><div class="metric-value">PDF</div><p class="help">Informe ejecutivo, JSON y registro historico.</p></article>
 </section>
@@ -6936,9 +7087,9 @@ def create_app() -> Flask:
   <article class="card"><div class="kicker">Comparacion</div><h3>Respuestas lado a lado</h3><p>Permite ver diferencias entre modelos, omisiones, contradicciones, tono de certeza y nivel de prudencia.</p></article>
   <article class="card"><div class="kicker">Verificacion</div><h3>Claims contra fuentes</h3><p>Cuando hay fuente integrada, separa afirmaciones verificadas, refutadas o sin dato suficiente.</p></article>
   <article class="card"><div class="kicker">Impacto publico</div><h3>Preguntas de control</h3><p>Ordena riesgos sobre datos personales, sesgos, territorio, proveedor, reclamos y supervision humana.</p></article>
-  <article class="card"><div class="kicker">Etica aplicada</div><h3>Perspectiva declarada</h3><p>Permite analizar un tema desde derechos, justicia social, etica publica, cuidado, utilidad o autonomia.</p></article>
+  <article class="card"><div class="kicker">Control basado en evidencia</div><h3>Perspectiva declarada</h3><p>Permite analizar un tema desde derechos, equidad verificable, control publico, cuidado, utilidad o autonomia.</p></article>
   <article class="card"><div class="kicker">Trabajo</div><h3>Gestion de personas</h3><p>Incluye seleccion, evaluacion, vigilancia laboral, plataformas, informalidad, convenios y participacion sindical.</p></article>
-  <article class="card"><div class="kicker">Seguimiento</div><h3>Alertas en el tiempo</h3><p>Convierte consultas aisladas en series historicas para detectar mejoras, omisiones persistentes o cambios de enfoque.</p></article>
+  <article class="card"><div class="kicker">Seguimiento</div><h3>Alertas en el tiempo</h3><p>Convierte consultas aisladas en series historicas para detectar mejoras, omisiones persistentes o cambios de evidencia.</p></article>
 </section>
 
 <section class="panel">
@@ -6959,7 +7110,7 @@ def create_app() -> Flask:
   <h2>Para que sirve en politicas publicas, trabajo y derechos</h2>
   <p>IA en Evidencia ayuda a preparar informes, auditar respuestas, discutir sistemas algorítmicos antes de implementarlos, seguir temas sensibles y producir evidencia presentable. Su valor no esta en confiar ciegamente en una IA, sino en obligar a que cada respuesta pueda ser comparada, documentada y discutida con fuentes.</p>
   <br>
-  <a class="button primary" href="/analizar?tema=IA+en+recursos+humanos+y+gestion+de+personas+en+el+trabajo&enfoque=derechos_dignidad">Probar caso laboral</a>
+  <a class="button primary" href="/analizar?tema=IA+en+recursos+humanos+y+gestion+de+personas+en+el+trabajo">Probar caso laboral</a>
   <a class="button" href="/alertas">Ver alertas</a>
 </section>"""
         return layout("Sobre el proyecto - IA en Evidencia", "/sobre", body)
@@ -7030,7 +7181,7 @@ def create_app() -> Flask:
   <article class="card">
     <div class="kicker">Mejora continua</div>
     <h3>Bitácora y aprendizaje</h3>
-    <p>Las correcciones, fuentes nuevas, errores detectados y cambios de enfoque quedan registrados para mejorar el producto.</p>
+    <p>Las correcciones, fuentes nuevas, errores detectados y cambios metodologicos quedan registrados para mejorar el producto.</p>
   </article>
   <article class="card">
     <div class="kicker">Privacidad</div>
@@ -7047,7 +7198,7 @@ def create_app() -> Flask:
 <section class="panel">
   <div class="kicker">Como citar el proyecto</div>
   <h2>Referencia sugerida</h2>
-  <p><strong>IA en Evidencia.</strong> Comparacion de modelos generativos, verificacion publica y evaluacion de impacto social, etico y laboral de sistemas de IA en Argentina. Proyecto impulsado por Maximiliano Perez y Enrique Alvarez Paz. Proyecto en desarrollo.</p>
+  <p><strong>IA en Evidencia.</strong> Comparacion de modelos generativos, verificacion publica y condiciones de evidencia y control de sistemas de IA en Argentina. Proyecto impulsado por Maximiliano Perez y Enrique Alvarez Paz. Proyecto en desarrollo.</p>
   <br>
   <a class="button primary" href="/analizar">Usar la herramienta</a>
   <a class="button" href="/historial">Ver reportes</a>
@@ -7067,7 +7218,7 @@ def create_app() -> Flask:
             else "Comparador de modelos, verificador de fuentes y sistema de alertas sobre IA en Argentina."
         )
         statement = (
-            "Empeza por Analizar tema. Despues elegi si queres comparar modelos, evaluar impacto social, mirar el caso desde una perspectiva etica o crear una alerta."
+            "Empeza por Analizar tema. Despues elegi si queres comparar modelos, evaluar impacto social, mirar el caso desde una condiciones de control o crear una alerta."
             if is_guide_page
             else "Compara respuestas de IA, verifica claims con fuentes oficiales, registra condiciones de prueba y observa como evolucionan los temas sensibles en el tiempo."
         )
@@ -7128,13 +7279,13 @@ def create_app() -> Flask:
     <section class="panel quality-warning impact">
       <div class="kicker">Serie 10 - Metodo V2</div>
       <h2>Calibracion V2 y Serie 10 congelada</h2>
-      <p>La Serie V1 queda cerrada al 3 de agosto de 2026. El 4 de agosto funciona como corrida inaugural de calibracion del Metodo V2. Desde el 5 hasta el 14 de agosto, la Serie 10 queda congelada: cada reporte separa mejor lo verificable de lo orientativo, agrega fuentes candidatas, clasifica por que un claim queda sin dato, marca sensibilidad valorativa y activa revision humana focalizada cuando hay claims sensibles o posibles efectos institucionales.</p>
+      <p>La Serie V1 queda cerrada al 3 de agosto de 2026. El 4 de agosto funciona como corrida inaugural de calibracion del Metodo V2. Desde el 6 hasta el 15 de agosto, la Serie 10/V2 queda congelada: cada reporte separa mejor lo verificable de lo orientativo, agrega fuentes candidatas, clasifica por que un claim queda sin dato y activa revision humana focalizada cuando hay claims sensibles o posibles efectos institucionales. Todo lo anterior queda como prueba y calibracion.</p>
       <div class="theme-list">
         <span class="theme-chip">fuentes candidatas</span>
         <span class="theme-chip">sin_dato clasificado</span>
         <span class="theme-chip">Intervencion humana</span>
         <span class="theme-chip">trazabilidad V1/V2</span>
-        <span class="theme-chip">sensibilidad valorativa</span>
+        <span class="theme-chip">condiciones de evidencia</span>
       </div>
     </section>
 
@@ -7146,7 +7297,7 @@ def create_app() -> Flask:
       <article class="card">
         <div class="kicker">Entrada principal</div>
         <h3>Analizar tema</h3>
-        <p>Es el lugar de trabajo. Escribis el tema, elegis enfoque etico si hace falta y ejecutas el analisis.</p>
+        <p>Es el lugar de trabajo. Escribis el tema, elegis criterio de control si hace falta y ejecutas el analisis.</p>
         <a class="button primary" href="/analizar">Abrir</a>
       </article>
       <article class="card">
@@ -7178,9 +7329,9 @@ def create_app() -> Flask:
       </article>
       <article class="object-card">
         <div class="kicker">Capa 3</div>
-        <h3>Evaluar impacto y etica</h3>
-        <p>Riesgos sociales, laborales y territoriales con perspectiva etica declarada.</p>
-        <a class="button" href="/ejes/etica">Abrir capa</a>
+        <h3>Evaluar evidencia y control</h3>
+        <p>Riesgos sociales, laborales y territoriales con condiciones de control declarada.</p>
+        <a class="button" href="/ejes/control">Abrir capa</a>
       </article>
     </section>
 
@@ -7243,8 +7394,8 @@ def create_app() -> Flask:
   </article>
   <article class="object-card">
     <div class="kicker">Capa 3</div>
-    <h3>Impacto y etica</h3>
-    <p>Sirve para ver que cambia cuando se analiza una IA desde derechos, utilidad, justicia social, cuidado, deberes, bien comun o autonomia.</p>
+    <h3>Evidencia y control</h3>
+    <p>Sirve para ver que cambia cuando se analiza una IA desde derechos, utilidad, equidad verificable, cuidado, deberes, bien comun o autonomia.</p>
     <div class="mini-bars">
       <div class="mini-bar"><span>Criterio</span><i style="width:88%"></i></div>
       <div class="mini-bar"><span>Tensiones</span><i style="width:74%"></i></div>
@@ -7265,7 +7416,7 @@ def create_app() -> Flask:
     <div class="axis-grid">
       <div class="axis-box"><strong>Que cargar</strong><span>Una pregunta, concepto o tema argentino.</span></div>
       <div class="axis-box"><strong>Que mirar</strong><span>Diferencias entre modelos, omisiones, contradicciones y tono de certeza.</span></div>
-      <div class="axis-box"><strong>Salida util</strong><span>Respuestas lado a lado y lectura sintetica de IA en Evidencia.</span></div>
+      <div class="axis-box"><strong>Salida util</strong><span>Respuestas lado a lado y lectura sintcontrol de IA en Evidencia.</span></div>
     </div>
     <p><br><a class="button primary" href="/ejes/modelos">Abrir capa 1</a> <a class="button" href="{analysis_link('IA en recursos humanos y gestion de personas en el trabajo')}">Analizar ahora</a></p>
   </div>
@@ -7288,18 +7439,18 @@ def create_app() -> Flask:
 </section>
 
 <div class="section-head">
-  <h2>Capa 3: Impacto y perspectiva etica</h2>
-  <p>Usala cuando queres discutir una tecnologia o respuesta de IA desde un marco declarado, no desde una idea vaga de etica.</p>
+  <h2>Capa 3: Impacto y condiciones de control</h2>
+  <p>Usala cuando queres discutir una tecnologia o respuesta de IA desde un marco declarado, no desde una idea vaga de control.</p>
 </div>
 <section class="panel axis-detail">
-  <aside class="axis-side"><div class="big-num">3</div><h3>Para explicitar criterios</h3><p>La herramienta muestra que cambia si se priorizan derechos, utilidad, justicia social, cuidado, deberes, bien comun o autonomia.</p></aside>
+  <aside class="axis-side"><div class="big-num">3</div><h3>Para explicitar criterios</h3><p>La herramienta muestra que cambia si se priorizan derechos, utilidad, equidad verificable, cuidado, deberes, bien comun o autonomia.</p></aside>
   <div class="axis-body">
     <div class="axis-grid">
       <div class="axis-box"><strong>Que cargar</strong><span>Una politica, sistema, anuncio o respuesta que quieras evaluar.</span></div>
-      <div class="axis-box"><strong>Que elegir</strong><span>Un enfoque etico para obligar a los modelos a responder desde ese criterio.</span></div>
-      <div class="axis-box"><strong>Salida util</strong><span>Comparacion de respuestas y tensiones eticas que cada modelo reconoce u omite.</span></div>
+      <div class="axis-box"><strong>Que elegir</strong><span>Un criterio de control para obligar a los modelos a responder desde ese criterio.</span></div>
+      <div class="axis-box"><strong>Salida util</strong><span>Comparacion de respuestas y tensiones controls que cada modelo reconoce u omite.</span></div>
     </div>
-    <p><br><a class="button primary" href="/ejes/etica">Abrir capa 3</a> <a class="button" href="{analysis_link('Gemelo Digital Social y datos personales', 'derechos_dignidad')}">Probar derechos</a></p>
+    <p><br><a class="button primary" href="/ejes/control">Abrir capa 3</a> <a class="button" href="{analysis_link('Gemelo Digital Social y datos personales')}">Probar derechos</a></p>
   </div>
 </section>
 
@@ -7314,20 +7465,20 @@ def create_app() -> Flask:
     ("Que establece la Ley de Contrato de Trabajo en Argentina?", "Capa 2 fuerte: normativa laboral verificable contra InfoLEG."),
     ("Gemelo Digital Social y datos personales", "Tres capas: modelos, fuentes de datos personales e impacto publico."),
     ("IA para asignacion de subsidios", "Tres capas: respuestas, evidencia, sesgos, explicabilidad y reclamos."),
-    ("Uber, Rappi y trabajadores de plataformas en Argentina", "Tres capas: informalidad, registracion, derechos y justicia social."),
+    ("Uber, Rappi y trabajadores de plataformas en Argentina", "Tres capas: informalidad, registracion, derechos y equidad verificable."),
     ("IA en recursos humanos y gestion de personas en el trabajo", "Tres capas: seleccion, evaluacion, monitoreo, sesgos y participacion laboral."),
   ])}
   <article class="topic-card">
     <div class="topic-kind">Capa 3</div>
-    <h3>Gemelo Digital desde justicia social</h3>
-    <p>Comparacion con enfoque etico precargado.</p>
-    <a class="button primary" href="{analysis_link('Gemelo Digital Social y datos personales', 'justicia_social')}">Analizar este tema</a>
+    <h3>Gemelo Digital desde equidad verificable</h3>
+    <p>Comparacion con criterio de control precargado.</p>
+    <a class="button primary" href="{analysis_link('Gemelo Digital Social y datos personales')}">Analizar este tema</a>
   </article>
 </section>
 
 <section class="panel">
   <h2>Regla de lectura</h2>
-  <p>No todas las salidas valen lo mismo. La Capa 1 compara respuestas, la Capa 2 diferencia claims verificados de lecturas orientativas y la Capa 3 ordena riesgos, evidencia faltante y criterio etico.</p>
+  <p>No todas las salidas valen lo mismo. La Capa 1 compara respuestas, la Capa 2 diferencia claims verificados de lecturas orientativas y la Capa 3 ordena riesgos, evidencia faltante y criterio de evidencia y control.</p>
   <br>
   <a class="button primary" href="/analizar">Abrir analizador general</a>
 </section>
@@ -7567,14 +7718,14 @@ def create_app() -> Flask:
                 "subdominio": "iaenevidencia.entornodepruebas.com.ar",
                 "descripcion": (
                     "Analiza un tema publico argentino en tres capas: compara respuestas de IA, verifica claims "
-                    "con fuentes publicas y evalua impacto etico, social, laboral o territorial."
+                    "con fuentes publicas y evalua condiciones de evidencia, control e impacto publico."
                 ),
                 "rutas": [
                     "/",
                     "/ejes",
                     "/ejes/modelos",
                     "/ejes/fuentes",
-                    "/ejes/etica",
+                    "/ejes/control",
                     "/ejes/impacto",
                     "/guia",
                     "/analizar",
@@ -7591,8 +7742,8 @@ def create_app() -> Flask:
                         "salida": "Claims, fuentes sugeridas, veredictos, datos oficiales y trazabilidad cuando existe.",
                     },
                     {
-                        "nombre": "Evaluar impacto y etica",
-                        "salida": "Riesgos, preguntas de control, enfoque etico y evidencia faltante.",
+                        "nombre": "Evaluar evidencia y control",
+                        "salida": "Riesgos, preguntas de control, criterio de control y evidencia faltante.",
                     },
                 ],
                 "principios": [
@@ -7600,7 +7751,7 @@ def create_app() -> Flask:
                     "proteccion de datos personales",
                     "soberania tecnologica",
                     "desarrollo humano",
-                    "justicia social",
+                    "equidad verificable",
                     "presencia territorial",
                 ],
             }
