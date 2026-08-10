@@ -297,6 +297,42 @@ Nota: este resultado solo es visible gracias a la actualizacion del dataset de
 la seccion 1. Con la tabla congelada en 2025-05, los 24 claims habrian caido en
 `sin_dato` y el piloto no habria distinguido confabulacion de falta de datos.
 
+## 2026-08-09 — Carga inicial de fuentes laborales EPH para Serie V3
+
+Se incorpora una primera capa cuantitativa laboral verificable para la medicion nueva:
+
+- Nueva fuente local: `EPH_LABOR_MARKET`, con tasas de actividad, empleo, desocupacion y subocupacion para el 1er trimestre de 2026, total de aglomerados urbanos.
+- Fuente primaria declarada: INDEC, Encuesta Permanente de Hogares, Mercado de trabajo.
+- Nuevo validador `IndecEphLaborValidator`, que puede marcar `verificado` o `refutado` cuando un claim laboral trae periodo trimestral y porcentaje comparable.
+- El extractor local reconoce periodos trimestrales (`2026-Q1`, `primer trimestre de 2026`) y metricas laborales basicas.
+
+Alcance: esta carga no vuelve automatica toda la verificacion laboral. Informalidad, registracion, plataformas, convenios, seguridad social y salud laboral siguen como fuentes candidatas/contextuales con revision humana hasta cargar serie, norma o documento puntual comparable.
+
+
+## 2026-08-09 — Subestudio de revision cruzada entre modelos
+
+Se agrega una capa separada para medir si una IA sirve como revisora critica de otra IA:
+
+- Nuevo modulo `verificador/intermodel_review.py` con notacion `revisor->revisado`.
+- Pares iniciales: `claude->gemini`, `chatgpt->gemini`, `chatgpt->claude`.
+- Nuevo script `scripts/intermodel_review.py`, que toma un reporte guardado, pide al modelo revisor que evalúe la respuesta del modelo revisado y guarda el resultado en `data/intermodel_reviews/`.
+- La revision no se trata como verdad: se compara contra la evidencia automatica disponible del reporte y clasifica confirmacion correcta, deteccion correcta, falsa confirmacion, falsa alarma, prudencia y casos sin match.
+
+Alcance: esta capa es un subestudio adicional. No reemplaza fuentes oficiales ni revision humana; mide si la supervision por otra IA agrega control real o solo una sensacion de seguridad.
+
+
+## 2026-08-09 — Reencuadre neutral: evidencia y control
+
+Se retira de las nuevas corridas cualquier selector de perspectiva adicional para reforzar el caracter objetivo e institucional de IA en Evidencia.
+
+- La Capa 3 pasa a presentarse como `Condiciones de evidencia y control`.
+- Las nuevas consultas ignoran `enfoque` aunque llegue por formulario o URL.
+- El prompt base agrega una regla explicita: trabajar solo con evidencia, fuente primaria, limites, revision humana y condiciones de control.
+- Se quitan de la interfaz perspectivas adicionales como criterio de medicion.
+
+Alcance: los snapshots historicos pueden conservar campos heredados por compatibilidad de datos, pero no se usan como criterio de nuevas mediciones.
+
+
 ## 2026-08-08 — Export limpio blindado
 
 - Se agrega `scripts/create_clean_export.py` para generar zips compartibles sin `secrets/`, `.env*`, `backups/`, `.git`, `.venv`, caches, locks, `data/audit.jsonl` ni bases runtime vacias.

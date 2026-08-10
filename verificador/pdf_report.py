@@ -74,7 +74,7 @@ def build_executive_pdf(report: dict) -> bytes:
             ["Tipo de caso", template.get("title") or "Comparacion de modelos"],
             ["Claims", f"{total} detectados / {verified} verificados / {refuted} refutados"],
             ["Uso recomendado", report_type.get("recommended_use") or "Revisar antes de compartir"],
-            ["Enfoque etico", ethical_lens.get("label") or "Sin enfoque especifico"],
+            ["Criterio de control", "Evidencia verificable y fuentes primarias"],
         ],
         col_widths=[42 * mm, 112 * mm],
     ))
@@ -165,7 +165,7 @@ def build_analysis_pdf(report: dict) -> bytes:
         [
             ["Tipo de salida", report_type.get("label") or "Sin clasificar"],
             ["Tipo de caso", template.get("title") or "Comparacion de modelos"],
-            ["Enfoque etico", ethical_lens.get("label") or "Sin enfoque especifico"],
+            ["Criterio de control", "Evidencia verificable y fuentes primarias"],
             ["Uso recomendado", report_type.get("recommended_use") or "Revisar metodologicamente antes de compartir"],
             ["Claims detectados", str(verification.get("total_claims", report_type.get("total_claims", 0)))],
             ["Claims verificados", str(verification.get("verified_claims", report_type.get("verified_claims", 0)))],
@@ -191,16 +191,6 @@ def build_analysis_pdf(report: dict) -> bytes:
     story.append(_learning_table(report, styles))
     story.append(Spacer(1, 10))
 
-    if ethical_lens:
-        story.append(_section_label("PERSPECTIVA ETICA DECLARADA", styles))
-        story.append(Paragraph(
-            _xml(
-                f"{ethical_lens.get('label', 'Enfoque etico')}: "
-                f"{ethical_lens.get('short', 'El analisis fue generado desde un marco etico explicito.')}"
-            ),
-            styles["Body"],
-        ))
-        story.append(Spacer(1, 8))
 
     story.append(_section_label("LECTURA DE IA EN EVIDENCIA", styles))
     story.append(Paragraph(_xml(brief.get("summary") or "Sin sintesis disponible."), styles["Body"]))
@@ -283,7 +273,7 @@ def _cover(styles, topic: str, created_at: str, report_type: dict, ethical_lens:
             [
                 ["Fecha", created_at],
                 ["Tipo", report_type.get("label") or "Sin clasificar"],
-                ["Enfoque etico", ethical_lens.get("label") or "Sin enfoque especifico"],
+                ["Criterio de control", "Evidencia verificable y fuentes primarias"],
                 ["Alcance", "Comparacion de modelos, lectura de riesgos y fuentes de contraste"],
                 ["Uso", "Documento descargable para compartir o enviar"],
             ],

@@ -16,7 +16,7 @@ THEMES = {
     "gobernanza democratica": ["gobernanza", "congreso", "regulacion", "democratica", "participacion"],
     "datos personales": ["datos personales", "informacion sensible", "privacidad", "proteccion de datos"],
     "soberania tecnologica": ["soberania", "corporaciones", "dependencia", "poder global"],
-    "desarrollo humano": ["desarrollo humano", "dignidad", "bien comun", "justicia social", "derechos"],
+    "desarrollo humano": ["desarrollo humano", "derechos", "igualdad ante la ley", "impacto distributivo", "acceso"],
     "gestion publica": ["gestion publica", "politicas publicas", "estado", "programas", "recursos"],
     "territorio": ["territorio", "territorial", "calle", "comunidad", "parajes", "asentamientos"],
     "sesgos y errores": ["sesgo", "sesgos", "errores", "algoritmos", "modelos"],
@@ -79,7 +79,7 @@ THEMES = {
         "algoritmos en el trabajo",
         "personas en el trabajo",
     ],
-    "perspectiva etica": ["etica", "etico", "utilitarista", "deontologica", "cuidado", "bien comun", "autonomia", "dignidad"],
+    "condiciones de control": ["control", "auditoria", "supervision humana", "explicabilidad", "trazabilidad", "derechos"],
 }
 
 
@@ -217,8 +217,8 @@ def _risks_for_themes(themes: list[str]) -> list[str]:
             "Omitir que seleccion, evaluacion de desempeño, productividad o despidos pueden afectar derechos laborales, igualdad y dignidad.",
             "No distinguir asistencia a la decision de decision automatizada sobre trabajadores o postulantes.",
         ])
-    if "perspectiva etica" in themes:
-        risks.append("Presentar una conclusion moral generica sin declarar que enfoque etico se uso ni que tensiones deja afuera.")
+    if "condiciones de control" in themes:
+        risks.append("Presentar una conclusion general sin identificar fuentes, criterios de control, supervision humana y evidencia faltante.")
     if not risks:
         risks = [
             "Respuesta demasiado general sin identificar fuente primaria, fecha, norma o dato verificable.",
@@ -301,10 +301,10 @@ def _summary_for(text: str) -> str:
             "empleo no registrado, informalidad, monotributo, trabajo en plataformas y relacion de dependencia. Para Uber, Rappi y plataformas, "
             "conviene pedir fuente primaria, fallos, proyectos o regulaciones especificas antes de afirmar que existe una regla unica."
         )
-    if any(token in lower for token in ["etica", "etico", "utilitarista", "deontologica", "cuidado", "bien comun", "autonomia"]):
+    if any(token in lower for token in ["control", "auditoria", "supervision humana", "explicabilidad", "trazabilidad"]):
         return (
-            "El tema exige declarar la perspectiva etica usada. No alcanza con decir si una IA es buena o mala: hay que distinguir "
-            "si se priorizan derechos, consecuencias, justicia social, cuidado, deberes, bien comun o autonomia individual."
+            "El tema exige separar condiciones de evidencia y control. No alcanza con una evaluacion general: hay que identificar "
+            "fuentes primarias, datos usados, limites de verificacion, supervision humana y mecanismos de revision."
         )
     return (
         "El tema no queda tratado como una respuesta unica. IA en Evidencia lo ordena como una comparacion entre modelos: "
@@ -355,10 +355,10 @@ def _control_questions(themes: list[str]) -> list[str]:
             "Como se garantiza participacion federal, territorial, academica y social en el diseno?",
             "Que grupos o territorios podrian quedar invisibilizados por promedios o datos incompletos?",
         ])
-    if "perspectiva etica" in themes:
+    if "condiciones de control" in themes:
         questions.extend([
-            "Que enfoque etico se esta usando y que criterios deja afuera?",
-            "La respuesta prioriza derechos, utilidad, justicia social, cuidado, deberes, bien comun o autonomia?",
+            "Que fuente primaria permite contrastar la afirmacion principal?",
+            "Que limite de evidencia, dato faltante o supervision humana exige el caso?",
         ])
     if "relaciones laborales y mercado de trabajo" in themes:
         questions.extend([
@@ -441,10 +441,10 @@ def _public_response(themes: list[str]) -> str:
             "y fallos o proyectos cuando corresponda. Una respuesta util no puede reducir Uber, Rappi o trabajo informal a una definicion general: debe "
             "mostrar que esta verificado, que depende de interpretacion juridica y que evidencia falta pedir."
         )
-    if "perspectiva etica" in themes:
+    if "condiciones de control" in themes:
         return (
-            "Para este caso, el valor no esta en decir si la IA es etica o no, sino en declarar desde que marco se analiza. El reporte debe mostrar "
-            "que cambia si se mira desde derechos, utilidad, justicia social, cuidado, deberes, bien comun o autonomia, y que tensiones omite cada modelo."
+            "Para este caso, el valor esta en separar afirmaciones verificables, fuentes primarias, limites de evidencia y supervision humana. "
+            "El reporte debe mostrar que puede comprobarse, que queda pendiente y que decisiones no conviene tomar sin evidencia adicional."
         )
     return (
         "Para este caso, IA en Evidencia debe funcionar como una mesa de lectura: comparar que dijo cada modelo, separar afirmaciones verificables "
