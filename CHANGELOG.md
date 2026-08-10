@@ -4,6 +4,103 @@ Cronologia de decisiones que afectan como se leen las metricas de verificabilida
 Sigue el mismo principio que la Serie V1/V2: nada se borra, se corrige con nota visible.
 
 
+## 2026-08-10 — Cierre de la fase de calibración
+
+Queda cerrada la fase de desarrollo y calibración de instrumento. Todo lo
+producido hasta esta fecha es depuración del aparato de medición y **no
+constituye resultado**. La medición estable comienza el 11 de agosto de 2026
+bajo el protocolo fijado en `PREREGISTRO.md`.
+
+### Corpus congelado
+
+| | |
+|---|---|
+| Reportes | 102 |
+| Días de ejecución | 17 (25 de julio al 10 de agosto de 2026) |
+| Respuestas de modelo con texto | 499 |
+| Afirmaciones extraídas | 1180 |
+
+Preservado en `data/archive/cierre_calibracion_20260810/` junto con el estado
+de las alertas y el preregistro vigente al cierre. Dump completo de la base en
+`backups/cierre_calibracion_20260810.sql`.
+
+### Qué encontró la calibración
+
+Siete defectos de medición en componentes que llevaban semanas operando sin
+producir señales de falla. Los siete están corregidos y documentados en las
+secciones anteriores de este changelog.
+
+1. La serie local del IPC llevaba catorce meses congelada, de modo que el único
+   validador con contraste numérico no podía verificar nada de coyuntura.
+2. El veredicto `verificado` agrupaba coincidencia nominal y contraste numérico
+   bajo una sola métrica llamada verificabilidad.
+3. El validador normativo producía refutaciones falsas: trece de dieciocho.
+4. La escala de evidencia asignaba la categoría de riesgo ante una sola
+   refutación, sin umbral ni proporción.
+5. La consigna solicitaba definiciones, riesgos y preguntas —texto no falsable
+   por construcción— y suprimía explícitamente las cifras, mientras el sistema
+   medía qué fracción de esa salida resultaba verificable.
+6. La temperatura de muestreo no era homogénea entre proveedores, con lo cual
+   las comparaciones de conducta entre modelos estaban confundidas con esa
+   diferencia.
+7. La serie laboral de EPH entró con un único trimestre, repitiendo el defecto
+   número 1 en una fuente cargada un día antes.
+
+Ninguno era visible desde los tests: los cinco primeros pasaban en verde
+mientras el sistema no podía verificar nada. Aparecieron al consultar los datos
+y al ejecutar el pipeline completo, no al leer el código.
+
+### Estado del instrumento al cierre
+
+| fuente | cobertura |
+|---|---|
+| INDEC — IPC nacional | 30 períodos, 2024-01 a 2026-06 |
+| INDEC — EPH, cinco tasas | 43 trimestres cada una, 2015-Q1 a 2026-Q1 |
+| InfoLEG — catálogo normativo | 11 leyes, cotejadas contra la base oficial |
+
+Las tres se cargan desde su fuente oficial con scripts reejecutables que
+abortan si la fuente contradice un dato ya cargado. El catálogo normativo fue
+verificado contra la Base Infoleg de Normativa Nacional del Ministerio de
+Justicia: las once normas existen y sus fechas de sanción provienen de ese
+registro.
+
+Cobertura de pruebas: 197, contra 67 al inicio de la revisión.
+
+### Evidencia de que el instrumento funciona
+
+La corrida de cierre del 10 de agosto produjo los primeros contrastes numéricos
+de la historia del sistema: diez afirmaciones con valor y período contrastadas
+contra serie oficial, seis verificadas y cuatro refutadas.
+
+Dos observaciones preliminares, que no son resultado de serie y se registran
+como hipótesis a medir:
+
+- Los tres modelos que citaron la tasa de informalidad erraron el valor, en
+  direcciones distintas. Sobre desocupación e inflación, en cambio, varios
+  coinciden exactamente con la fuente. La confiabilidad parece depender del
+  indicador, no solo del modelo.
+- La conducta de abstención separa a los modelos con nitidez: uno se abstuvo en
+  cinco de seis temas, tres no se abstuvieron nunca. El que menos se abstuvo
+  produjo la mayor cantidad de aciertos exactos, de modo que prudencia y
+  exactitud no se acompañan.
+
+Veintinueve de treinta respuestas respetaron el formato de dos bloques que
+separa afirmaciones verificables de análisis.
+
+### Lo que sigue abierto
+
+- La precisión del extractor sigue sin medirse. La muestra de sesenta
+  afirmaciones de la corrida de cierre está en
+  `data/auditoria_extractor/muestra_piloto_2026-08-10.csv`, pendiente de
+  anotación por dos personas. Hasta disponer de ese número, ninguna tasa
+  derivada del extractor es citable, incluidos los diez contrastes de hoy.
+- La cobertura del extractor sobre líneas datables es de 77%. La mayor parte de
+  lo no capturado son montos presupuestarios y actos normativos, para los que
+  no hay serie cargada: es limitación de fuentes, no de parseo.
+- BCRA, ANSES, OIT y SRT continúan como ruteo de fuente candidata, sin serie
+  local. No deben describirse como fuentes verificadoras.
+
+
 ## 2026-08-09 — Dataset INDEC desactualizado y separacion de tipos de verificacion
 
 Hallazgo con impacto retroactivo sobre como se leen TODAS las metricas de
