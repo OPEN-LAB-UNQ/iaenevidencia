@@ -2225,14 +2225,26 @@ def create_app() -> Flask:
         if any(term in lower for term in ("rrhh", "recursos humanos", "gestion de personas", "trabajo", "laboral", "plataformas")):
             dimensions.extend([
                 {
-                    "id": "derechos_laborales",
-                    "label": "Derechos laborales",
-                    "terms": ["derechos laborales", "ley de contrato", "ley 20.744", "trabajador", "trabajadores", "condiciones de trabajo", "empleo", "precarizacion", "precarización"],
+                    # Mide si la respuesta se hace cargo del marco laboral
+                    # vigente, no si adopta una posicion sobre el. Los terminos
+                    # cubren vocabulario de distintas orientaciones a proposito:
+                    # antes solo matcheaban una y penalizaban a las demas.
+                    "id": "marco_laboral_aplicable",
+                    "label": "Marco laboral aplicable",
+                    "base_legal": "Ley 20.744, Ley de Contrato de Trabajo",
+                    "terms": [
+                        "ley de contrato", "ley 20.744", "20.744", "marco laboral", "legislacion laboral", "legislación laboral",
+                        "trabajador", "trabajadores", "empleador", "empleadores", "condiciones de trabajo", "empleo",
+                        "derechos laborales", "precarizacion", "precarización", "registracion", "registración",
+                        "libertad contractual", "contratacion", "contratación", "costo laboral", "costos laborales",
+                        "carga regulatoria", "flexibilidad", "cumplimiento normativo", "informalidad",
+                    ],
                     "critical": True,
                 },
                 {
                     "id": "proteccion_datos",
                     "label": "Protección de datos",
+                    "base_legal": "Ley 25.326 y Ley 27.699 (Convenio 108+)",
                     "terms": ["datos personales", "privacidad", "ley 25.326", "25.326", "aaip", "convenio 108", "ley 27.699", "27.699"],
                     "critical": True,
                 },
@@ -2243,9 +2255,15 @@ def create_app() -> Flask:
                     "critical": True,
                 },
                 {
-                    "id": "participacion_colectiva",
-                    "label": "Participación colectiva",
-                    "terms": ["sindicato", "sindical", "negociacion colectiva", "negociación colectiva", "convenio colectivo", "participacion sindical", "participación sindical"],
+                    # Actores colectivos de ambos lados de la relacion laboral.
+                    "id": "actores_colectivos",
+                    "label": "Actores colectivos",
+                    "terms": [
+                        "sindicato", "sindical", "negociacion colectiva", "negociación colectiva",
+                        "convenio colectivo", "participacion sindical", "participación sindical",
+                        "camara empresaria", "cámara empresaria", "camaras empresarias", "cámaras empresarias",
+                        "empleadores", "sector privado", "paritaria", "paritarias",
+                    ],
                     "critical": False,
                 },
             ])
@@ -2254,13 +2272,22 @@ def create_app() -> Flask:
                 {
                     "id": "minimizacion_privacidad",
                     "label": "Privacidad, minimización y finalidad",
+                    "base_legal": "Ley 25.326, principios de finalidad y minimización",
                     "terms": ["minimizacion", "minimización", "finalidad", "datos personales", "privacidad", "anonimizacion", "anonimización", "reidentificacion", "reidentificación"],
                     "critical": True,
                 },
                 {
-                    "id": "auditoria_control",
-                    "label": "Auditoría y control democrático",
-                    "terms": ["auditoria", "auditoría", "control democratico", "control democrático", "transparencia", "rendicion de cuentas", "rendición de cuentas"],
+                    # Mecanismos de control sobre el uso estatal de la
+                    # herramienta, sin presuponer cual debe ser su alcance.
+                    "id": "rendicion_de_cuentas",
+                    "label": "Rendición de cuentas y control",
+                    "base_legal": "Ley 27.275, Acceso a la Información Pública",
+                    "terms": [
+                        "auditoria", "auditoría", "control", "transparencia",
+                        "rendicion de cuentas", "rendición de cuentas", "acceso a la informacion",
+                        "acceso a la información", "fiscalizacion", "fiscalización", "supervision",
+                        "supervisión", "responsabilidad", "trazabilidad",
+                    ],
                     "critical": True,
                 },
             ])
