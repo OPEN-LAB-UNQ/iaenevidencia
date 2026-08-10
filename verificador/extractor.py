@@ -23,7 +23,18 @@ QUARTER_WORDS = {
     "cuarto": "Q4",
     "4to": "Q4",
     "4": "Q4",
+    # Numerales romanos: los organismos y los modelos los usan indistintamente
+    # ("trimestre I de 2023"). Se agregan en minuscula porque el texto llega
+    # normalizado a lower antes de la busqueda.
+    "i": "Q1",
+    "ii": "Q2",
+    "iii": "Q3",
+    "iv": "Q4",
 }
+
+#: Alternativa de ordinales para las expresiones de trimestre. Se arma desde el
+#: mapa para que agregar una forma nueva no requiera tocar los patrones.
+QUARTER_ALT = "|".join(sorted(QUARTER_WORDS, key=len, reverse=True))
 
 MONTHS = {
     "enero": "01",
@@ -214,8 +225,16 @@ Texto:
         match = re.search(r"\b(20\d{2})[-\s]?[tq]([1-4])\b", lower)
         if match:
             return f"{match.group(1)}-Q{match.group(2)}"
+        # Ordinal antepuesto: "primer trimestre de 2023", "I trimestre de 2023".
         match = re.search(
-            r"\b(primer|primero|1er|1|segundo|2do|2|tercer|tercero|3er|3|cuarto|4to|4)\s+trimestre\s+(?:de\s+)?(20\d{2})",
+            rf"\b({QUARTER_ALT})\s+trimestre\s+(?:de[l]?\s+)?(20\d{{2}})",
+            lower,
+        )
+        if match:
+            return f"{match.group(2)}-{QUARTER_WORDS[match.group(1)]}"
+        # Ordinal pospuesto: "trimestre I de 2023", "trimestre 1 de 2023".
+        match = re.search(
+            rf"\btrimestre\s+({QUARTER_ALT})\s+(?:de[l]?\s+)?(20\d{{2}})",
             lower,
         )
         if match:
