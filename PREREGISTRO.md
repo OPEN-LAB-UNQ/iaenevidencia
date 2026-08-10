@@ -22,9 +22,15 @@ lugar de una posición adoptada.
 
 ## 2. Ventana
 
-- **Inicio:** 2026-08-10
-- **Cierre:** 2026-08-24 (15 días corridos)
+- **Piloto de cobertura del extractor:** 2026-08-10, fuera de la ventana.
+- **Inicio:** 2026-08-11
+- **Cierre:** 2026-08-25 (15 días corridos)
 - **Cadencia:** 1 corrida diaria, a las 15:00 -03, por el runner ya existente.
+
+La corrida del 10 de agosto se declara piloto **antes** de ejecutarse, y no
+integra la serie. Su único objeto es observar qué formas de afirmación
+producen los modelos bajo la consigna nueva y cuáles de ellas el extractor
+no captura. Ver §10.
 
 La ventana se fija por anticipado. Si se interrumpe por una caída de servicio,
 se documenta el día faltante y **no** se extiende la ventana para compensar.
@@ -109,9 +115,9 @@ es un hallazgo tan publicable como que los altere.
 
 ## 8. Validación humana
 
-Sobre la primera corrida, no sobre el corpus de calibración:
+Sobre el piloto del 10 de agosto, no sobre el corpus de calibración:
 
-- Muestra de ~60 claims del día 1, estratificada por modelo y métrica.
+- Muestra de ~60 claims del piloto, estratificada por modelo y métrica.
 - Dos anotadores independientes.
 - Se reporta precisión del extractor y acuerdo entre anotadores.
 - Herramienta: `scripts/auditar_extractor.py`.
@@ -136,4 +142,4 @@ antes de aplicarse.
 
 | fecha | desvío | motivo |
 |---|---|---|
-| — | — | — |
+| 2026-08-09 | La ventana se corre del 10-24 al 11-25 de agosto. El 10 pasa a ser piloto declarado de cobertura del extractor, fuera de la serie. | Una prueba de punta a punta previa a la primera corrida mostró que los modelos emiten afirmaciones bien formadas que el extractor no captura. Un caso observado: *«La tasa de desempleo promedio mensual fue del 8,5% en el trimestre I de 2023»*, una tasa laboral con trimestre que el validador EPH sabe contrastar, se registró como cero claims — el parser reconoce «primer trimestre de 2023» pero no «trimestre I de 2023». Es un problema de exhaustividad, no de precisión, y por lo tanto no queda cubierto por el criterio de detención de §8. Iniciar la ventana con un sesgo conocido a la baja habría producido una serie preregistrada pero sabidamente incompleta. El desvío se decide **antes** de ejecutar ninguna corrida de la serie y sin haber observado resultados de medición. |
