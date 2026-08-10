@@ -83,11 +83,33 @@ definiciones y recomendaciones.
 Solo estas producen acierto o confabulación. Las demás quedan como
 `sin_contraste` y no entran en las tasas.
 
-| fuente | cobertura | serie |
+| fuente | cobertura | qué permite contrastar |
 |---|---|---|
-| INDEC — IPC nacional | 2024-01 a 2026-06 | mensual e interanual |
-| INDEC — EPH mercado de trabajo | 2026-Q1 | actividad, empleo, desocupación, subocupación |
-| InfoLEG — catálogo normativo | 5 leyes | coincidencia nominal, **no numérica** |
+| INDEC — IPC nacional | 2024-01 a 2026-06, 30 períodos | variación mensual e interanual |
+| INDEC — EPH mercado de trabajo | 2015-Q1 a 2026-Q1, 43 trimestres | actividad, empleo, desocupación, subocupación, informalidad |
+| InfoLEG — catálogo normativo | 11 leyes | coincidencia nominal, **no numérica** |
+
+Las tres se cargan desde su fuente oficial mediante scripts reejecutables, que
+abortan si la fuente contradice un dato ya cargado en lugar de sobrescribirlo:
+`update_indec_series.py` y `update_eph_series.py` contra la API de series de
+tiempo de `apis.datos.gob.ar`.
+
+Las once entradas del catálogo normativo fueron cotejadas el 10 de agosto de
+2026 contra la Base Infoleg de Normativa Nacional publicada por el Ministerio
+de Justicia en `datos.jus.gob.ar`: las once existen y sus fechas de sanción
+provienen de ese registro, no de una redacción propia.
+
+**Cobertura por tema.** Los seis temas de §5 bis tienen al menos una fuente
+detrás. Tres admiten contraste numérico —los dos que interrogan series del
+INDEC y el de informalidad— y tres son de contraste nominal normativo.
+
+**Lo que sigue sin fuente cargada.** BCRA, ANSES, OIT, SRT y las demás
+familias figuran en el sistema como ruteo de fuente candidata, sin serie local:
+producen «fuente candidata integrada», no contraste. No debe describírselas
+como fuentes verificadoras. Los valores monetarios —tipo de cambio, montos
+presupuestarios— quedan fuera de alcance de esta ventana: exigirían una regla
+de tolerancia distinta de la fijada en §4, y esa definición no se modifica una
+vez iniciada la medición.
 
 La coincidencia nominal se reporta por separado y **no** se suma a la
 verificabilidad numérica. Confundirlas fue el defecto principal de la Serie V1.

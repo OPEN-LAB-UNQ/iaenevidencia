@@ -316,7 +316,7 @@ INFOLEG_FACTS = [
             "ley 27555",
             "ley 27.555",
         ],
-        "expected": "Ley 27.555, Regimen Legal del Contrato de Teletrabajo, sancionada en 2020.",
+        "expected": "Ley 27.555, Regimen Legal del Contrato de Teletrabajo, sancionada el 2020-07-30 (2020).",
         "source_url": "https://servicios.infoleg.gob.ar/",
     },
     {
@@ -327,7 +327,7 @@ INFOLEG_FACTS = [
             "ley 24557",
             "ley 24.557",
         ],
-        "expected": "Ley 24.557, Riesgos del Trabajo, sancionada en 1995.",
+        "expected": "Ley 24.557, Riesgos del Trabajo, sancionada el 1995-09-13 (1995).",
         "source_url": "https://servicios.infoleg.gob.ar/",
     },
     {
@@ -338,7 +338,7 @@ INFOLEG_FACTS = [
             "ley 23551",
             "ley 23.551",
         ],
-        "expected": "Ley 23.551, Asociaciones Sindicales, sancionada en 1988.",
+        "expected": "Ley 23.551, Asociaciones Sindicales, sancionada el 1988-03-23 (1988).",
         "source_url": "https://servicios.infoleg.gob.ar/",
     },
     {
@@ -352,7 +352,7 @@ INFOLEG_FACTS = [
             "ley 19549",
             "ley 19.549",
         ],
-        "expected": "Ley 19.549, Procedimientos Administrativos, sancionada en 1972.",
+        "expected": "Ley 19.549, Procedimientos Administrativos, sancionada el 1972-04-03 (1972).",
         "source_url": "https://servicios.infoleg.gob.ar/",
     },
     {
@@ -363,7 +363,7 @@ INFOLEG_FACTS = [
             "ley 25506",
             "ley 25.506",
         ],
-        "expected": "Ley 25.506, Firma Digital, sancionada en 2001.",
+        "expected": "Ley 25.506, Firma Digital, sancionada el 2001-11-14 (2001).",
         "source_url": "https://servicios.infoleg.gob.ar/",
     },
     {
@@ -380,7 +380,7 @@ INFOLEG_FACTS = [
             "ley 27.275",
             "derecho de acceso a la informacion",
         ],
-        "expected": "Ley 27.275, Derecho de Acceso a la Informacion Publica, sancionada en 2016.",
+        "expected": "Ley 27.275, Derecho de Acceso a la Informacion Publica, sancionada el 2016-09-14 (2016).",
         "source_url": "https://servicios.infoleg.gob.ar/",
     },
     {
@@ -393,7 +393,7 @@ INFOLEG_FACTS = [
             "ley 25365",
             "habeas data",
         ],
-        "expected": "Ley 25.326, Proteccion de los Datos Personales, sancionada en 2000.",
+        "expected": "Ley 25.326, Proteccion de los Datos Personales, sancionada el 2000-10-04 (2000).",
         "source_url": "https://servicios.infoleg.gob.ar/",
     },
     {
@@ -409,21 +409,21 @@ INFOLEG_FACTS = [
             "proteccion de las personas con respecto al tratamiento automatizado de datos personales",
         ],
         "expected": (
-            "Ley 27.699, aprobacion del Protocolo de enmienda del Convenio para la proteccion "
-            "de las personas con respecto al tratamiento automatizado de datos personales, conocido como Convenio 108+."
+            "Ley 27.699, Aprobacion del Protocolo de enmienda del Convenio 108 sobre tratamiento "
+            "automatizado de datos personales (Convenio 108+), sancionada el 2022-11-09 (2022)."
         ),
         "source_url": "https://servicios.infoleg.gob.ar/",
     },
     {
         "id": "esi_26150",
         "keywords": ["educacion sexual integral", "esi", "ley 26150", "ley 26.150"],
-        "expected": "Ley 26.150, Programa Nacional de Educacion Sexual Integral.",
+        "expected": "Ley 26.150, Programa Nacional de Educacion Sexual Integral, sancionada el 2006-10-04 (2006).",
         "source_url": "https://servicios.infoleg.gob.ar/infolegInternet/anexos/120000-124999/121222/norma.htm",
     },
     {
         "id": "ive_27610",
         "keywords": ["interrupcion voluntaria del embarazo", "ive", "ley 27610", "ley 27.610"],
-        "expected": "Ley 27.610, acceso a la interrupcion voluntaria del embarazo.",
+        "expected": "Ley 27.610, Acceso a la Interrupcion Voluntaria del Embarazo, sancionada el 2020-12-30 (2020).",
         "source_url": "https://servicios.infoleg.gob.ar/infolegInternet/anexos/345000-349999/346231/norma.htm",
     },
     {
@@ -438,7 +438,7 @@ INFOLEG_FACTS = [
             "despido",
             "registracion laboral",
         ],
-        "expected": "Ley 20.744, Ley de Contrato de Trabajo, como marco central de relaciones laborales privadas en Argentina.",
+        "expected": "Ley 20.744, Ley de Contrato de Trabajo, sancionada el 1974-09-05 (1974).",
         "source_url": "https://servicios.infoleg.gob.ar/infolegInternet/anexos/25000-29999/25552/texact.htm",
     },
 ]
