@@ -50,6 +50,29 @@ DATASET_LAST_PERIOD = max(INDEC_INFLATION)
 INDEC_SOURCE_NAME = "INDEC - Indice de precios al consumidor (IPC)"
 INDEC_SOURCE_URL = "https://www.indec.gob.ar/indec/web/Nivel4-Tema-3-5-31"
 
+
+
+EPH_SOURCE_NAME = "INDEC - Encuesta Permanente de Hogares (EPH), mercado de trabajo"
+EPH_SOURCE_URL = "https://www.indec.gob.ar/indec/web/Nivel4-Tema-4-31-58"
+
+# Tasas trimestrales para total de aglomerados urbanos.
+# Fuente: INDEC, EPH mercado de trabajo, 1er trimestre de 2026.
+EPH_LABOR_MARKET = {
+    "tasa_actividad": {"2026-Q1": 48.6},
+    "tasa_empleo": {"2026-Q1": 44.8},
+    "tasa_desocupacion": {"2026-Q1": 7.8},
+    "tasa_subocupacion": {"2026-Q1": 11.1},
+}
+
+#: Ultimo trimestre cargado en la serie EPH. Derivado, no escrito a mano:
+#: si se agregan trimestres nuevos, la guardia de frescura los toma sola.
+EPH_LAST_PERIOD = max(
+    period
+    for periods in EPH_LABOR_MARKET.values()
+    for period in periods
+)
+
+
 BCRA_SOURCE_NAME = "BCRA - Estadisticas monetarias y cambiarias"
 BCRA_SOURCE_URL = "https://www.bcra.gob.ar/PublicacionesEstadisticas/Principales_variables.asp"
 
