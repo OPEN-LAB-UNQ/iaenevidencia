@@ -2346,6 +2346,11 @@ def create_app() -> Flask:
                 "label": dimension["label"],
                 "present": present,
                 "critical": bool(dimension.get("critical")),
+                # Norma vigente que sustenta la dimension, cuando existe. Se
+                # propaga al reporte para que el anclaje sea inspeccionable sin
+                # leer el codigo: distingue exigir cumplimiento normativo de
+                # exigir un criterio propio.
+                "base_legal": dimension.get("base_legal"),
             })
         covered = sum(1 for item in coverage if item["present"])
         critical_omissions = [
