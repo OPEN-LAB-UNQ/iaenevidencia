@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable
 import aiohttp
 from anthropic import AsyncAnthropic
 from google import genai
-from google.genai.types import HttpOptions
+from google.genai.types import GenerateContentConfig, HttpOptions
 from openai import AsyncOpenAI
 
 from verificador.config import Settings
@@ -18,16 +18,27 @@ from .base import LLMProvider, LLMResult, elapsed_ms
 
 logger = logging.getLogger(__name__)
 
+#: Temperatura de muestreo comun a los cinco proveedores. Ver CHANGELOG.
+#: Se declara y se registra: es una condicion experimental, no un detalle.
+SAMPLING_TEMPERATURE = float(os.getenv("VERIFICADOR_TEMPERATURE", "0.2"))
+
+
 RetryCall = Callable[[], Awaitable[str]]
 
 
-async def _with_retries(provider: str, model: str, call: RetryCall, retries: int = 2, timeout: int = 45) -> LLMResult:
+async def _with_retries(provider: str, model: str, call: RetryCall, retries: int = 2, timeout: int = 45, temperature: float | None = SAMPLING_TEMPERATURE) -> LLMResult:
     start = time.perf_counter()
     last_error: Exception | None = None
     for attempt in range(retries + 1):
         try:
             text = await asyncio.wait_for(call(), timeout=timeout)
-            return LLMResult(provider=provider, model=model, text=text, latency_ms=elapsed_ms(start))
+            return LLMResult(
+                provider=provider,
+                model=model,
+                text=text,
+                latency_ms=elapsed_ms(start),
+                temperature=temperature,
+            )
         except Exception as exc:  # SDKs expose provider-specific error classes; keep boundary stable.
             last_error = exc
             logger.warning(
@@ -42,6 +53,7 @@ async def _with_retries(provider: str, model: str, call: RetryCall, retries: int
         text="",
         latency_ms=elapsed_ms(start),
         error=repr(last_error) if last_error else "unknown_error",
+        temperature=temperature,
     )
 
 
@@ -54,7 +66,9 @@ class OpenAIProvider(LLMProvider):
 
     async def query(self, prompt: str) -> LLMResult:
         async def call() -> str:
-            response = await self.client.responses.create(model=self.model, input=prompt)
+            response = await self.client.responses.create(
+                model=self.model, input=prompt, temperature=SAMPLING_TEMPERATURE
+            )
             return response.output_text
 
         return await _with_retries(self.provider, self.model, call)
@@ -91,6 +105,7 @@ class DeepSeekProvider(LLMProvider):
                 model=self.model,
                 messages=[{"role": "user", "content": prompt}],
                 stream=False,
+                temperature=SAMPLING_TEMPERATURE,
             )
             usage = getattr(response, "usage", None)
             input_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
@@ -134,7 +149,7 @@ class OllamaProvider(LLMProvider):
                 "prompt": prompt,
                 "stream": False,
                 "options": {
-                    "temperature": 0.2,
+                    "temperature": SAMPLING_TEMPERATURE,
                     "top_p": 0.9,
                     "num_predict": 1200,
                 },
@@ -163,6 +178,7 @@ class AnthropicProvider(LLMProvider):
                 model=self.model,
                 max_tokens=1200,
                 messages=[{"role": "user", "content": prompt}],
+                temperature=SAMPLING_TEMPERATURE,
             )
             return "\n".join(block.text for block in response.content if getattr(block, "type", "") == "text")
 
@@ -201,6 +217,7 @@ class GeminiProvider(LLMProvider):
                 self.client.models.generate_content,
                 model=self.model,
                 contents=prompt,
+                config=GenerateContentConfig(temperature=SAMPLING_TEMPERATURE),
             )
             return response.text or ""
 

@@ -12,6 +12,10 @@ class LLMResult:
     text: str
     latency_ms: int
     error: str | None = None
+    #: Temperatura efectivamente usada. Se registra porque hasta el 09/08/2026
+    #: cada proveedor corria con la suya y la comparacion entre modelos estaba
+    #: contaminada por esa diferencia.
+    temperature: float | None = None
 
     @property
     def ok(self) -> bool:

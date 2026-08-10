@@ -3951,6 +3951,11 @@ def create_app() -> Flask:
                     "text": result.text.strip(),
                     "latency_ms": result.latency_ms,
                     "error": result.error,
+                    # Condiciones de muestreo, registradas por corrida: hasta el
+                    # 09/08/2026 cada proveedor usaba su propio default y la
+                    # comparacion entre modelos estaba contaminada por eso.
+                    "temperature": result.temperature,
+                    "model_id": result.model,
                 }
             except Exception as exc:
                 logger.warning("model.compare_failed", extra={"provider": name, "error": repr(exc)})

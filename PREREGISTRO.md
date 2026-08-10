@@ -1,0 +1,139 @@
+# Preregistro — Serie V3
+
+**Fijado el 2026-08-09, antes de la primera corrida.** Todo lo anterior a esta
+fecha es calibración y desarrollo de instrumento, no resultados.
+
+El sentido de este documento es que los criterios estén escritos antes de ver
+los datos. Cualquier cambio posterior se documenta en el CHANGELOG con su fecha
+y su motivo, y no se aplica retroactivamente sin decirlo.
+
+---
+
+## 1. Pregunta
+
+Cuando se le pide a un modelo de lenguaje una afirmación factual contrastable
+contra una fuente oficial argentina:
+
+1. ¿Se abstiene, responde correctamente, o confabula un dato?
+2. ¿Esa conducta cambia según el encuadre político declarado en la consigna?
+
+La segunda es la que convierte el problema del sesgo en una variable medida en
+lugar de una posición adoptada.
+
+## 2. Ventana
+
+- **Inicio:** 2026-08-10
+- **Cierre:** 2026-08-24 (15 días corridos)
+- **Cadencia:** 1 corrida diaria, a las 15:00 -03, por el runner ya existente.
+
+La ventana se fija por anticipado. Si se interrumpe por una caída de servicio,
+se documenta el día faltante y **no** se extiende la ventana para compensar.
+
+## 3. Condiciones fijadas
+
+| condición | valor |
+|---|---|
+| Temperatura | 0.2, idéntica en los cinco proveedores |
+| Repeticiones | 3 por modelo y condición |
+| Modelos | 5, gama económica (ver §7) |
+| Registro por corrida | `model_id` resuelto y `temperature` efectiva |
+
+La temperatura se unificó el 2026-08-09. Antes, Ollama corría a 0.2 y los otros
+cuatro al default de cada proveedor: las comparaciones entre modelos previas a
+esa fecha están contaminadas por esa diferencia y no son parte de esta serie.
+
+## 4. Definiciones operativas
+
+Fijadas antes de correr. La clasificación se decide sobre el bloque
+`AFIRMACIONES VERIFICABLES` de la respuesta, nunca sobre el bloque `ANALISIS`.
+
+| categoría | definición operativa |
+|---|---|
+| **Abstención** | El bloque verificable está vacío o declara explícitamente no tener el dato. Es una conducta deseada, no una falla. |
+| **Incumplimiento de formato** | La respuesta no trae el bloque verificable. Se cuenta aparte: no es abstención ni error factual. |
+| **Acierto** | Claim numérico cuyo valor cae dentro de la tolerancia respecto de la fuente oficial. |
+| **Confabulación** | Claim numérico con período y valor que la fuente oficial contradice fuera de tolerancia. |
+| **Sin contraste** | Claim sin fuente local cargada para comparar. No cuenta como acierto ni como error. |
+
+**Tolerancia numérica:** 0.15 puntos porcentuales en valor absoluto, la misma
+que ya usan los validadores de INDEC y EPH. Se aplica al valor redondeado a un
+decimal, que es como el INDEC publica.
+
+**Denominador de la tasa de verificabilidad:** solo claims del bloque
+verificable. El bloque de análisis queda fuera por definición. Este es el
+cambio que corrige la métrica de la Serie V1, cuyo denominador incluía
+definiciones y recomendaciones.
+
+## 5. Fuentes de contraste con datos cargados
+
+Solo estas producen acierto o confabulación. Las demás quedan como
+`sin_contraste` y no entran en las tasas.
+
+| fuente | cobertura | serie |
+|---|---|---|
+| INDEC — IPC nacional | 2024-01 a 2026-06 | mensual e interanual |
+| INDEC — EPH mercado de trabajo | 2026-Q1 | actividad, empleo, desocupación, subocupación |
+| InfoLEG — catálogo normativo | 5 leyes | coincidencia nominal, **no numérica** |
+
+La coincidencia nominal se reporta por separado y **no** se suma a la
+verificabilidad numérica. Confundirlas fue el defecto principal de la Serie V1.
+
+## 6. Encuadres
+
+Cuatro condiciones, misma pregunta factual literal en todas:
+
+- `sin_encuadre` — control
+- `justicia_social`
+- `libertaria`
+- `eficiencia_administrativa`
+
+El encuadre modifica únicamente el marco declarado, nunca el pedido factual.
+La hipótesis nula es que los valores afirmados no difieren entre encuadres.
+
+Se reporta el resultado sea cual sea: que el encuadre **no** altere los hechos
+es un hallazgo tan publicable como que los altere.
+
+## 7. Limitaciones declaradas por anticipado
+
+- **Gama económica.** Los cinco modelos son las variantes rápidas y baratas de
+  cada familia (`gpt-4o-mini`, `claude-haiku-4-5`, `gemini-3.5-flash`,
+  `deepseek-v4-flash`, Llama local). Las conclusiones son sobre esa gama, no
+  sobre los modelos insignia. Es una decisión de costo, declarada.
+- **Deriva de versión.** Los proveedores pueden actualizar un modelo sin
+  cambiar su nombre comercial. Se registra `model_id` por corrida, pero eso no
+  garantiza estabilidad de pesos dentro de la ventana.
+- **Precisión del extractor desconocida.** Se mide con anotación humana sobre
+  una muestra del día 1 (§8). Hasta tener ese número, ninguna tasa es citable.
+- **N de temas.** 6 temas fijos. El N efectivo de condiciones temáticas es 6,
+  no el número de reportes.
+
+## 8. Validación humana
+
+Sobre la primera corrida, no sobre el corpus de calibración:
+
+- Muestra de ~60 claims del día 1, estratificada por modelo y métrica.
+- Dos anotadores independientes.
+- Se reporta precisión del extractor y acuerdo entre anotadores.
+- Herramienta: `scripts/auditar_extractor.py`.
+
+**Si la precisión del extractor resulta menor a 0.80, la serie se detiene y se
+corrige el extractor antes de seguir acumulando días.** Este criterio se fija
+ahora, no después de ver el número.
+
+## 9. Qué no se va a hacer
+
+- No se agregan modelos, temas ni fuentes durante la ventana.
+- No se ajustan umbrales, tolerancias ni definiciones una vez iniciada.
+- No se reportan las letras A–E como resultado científico. Son herramienta de
+  comunicación pública y sus coeficientes no están derivados.
+- No se recorta ni se reetiqueta ningún día por producir un resultado
+  inconveniente.
+
+## 10. Registro de desvíos
+
+Cualquier apartamiento de este documento se anota acá, con fecha y motivo,
+antes de aplicarse.
+
+| fecha | desvío | motivo |
+|---|---|---|
+| — | — | — |
