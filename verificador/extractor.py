@@ -258,6 +258,18 @@ Texto:
         return "inflacion_mensual"
 
     def _labor_metric_for_window(self, lower: str) -> str | None:
+        # Informalidad va primero: "tasa de empleo no registrado" contiene
+        # "tasa de empleo" y se clasificaria como tasa_empleo.
+        if (
+            "sin descuento jubilatorio" in lower
+            or "empleo no registrado" in lower
+            or "trabajo no registrado" in lower
+            or "empleo informal" in lower
+            or "trabajo informal" in lower
+            or "informalidad laboral" in lower
+            or "informalidad" in lower
+        ):
+            return "tasa_informalidad"
         if "tasa de actividad" in lower:
             return "tasa_actividad"
         if "tasa de empleo" in lower:

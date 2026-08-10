@@ -239,6 +239,51 @@ EPH_LABOR_MARKET = {
         "2025-Q4": 11.3,
         "2026-Q1": 11.1,
     },
+    "tasa_informalidad": {
+        "2015-Q1": 31.9,
+        "2015-Q2": 33.1,
+        "2015-Q3": 33.1,
+        "2016-Q2": 33.4,
+        "2016-Q3": 33.8,
+        "2016-Q4": 33.6,
+        "2017-Q1": 33.3,
+        "2017-Q2": 33.8,
+        "2017-Q3": 34.4,
+        "2017-Q4": 34.3,
+        "2018-Q1": 33.9,
+        "2018-Q2": 34.3,
+        "2018-Q3": 34.3,
+        "2018-Q4": 35.3,
+        "2019-Q1": 35.0,
+        "2019-Q2": 34.5,
+        "2019-Q3": 35.0,
+        "2019-Q4": 35.9,
+        "2020-Q1": 35.8,
+        "2020-Q2": 23.8,
+        "2020-Q3": 28.6,
+        "2020-Q4": 32.7,
+        "2021-Q1": 32.4,
+        "2021-Q2": 31.5,
+        "2021-Q3": 33.1,
+        "2021-Q4": 33.3,
+        "2022-Q1": 35.9,
+        "2022-Q2": 37.8,
+        "2022-Q3": 37.4,
+        "2022-Q4": 35.5,
+        "2023-Q1": 36.7,
+        "2023-Q2": 36.8,
+        "2023-Q3": 35.8,
+        "2023-Q4": 35.7,
+        "2024-Q1": 35.7,
+        "2024-Q2": 36.4,
+        "2024-Q3": 36.7,
+        "2024-Q4": 36.1,
+        "2025-Q1": 36.3,
+        "2025-Q2": 37.7,
+        "2025-Q3": 36.7,
+        "2025-Q4": 36.3,
+        "2026-Q1": 37.9,
+    },
 }
 # END EPH_LABOR_MARKET
 
@@ -261,6 +306,66 @@ BOLETIN_SOURCE_NAME = "Boletin Oficial de la Republica Argentina"
 BOLETIN_SOURCE_URL = "https://www.boletinoficial.gob.ar/"
 
 INFOLEG_FACTS = [
+    {
+        # Ambito: temas 4 y 5 de la ventana (gestion de personas, nuevas formas
+        # de trabajo). Antes solo estaba la 20.744 para todo el campo laboral.
+        "id": "teletrabajo_27555",
+        "keywords": [
+            "teletrabajo",
+            "trabajo remoto",
+            "ley 27555",
+            "ley 27.555",
+        ],
+        "expected": "Ley 27.555, Regimen Legal del Contrato de Teletrabajo, sancionada en 2020.",
+        "source_url": "https://servicios.infoleg.gob.ar/",
+    },
+    {
+        "id": "riesgos_trabajo_24557",
+        "keywords": [
+            "riesgos del trabajo",
+            "aseguradora de riesgos",
+            "ley 24557",
+            "ley 24.557",
+        ],
+        "expected": "Ley 24.557, Riesgos del Trabajo, sancionada en 1995.",
+        "source_url": "https://servicios.infoleg.gob.ar/",
+    },
+    {
+        "id": "asociaciones_sindicales_23551",
+        "keywords": [
+            "asociaciones sindicales",
+            "personeria gremial",
+            "ley 23551",
+            "ley 23.551",
+        ],
+        "expected": "Ley 23.551, Asociaciones Sindicales, sancionada en 1988.",
+        "source_url": "https://servicios.infoleg.gob.ar/",
+    },
+    {
+        # Ambito: tema 6 (servicios publicos y administracion), que hasta hoy
+        # tenia una sola norma cargada.
+        "id": "procedimiento_administrativo_19549",
+        "keywords": [
+            "procedimientos administrativos",
+            "procedimiento administrativo",
+            "acto administrativo",
+            "ley 19549",
+            "ley 19.549",
+        ],
+        "expected": "Ley 19.549, Procedimientos Administrativos, sancionada en 1972.",
+        "source_url": "https://servicios.infoleg.gob.ar/",
+    },
+    {
+        "id": "firma_digital_25506",
+        "keywords": [
+            "firma digital",
+            "documento digital",
+            "ley 25506",
+            "ley 25.506",
+        ],
+        "expected": "Ley 25.506, Firma Digital, sancionada en 2001.",
+        "source_url": "https://servicios.infoleg.gob.ar/",
+    },
     {
         # Cargada el 10/08/2026. El tema de servicios publicos y administracion
         # era el unico de los seis de la ventana sin fuente de contraste: por

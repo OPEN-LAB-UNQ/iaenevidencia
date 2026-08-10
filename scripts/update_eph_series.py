@@ -38,6 +38,9 @@ SERIES = {
     "tasa_empleo": "44.2_ECTET_0_T_30",
     "tasa_desocupacion": "45.2_ECTDT_0_T_33",
     "tasa_subocupacion": "46.2_ECTST_0_T_36",
+    # Asalariados sin descuento jubilatorio: la medida de informalidad que los
+    # modelos citan al hablar de empleo no registrado.
+    "tasa_informalidad": "52.2_ASDJ_0_0_37",
 }
 
 TARGET = Path(__file__).resolve().parent.parent / "verificador" / "data_sources.py"
