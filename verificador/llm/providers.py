@@ -22,11 +22,16 @@ logger = logging.getLogger(__name__)
 #: Se declara y se registra: es una condicion experimental, no un detalle.
 SAMPLING_TEMPERATURE = float(os.getenv("VERIFICADOR_TEMPERATURE", "0.2"))
 
+#: Tiempo maximo por intento de llamada a un modelo. Elevado de 45 a 120 el
+#: 09/08/2026: con la consigna de dos bloques DeepSeek pasa a tardar unos 85s
+#: y quedaba fuera de la serie por timeout, no por falla del proveedor.
+LLM_TIMEOUT_SECONDS = int(os.getenv("VERIFICADOR_LLM_TIMEOUT", "180"))
+
 
 RetryCall = Callable[[], Awaitable[str]]
 
 
-async def _with_retries(provider: str, model: str, call: RetryCall, retries: int = 2, timeout: int = 45, temperature: float | None = SAMPLING_TEMPERATURE) -> LLMResult:
+async def _with_retries(provider: str, model: str, call: RetryCall, retries: int = 2, timeout: int = LLM_TIMEOUT_SECONDS, temperature: float | None = SAMPLING_TEMPERATURE) -> LLMResult:
     start = time.perf_counter()
     last_error: Exception | None = None
     for attempt in range(retries + 1):

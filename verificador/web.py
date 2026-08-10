@@ -2495,6 +2495,11 @@ def create_app() -> Flask:
                     "label": labels.get(item.get("name"), str(item.get("name", "Modelo")).title()),
                     "model": item.get("model") or "sin modelo",
                     "latency": f"{item.get('latency_ms')} ms" if item.get("latency_ms") else "sin latencia",
+                    # Condiciones de muestreo de la corrida. El payload guardado
+                    # reconstruye el dict del modelo con campos fijos, asi que hay
+                    # que copiarlas explicitamente o no llegan al reporte.
+                    "temperature": item.get("temperature"),
+                    "model_id": item.get("model_id") or item.get("model"),
                     "error": item.get("error"),
                     "text": clean_model_output(item.get("text") or ""),
                 }
