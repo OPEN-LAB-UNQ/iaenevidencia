@@ -69,3 +69,48 @@ def test_interanual_verificado():
 def test_interanual_refutado():
     result = IndecInflationValidator().validate(_claim("2024-05", 100.0, "inflacion_interanual"))
     assert result.verdict == "refutado"
+
+from verificador.extractor import ClaimExtractor
+from verificador.validators.eph import IndecEphLaborValidator
+
+
+def _labor_claim(period, value, metric="tasa_desocupacion"):
+    return Claim(
+        text="La tasa de desocupacion fue de 7,8% en el primer trimestre de 2026.",
+        topic="laboral",
+        value=value,
+        unit="porcentaje",
+        period=period,
+        metric=metric,
+    )
+
+
+def test_eph_desocupacion_verificada():
+    result = IndecEphLaborValidator().validate(_labor_claim("2026-Q1", 7.8))
+    assert result.verdict == "verificado"
+    assert result.expected_value == 7.8
+
+
+def test_eph_desocupacion_refutada():
+    result = IndecEphLaborValidator().validate(_labor_claim("2026-Q1", 10.0))
+    assert result.verdict == "refutado"
+    assert result.expected_value == 7.8
+
+
+def test_eph_periodo_fuera_de_serie():
+    result = IndecEphLaborValidator().validate(_labor_claim("2025-Q4", 7.0))
+    assert result.verdict == "sin_dato"
+    assert result.requires_human_review is True
+
+
+def test_extractor_detecta_claim_laboral_trimestral():
+    claims = ClaimExtractor(None)._extract_locally(
+        "En el primer trimestre de 2026, la tasa de empleo fue de 44,8%."
+    )
+    assert any(
+        claim.topic == "laboral"
+        and claim.metric == "tasa_empleo"
+        and claim.period == "2026-Q1"
+        and claim.value == 44.8
+        for claim in claims
+    )

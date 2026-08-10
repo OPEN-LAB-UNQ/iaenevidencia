@@ -3,6 +3,7 @@ from __future__ import annotations
 from verificador.models import Claim, ValidationResult
 
 from .indec import IndecInflationValidator
+from .eph import IndecEphLaborValidator
 from .official_sources import (
     BcraValidator,
     BoletinOficialValidator,
@@ -15,6 +16,7 @@ class OfficialSourceValidator:
     def __init__(self) -> None:
         self.validators = [
             IndecInflationValidator(),
+            IndecEphLaborValidator(),
             InfolegValidator(),
             BoletinOficialValidator(),
             BcraValidator(),
