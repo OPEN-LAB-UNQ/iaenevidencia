@@ -98,7 +98,20 @@ def test_eph_desocupacion_refutada():
 
 
 def test_eph_periodo_fuera_de_serie():
-    result = IndecEphLaborValidator().validate(_labor_claim("2025-Q4", 7.0))
+    """El periodo se deriva de la serie, no se fija a mano.
+
+    Antes usaba 2025-Q4, cierto mientras la tabla tenia un unico trimestre.
+    Al cargar la serie historica ese periodo paso a existir y el test fallo:
+    una fecha fija codificaba un supuesto sobre la cobertura de los datos.
+    """
+    from verificador.data_sources import EPH_LABOR_MARKET
+
+    cargados = EPH_LABOR_MARKET["tasa_desocupacion"]
+    anio_previo = int(min(cargados).split("-Q")[0]) - 1
+    fuera_de_serie = f"{anio_previo}-Q1"
+    assert fuera_de_serie not in cargados
+
+    result = IndecEphLaborValidator().validate(_labor_claim(fuera_de_serie, 7.0))
     assert result.verdict == "sin_dato"
     assert result.requires_human_review is True
 
