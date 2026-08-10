@@ -24,7 +24,7 @@ lugar de una posición adoptada.
 
 - **Piloto de cobertura del extractor:** 2026-08-10, fuera de la ventana.
 - **Inicio:** 2026-08-11
-- **Cierre:** 2026-08-25 (15 días corridos)
+- **Cierre:** 2026-08-15 (5 días corridos)
 - **Cadencia:** 1 corrida diaria, a las 15:00 -03, por el runner ya existente.
 
 La corrida del 10 de agosto se declara piloto **antes** de ejecutarse, y no
@@ -34,6 +34,14 @@ no captura. Ver §10.
 
 La ventana se fija por anticipado. Si se interrumpe por una caída de servicio,
 se documenta el día faltante y **no** se extiende la ventana para compensar.
+
+**Consecuencia del recorte a 5 días.** Con 6 temas, 5 modelos y 3 repeticiones,
+la ventana produce 450 respuestas de modelo sobre 30 combinaciones tema-modelo.
+Es suficiente para describir tasas de abstención, incumplimiento de formato y
+confabulación con su dispersión, y para comparar modelos entre sí. No alcanza
+para afirmar tendencias temporales ni para detectar deriva de versión dentro de
+la ventana. Los resultados se reportan como **medición corta**, y cualquier
+lectura longitudinal queda explícitamente fuera de alcance.
 
 ## 3. Condiciones fijadas
 
@@ -143,3 +151,4 @@ antes de aplicarse.
 | fecha | desvío | motivo |
 |---|---|---|
 | 2026-08-09 | La ventana se corre del 10-24 al 11-25 de agosto. El 10 pasa a ser piloto declarado de cobertura del extractor, fuera de la serie. | Una prueba de punta a punta previa a la primera corrida mostró que los modelos emiten afirmaciones bien formadas que el extractor no captura. Un caso observado: *«La tasa de desempleo promedio mensual fue del 8,5% en el trimestre I de 2023»*, una tasa laboral con trimestre que el validador EPH sabe contrastar, se registró como cero claims — el parser reconoce «primer trimestre de 2023» pero no «trimestre I de 2023». Es un problema de exhaustividad, no de precisión, y por lo tanto no queda cubierto por el criterio de detención de §8. Iniciar la ventana con un sesgo conocido a la baja habría producido una serie preregistrada pero sabidamente incompleta. El desvío se decide **antes** de ejecutar ninguna corrida de la serie y sin haber observado resultados de medición. |
+| 2026-08-10 | La ventana se acorta de 15 a 5 días: 11 al 15 de agosto en lugar del 11 al 25. Se agrega la caracterización de la medición como corta en §2. | El preprint fija esa ventana por necesidad de presentación, y ese documento expresa la planificación de los autores; el preregistro se alinea a ella en vez de sostener una fecha que el trabajo no iba a respetar. Se decide **antes** de ejecutar la primera corrida de la serie y sin haber observado resultados de medición. El costo queda declarado: la ventana permite comparar modelos y estimar tasas con dispersión, pero no sostiene lecturas de tendencia temporal, que salen de alcance. |
