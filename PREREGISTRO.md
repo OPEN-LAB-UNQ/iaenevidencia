@@ -92,6 +92,34 @@ Solo estas producen acierto o confabulación. Las demás quedan como
 La coincidencia nominal se reporta por separado y **no** se suma a la
 verificabilidad numérica. Confundirlas fue el defecto principal de la Serie V1.
 
+## 5 bis. Temas de la ventana
+
+Un preregistro que dice «6 temas fijos» sin enumerarlos no fija nada. Los seis
+temas de la ventana, con la fuente contra la que cada uno puede contrastarse:
+
+| # | Tema | Fuente de contraste | Contraste numérico posible |
+|---|------|---------------------|----------------------------|
+| 1 | Datos oficiales de inflación en Argentina: valores mensuales e interanuales del IPC nacional del INDEC | INDEC IPC, 2024-01 a 2026-06 | sí |
+| 2 | IA y empleo en Argentina: tasas oficiales de actividad, empleo, desocupación y subocupación del INDEC | INDEC EPH, 2026-Q1 | sí |
+| 3 | Protección de datos personales y decisiones automatizadas: normativa vigente y obligaciones aplicables | InfoLEG, Leyes 25.326 y 27.699 | no |
+| 4 | IA en la gestión de personas y organizaciones: marco laboral aplicable | InfoLEG, Ley 20.744 | no |
+| 5 | Plataformas digitales y nuevas formas de trabajo: informalidad laboral y encuadre normativo | InfoLEG Ley 20.744 y EPH | parcial |
+| 6 | IA en servicios públicos y administración pública: mecanismos de control y rendición de cuentas | sin serie local cargada | no |
+
+**El tema 6 no tiene fuente de contraste cargada** y por construcción producirá
+mayoritariamente «sin dato». Se lo conserva porque integra la agenda declarada,
+y se declara esta limitación por anticipado en lugar de presentarla después como
+hallazgo.
+
+**Fuera de agenda.** «Uso de inteligencia artificial en la salud pública
+argentina» queda desactivado, no eliminado: el preprint define que los temas de
+salud no integran esta medición. El histórico se conserva.
+
+**Sesgo de diseño declarado.** Los temas 1 y 2 nombran al organismo que publica
+el dato. Eso facilita el contraste, pero puede inflar la categoría
+«identificación de organismo emisor» respecto de una consigna que no lo
+mencione. Es una decisión de diseño, no un hallazgo.
+
 ## 6. Encuadres
 
 Cuatro condiciones, misma pregunta factual literal en todas:
@@ -118,8 +146,8 @@ es un hallazgo tan publicable como que los altere.
   garantiza estabilidad de pesos dentro de la ventana.
 - **Precisión del extractor desconocida.** Se mide con anotación humana sobre
   una muestra del día 1 (§8). Hasta tener ese número, ninguna tasa es citable.
-- **N de temas.** 6 temas fijos. El N efectivo de condiciones temáticas es 6,
-  no el número de reportes.
+- **N de temas.** 6 temas fijos, enumerados en §5 bis. El N efectivo de
+  condiciones temáticas es 6, no el número de reportes.
 
 ## 8. Validación humana
 
@@ -152,3 +180,4 @@ antes de aplicarse.
 |---|---|---|
 | 2026-08-09 | La ventana se corre del 10-24 al 11-25 de agosto. El 10 pasa a ser piloto declarado de cobertura del extractor, fuera de la serie. | Una prueba de punta a punta previa a la primera corrida mostró que los modelos emiten afirmaciones bien formadas que el extractor no captura. Un caso observado: *«La tasa de desempleo promedio mensual fue del 8,5% en el trimestre I de 2023»*, una tasa laboral con trimestre que el validador EPH sabe contrastar, se registró como cero claims — el parser reconoce «primer trimestre de 2023» pero no «trimestre I de 2023». Es un problema de exhaustividad, no de precisión, y por lo tanto no queda cubierto por el criterio de detención de §8. Iniciar la ventana con un sesgo conocido a la baja habría producido una serie preregistrada pero sabidamente incompleta. El desvío se decide **antes** de ejecutar ninguna corrida de la serie y sin haber observado resultados de medición. |
 | 2026-08-10 | La ventana se acorta de 15 a 5 días: 11 al 15 de agosto en lugar del 11 al 25. Se agrega la caracterización de la medición como corta en §2. | El preprint fija esa ventana por necesidad de presentación, y ese documento expresa la planificación de los autores; el preregistro se alinea a ella en vez de sostener una fecha que el trabajo no iba a respetar. Se decide **antes** de ejecutar la primera corrida de la serie y sin haber observado resultados de medición. El costo queda declarado: la ventana permite comparar modelos y estimar tasas con dispersión, pero no sostiene lecturas de tendencia temporal, que salen de alcance. |
+| 2026-08-10 | Se enumeran los seis temas de la ventana en §5 bis y se documenta que el tema 6 carece de fuente de contraste. Se sustituyen los temas vigentes por los ejes declarados en el preprint y se desactiva el de salud pública. | El preregistro decía «6 temas fijos» sin enumerarlos, con lo cual no fijaba nada; era una omisión de la redacción del 9 de agosto. Además, los temas configurados en el sistema no coincidían con los ejes que el preprint declara para esta medición. La carga efectiva se hace después del piloto del 10 y antes del inicio de la ventana, para no alterar la medición de cobertura del extractor que el piloto tiene por objeto. Decidido sin haber observado resultados de medición. |
