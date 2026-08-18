@@ -26,6 +26,51 @@ Fix: los keywords de una sola palabra ("iva", "arca", "afip", "cuit",
 en vez de substring plano. Las frases con espacio no cambian. Tests de
 regresion agregados.
 
+## 2026-08-18 (cont.) — Se detiene V4: cierre de ventana en el dia 3 de 7
+
+Decision tomada: se detiene la serie V4 hoy, con la ventana a mitad de
+camino (dia 3 de 7, 16-22 de agosto). Se aplica la regla que
+`PROTOCOLO_V4.md` §3 establecio ayer: "si la tasa acumulada de reversion
+supera el 5%, la serie V4 se detiene y se investiga la causa antes de
+seguir acumulando dias". El dato de hoy fue 7,19%.
+
+**Motivo especifico de la detencion, mas alla del numero.** Al revisar las
+4 reversiones `verificado -> refutado` nuevas (no explicadas por el bug
+mensual/interanual ya conocido), aparece un gap real en
+`InfolegValidator`: el validador confirma un claim normativo por
+coincidencia del NUMERO de ley unicamente, sin cruzar la fecha u otro dato
+especifico que el claim afirme sobre esa norma. Por eso "la Ley 25.326 fue
+sancionada en octubre de 1999" (fecha real: octubre de 2000) salio
+`verificado` — el validador vio "25.326", encontro la norma en el
+catalogo, y no verifico que la fecha citada coincidiera. Es el mismo tipo
+de problema, en espejo, que el bug mensual/interanual: piezas reales (un
+numero de ley real) usadas para construir una comparacion que en realidad
+no fue hecha.
+
+Este gap no se corrige hoy. Investigarlo y corregirlo, si corresponde, es
+la primera tarea antes de considerar una fase nueva.
+
+**Accion tomada:** se deshabilito `verificador-alerts.timer`
+(`systemctl disable --now`). La corrida de las 15:00 de hoy y las
+siguientes no se ejecutan hasta reactivarlo explicitamente. No se toco el
+servicio web (`verificador.service` sigue activo, los reportes ya
+generados siguen consultables) ni se borro ningun dato.
+
+**Que queda de V4.** Dos dias y medio de datos (16, 17 y la manana del 18
+de agosto, sin corrida de la tarde): 432 claims con revision humana
+completa, 5 bugs de extractor/validador encontrados y corregidos en
+codigo, 1 gap adicional de validador identificado sin corregir, y un
+criterio de deteccion que se activo con datos reales, no en abstracto. Se
+cierra como V4 completó su proposito: era, segun `PROTOCOLO_V4.md`, una
+ventana de "control humano integrado" — el control humano efectivamente
+encontro un problema estructural y la serie se detuvo por eso, que es
+exactamente lo que el diseño preveia que podia pasar.
+
+**Lo que sigue, no decidido hoy:** investigar y corregir el gap de
+`InfolegValidator`; decidir la cobertura de IPC 2023 (ya diferida); definir
+si una fase nueva se abre con preregistro completo desde el dia uno, en
+vez de reconstruido a mitad de camino como paso con V4.
+
 ## 2026-08-18 (cont.) — Supervision completa de V4: los 235 claims restantes, y el umbral se supera
 
 A pedido explicito ("V4 tiene que estar toda supervisada"), se completa la

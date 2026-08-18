@@ -1,3 +1,21 @@
+# Protocolo V4 — CERRADO el 2026-08-18 (dia 3 de 7)
+
+**Estado: detenido.** La tasa de reversion de veredicto definitivo llego a
+7,19%, por encima del umbral del 5% fijado en §3. Se aplico la regla que
+este mismo documento establece: la serie se detiene y se investiga la
+causa antes de seguir acumulando dias. `verificador-alerts.timer` esta
+deshabilitado desde el 2026-08-18; no corren mas alertas automaticas hasta
+reactivarlo a mano, despues de investigar el gap de `InfolegValidator`
+detectado en la supervision final (ver CHANGELOG.md, entrada "Se detiene
+V4"). Los datos generados (16-18 de agosto) quedan intactos, como registro
+de calibracion, igual que la V3.
+
+Todo lo que sigue debajo es el protocolo tal como se fue escribiendo
+mientras V4 corria — se conserva sin editar, como corresponde a este
+proyecto, con esta nota de cierre agregada arriba.
+
+---
+
 # Protocolo V4 — no es un preregistro
 
 **Esto no es un preregistro en el sentido estricto.** La ventana V4 arrancó el
