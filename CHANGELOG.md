@@ -52,13 +52,14 @@ preregistro.
 - **Aviso de metodología visible.** `serie10_methodology_notice()` se agrega
   a los reportes generados durante la ventana V4.
 
-### Pendiente
+### Protocolo V4
 
-Este changelog documenta el código; falta todavía escribir el equivalente a
-un preregistro propio para V4 (pregunta, umbrales, criterio de detención,
-qué se hace con las revisiones humanas) si estos datos van a citarse en el
-nuevo preprint. Por ahora la única referencia normativa de V4 es este
-changelog y el commit que lo acompaña.
+Documentado en `PROTOCOLO_V4.md`, agregado el 2026-08-18. No es un
+preregistro: se escribió con la ventana ya corrida un 40% (días 1 y 2 de 7
+ya ejecutados). Deja sin resolver, explícitamente, si la revisión humana
+debe corregir la tasa de verificabilidad publicada o quedar como anotación
+paralela, y no fija todavía un criterio de detención para V4 equivalente al
+0.80 de precisión de extractor que regía la Serie V3.
 
 
 ## 2026-08-10 — Cierre de la fase de calibración
