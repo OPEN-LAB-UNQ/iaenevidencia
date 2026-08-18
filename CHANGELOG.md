@@ -26,6 +26,66 @@ Fix: los keywords de una sola palabra ("iva", "arca", "afip", "cuit",
 en vez de substring plano. Las frases con espacio no cambian. Tests de
 regresion agregados.
 
+## 2026-08-18 (cont.) — Supervision completa de V4: los 235 claims restantes, y el umbral se supera
+
+A pedido explicito ("V4 tiene que estar toda supervisada"), se completa la
+revision de los 235 claims de V4 (16 y 17 de agosto) que todavia no habian
+pasado por ningun control humano — no solo la cola priorizada de 57 items,
+sino tambien los 73 `verificado` y otros `sin_dato` que nunca dispararon
+una bandera de revision. Reviewer registrado en Postgres:
+`Maximiliano + Claude`, tercera categoria de reviewer del dia (distinta de
+`Maximiliano` y de `Maximiliano (asistido por IA)`), para mantener la
+procedencia trazable: esta tanda la identifico tecnicamente el asistente de
+IA contra fuentes reales (INDEC, busquedas especificas de normas y
+resoluciones), bajo supervision y aprobacion de Maximiliano para cargarla.
+
+De los 235: 20 eran `refutado`, 73 `verificado`, 142 `sin_dato` (en 9
+categorias de `sin_dato_tipo`). Los de mayor riesgo (refutado y verificado)
+se revisaron uno por uno contra fuente real; los `sin_dato` de categorias
+ya bien establecidas por el sistema (`metacomentario_no_claim`,
+`periodicidad_no_equivalente`, `indicador_no_equivalente`) se confirmaron
+en bloque como correctos; los que dependen de cobertura de catalogo local
+todavia no cargada (`periodo_fuera_de_serie_local`,
+`norma_fuera_de_catalogo_local`, `fuente_integrada_sin_catalogo_local`, 34
+casos) quedaron como `requiere_mas_fuente`, sin verificacion individual
+contra fuente externa — honestamente marcados como pendientes, no resueltos
+por conveniencia.
+
+**Hallazgos nuevos de esta pasada:**
+- Dos casos mas del bug mensual/interanual ya conocido (IPC interanual
+  enero y junio de 2024, marcados `refutado` por el sistema, en realidad
+  correctos: 254,2% y 271,5% segun INDEC, este ultimo confirmado por
+  busqueda externa).
+- El articulo 52 de la LCT no faculta al empleador a controlar la
+  actividad del trabajador (regula el libro especial de registro):
+  confirmado por busqueda, claim con articulo equivocado.
+- Argentina ratifico el Convenio 190 de la OIT en 2020 (Ley 27.580), no en
+  2022 como afirmaba un claim: confirmado por busqueda externa.
+- Multiples fechas incorrectas de sancion de la Ley 25.326 (octubre 1999
+  en vez de 2000) y de la Ley 27.699 (diciembre 2020 o 2023 en vez de
+  noviembre 2022), repetidas en varios reportes.
+- Mas normas y resoluciones que no se pudieron confirmar pese a busqueda
+  especifica (Resolucion 4/2025), mismo patron ya detectado con la
+  Resolucion 5/2025 y el Decreto 791/2024.
+- Confirmado por busqueda: el Decreto 1558/2001 es el decreto reglamentario
+  real de la Ley 25.326; el Decreto 206/2017 reglamenta la Ley 27.275.
+
+**Recalculo final del criterio de deteccion.** Combinando las tres tandas
+de revision de hoy (`Maximiliano`, `Maximiliano (asistido por IA)`,
+`Maximiliano + Claude`), sobre 432 claims con revision humana en V4: 93
+tenian veredicto automatico `verificado` y 60 `refutado` (153 con veredicto
+definitivo). De esos, 11 se revirtieron (4 `verificado -> refutado`, 7
+`refutado -> verificado`). **Tasa de reversion: 11/153 = 7,19%, por encima
+del umbral del 5% fijado ayer.**
+
+**Esto activa la regla que el propio PROTOCOLO_V4.md establece: "si la tasa
+acumulada de reversion supera el 5%, la serie V4 se detiene y se investiga
+la causa antes de seguir acumulando dias."** Se documenta la activacion con
+nota visible en `PROTOCOLO_V4.md` §3. La decision de que hacer (detener la
+serie, o continuar con el motivo documentado de que las reversiones tienen
+causas ya identificadas) queda pendiente de decision explicita, no
+resuelta unilateralmente en este commit.
+
 ## 2026-08-18 (cont.) — Septimo lote de revision humana: 57 claims, verificacion asistida por IA
 
 Septimo lote de esta sesion. A diferencia de los seis anteriores, este no
