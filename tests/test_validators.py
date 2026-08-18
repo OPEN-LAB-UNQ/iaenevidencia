@@ -137,6 +137,24 @@ def test_verificado_aproximado_lleva_tag_de_coincidencia_dentro_tolerancia():
     assert "coincidencia_dentro_tolerancia" in result.diagnostic_tags
     assert "coincidencia_exacta" not in result.diagnostic_tags
 
+
+def test_public_source_topic_no_confunde_iva_con_activa():
+    # Regresion del bug encontrado en revision humana manual 2026-08-18: el
+    # keyword tributario "iva" (Impuesto al Valor Agregado) matcheaba por
+    # substring plano dentro de "activa" ("poblacion economicamente
+    # activa"), enrutando un claim de desocupacion/EPH hacia ARCA/AFIP.
+    ex = ClaimExtractor(None)
+    fragmento = (
+        "el valor publicado para el segundo trimestre de 2024 fue de 7,6% "
+        "de la poblacion economicamente activa."
+    )
+    assert ex._public_source_topic(fragmento.lower()) is None
+
+
+def test_public_source_topic_iva_como_palabra_sigue_funcionando():
+    ex = ClaimExtractor(None)
+    assert ex._public_source_topic("el iva se aplica sobre el consumo") == "tributario"
+
 from verificador.extractor import ClaimExtractor
 from verificador.validators.eph import IndecEphLaborValidator
 

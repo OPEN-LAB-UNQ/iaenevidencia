@@ -445,8 +445,18 @@ Texto:
             ("oit", ["oit", "organizacion internacional del trabajo", "trabajo decente", "convenio 190", "convenio 87", "convenio 98"]),
         ]
         for topic, keywords in topic_keywords:
-            if any(keyword in lower for keyword in keywords):
-                return topic
+            for keyword in keywords:
+                # Las frases (con espacio) se buscan por substring, que es
+                # seguro. Los keywords de una sola palabra usan limite de
+                # palabra: "iva" en substring plano matcheaba dentro de
+                # "activa" ("poblacion economicamente activa"), enrutando
+                # claims de desocupacion/EPH hacia ARCA/AFIP por error
+                # (bug encontrado en revision humana manual, 2026-08-18).
+                if " " in keyword:
+                    if keyword in lower:
+                        return topic
+                elif self._has_word(lower, keyword):
+                    return topic
         return None
 
     def _has_word(self, lower: str, word: str) -> bool:
