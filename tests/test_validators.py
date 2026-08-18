@@ -70,6 +70,32 @@ def test_interanual_refutado():
     result = IndecInflationValidator().validate(_claim("2024-05", 100.0, "inflacion_interanual"))
     assert result.verdict == "refutado"
 
+
+def test_extractor_no_confunde_mensual_con_interanual_en_claim_compuesto():
+    # Regresion del bug detectado en revision humana 2026-08-18: una ventana
+    # simetrica de +-80 caracteres alrededor de cada valor hacia que
+    # "interanual" (que describe al segundo numero) tambien se le asignara
+    # al primero, y viceversa. Ejemplo real: "En enero de 2024 la inflacion
+    # mensual fue de 20,6% y la interanual alcanzo 254,2%." se etiquetaba con
+    # los valores cruzados y terminaba refutado pese a ser correcto segun
+    # INDEC (mensual 20,6%, interanual 254,2%).
+    claims = ClaimExtractor(None)._extract_locally(
+        "En enero de 2024 la inflacion mensual fue de 20,6% y la interanual "
+        "alcanzo 254,2%."
+    )
+    by_metric = {c.metric: c.value for c in claims}
+    assert by_metric["inflacion_mensual"] == 20.6
+    assert by_metric["inflacion_interanual"] == 254.2
+
+
+def test_extractor_interanual_pospuesto_valor_unico():
+    claims = ClaimExtractor(None)._extract_locally(
+        "La inflacion interanual de mayo de 2025 fue de 43,5%."
+    )
+    assert len(claims) == 1
+    assert claims[0].metric == "inflacion_interanual"
+    assert claims[0].value == 43.5
+
 from verificador.extractor import ClaimExtractor
 from verificador.validators.eph import IndecEphLaborValidator
 

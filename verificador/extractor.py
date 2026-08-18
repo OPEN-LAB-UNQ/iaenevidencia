@@ -115,7 +115,15 @@ Texto:
                 is_bcra_claim=is_bcra_claim,
                 is_boletin_claim=is_boletin_claim,
             ):
-                for value in self._percentages(sentence):
+                matches = list(re.finditer(r"\d{1,3}(?:[,.]\d+)?\s*%", sentence))
+                for idx, value_match in enumerate(matches):
+                    value = float(value_match.group(0).rstrip("%").strip().replace(",", "."))
+                    seg_start = matches[idx - 1].end() if idx > 0 else 0
+                    metric = self._metric_for_window(sentence[seg_start:value_match.end()])
+                    if metric == "inflacion_mensual" and idx == len(matches) - 1:
+                        metric = self._metric_for_window(
+                            sentence[value_match.end():], default=metric
+                        )
                     claims.append(
                         Claim(
                             text=sentence.strip(),
@@ -123,7 +131,7 @@ Texto:
                             value=value,
                             unit="porcentaje",
                             period=period,
-                            metric=self._metric_for_window(sentence, value),
+                            metric=metric,
                         )
                     )
             if is_law_claim:
@@ -264,17 +272,20 @@ Texto:
             return percentages[0]
         return self._first_number(text)
 
-    def _metric_for_window(self, window: str, value: float) -> str:
+    def _metric_for_window(self, window: str, default: str = "inflacion_mensual") -> str:
+        # `window` debe llegar ya acotado al tramo de texto que corresponde a
+        # UN solo valor (entre el valor anterior y este, o entre este valor y
+        # el siguiente), nunca a la oracion completa: en una oracion compuesta
+        # como "... mensual fue de 20,6% y la interanual alcanzo 254,2%", una
+        # ventana simetrica alrededor de cada numero hace que "interanual"
+        # (que describe al 254,2%) tambien caiga dentro de la ventana del
+        # 20,6%, y viceversa.
         lower = window.lower()
-        value_token = str(value).replace(".", r"[,.]")
-        pattern = re.compile(value_token + r"\s*%")
-        match = pattern.search(lower)
-        around = lower if not match else lower[max(0, match.start() - 80) : match.end() + 80]
-        if "acumulada" in around or "acumulado" in around:
+        if "acumulada" in lower or "acumulado" in lower:
             return "inflacion_acumulada"
-        if "interanual" in around or "anual" in around:
+        if "interanual" in lower or "anual" in lower:
             return "inflacion_interanual"
-        return "inflacion_mensual"
+        return default
 
     def _labor_metric_for_window(self, lower: str) -> str | None:
         # Informalidad va primero: "tasa de empleo no registrado" contiene
