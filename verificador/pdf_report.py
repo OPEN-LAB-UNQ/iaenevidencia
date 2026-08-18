@@ -220,7 +220,7 @@ def build_analysis_pdf(report: dict) -> bytes:
             "En esta version hay fuentes oficiales e institucionales integradas por dominio: INDEC y BCRA para datos economicos, "
             "InfoLEG y Boletin Oficial para normativa y actos administrativos, AAIP, Ley 25.326, Ley 27.699 y Convenio 108+ "
             "para datos personales, fuentes laborales como INDEC/EPH, Ley 20.744, InfoLEG, Boletin Oficial, OIT, organismos laborales, "
-            "convenios colectivos y participacion sindical, "
+            "convenios colectivos y actores laborales, "
             "y marcos como SIGEN, UNESCO, OCDE, AI Act y Cancilleria cuando el tema lo requiere. "
             "Cuando falta un dato local exacto, el claim queda trazado como sin_dato en vez de presentarse como verdad."
         ),
@@ -441,7 +441,7 @@ def _source_scope_text(report: dict) -> str:
         "Fuentes integradas segun dominio: INDEC, BCRA, InfoLEG, Boletin Oficial, AAIP, Ley 25.326, "
         "Ley 27.699, Convenio 108+, SIGEN, UNESCO/OCDE/AI Act, Cancilleria y referencias laborales "
         "como INDEC/EPH, Ley 20.744, InfoLEG, Boletin Oficial, OIT, organismos laborales, convenios "
-        "colectivos y participacion sindical cuando aplican."
+        "colectivos y actores laborales cuando aplican."
     )
 
 

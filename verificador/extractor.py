@@ -101,7 +101,20 @@ Texto:
             elif "ese mes" in lower or "dicho mes" in lower:
                 period = last_period
 
-            if period:
+            labor_metric = self._labor_metric_for_window(lower)
+            public_topic = self._public_source_topic(lower)
+            is_law_claim = self._is_law_claim(lower)
+            is_bcra_claim = self._is_bcra_claim(lower)
+            is_boletin_claim = self._is_boletin_claim(lower)
+
+            if period and self._is_inflation_claim(
+                lower,
+                labor_metric=labor_metric,
+                public_topic=public_topic,
+                is_law_claim=is_law_claim,
+                is_bcra_claim=is_bcra_claim,
+                is_boletin_claim=is_boletin_claim,
+            ):
                 for value in self._percentages(sentence):
                     claims.append(
                         Claim(
@@ -113,7 +126,7 @@ Texto:
                             metric=self._metric_for_window(sentence, value),
                         )
                     )
-            if self._is_law_claim(lower):
+            if is_law_claim:
                 claims.append(
                     Claim(
                         text=sentence.strip(),
@@ -124,7 +137,7 @@ Texto:
                         metric="norma",
                     )
                 )
-            if self._is_bcra_claim(lower):
+            if is_bcra_claim:
                 claims.append(
                     Claim(
                         text=sentence.strip(),
@@ -135,7 +148,7 @@ Texto:
                         metric="monetaria",
                     )
                 )
-            if self._is_boletin_claim(lower):
+            if is_boletin_claim:
                 claims.append(
                     Claim(
                         text=sentence.strip(),
@@ -146,7 +159,6 @@ Texto:
                         metric="boletin_oficial",
                     )
                 )
-            labor_metric = self._labor_metric_for_window(lower)
             labor_period = self._quarter_period_in_text(lower) or period
             if labor_metric and labor_period:
                 for value in self._percentages(sentence):
@@ -161,13 +173,12 @@ Texto:
                         )
                     )
 
-            public_topic = self._public_source_topic(lower)
-            if public_topic:
+            if public_topic and not (labor_metric or is_law_claim or is_bcra_claim or is_boletin_claim):
                 claims.append(
                     Claim(
                         text=sentence.strip(),
                         topic=public_topic,
-                        value=self._first_number(sentence),
+                        value=self._first_percentage_or_number(sentence),
                         unit="fuente_publica_candidata",
                         period=period,
                         metric="revision_publica_v2",
@@ -176,7 +187,7 @@ Texto:
         return self._dedupe(claims)
 
     def _sentences(self, text: str) -> list[str]:
-        return [part.strip() for part in re.split(r"(?<=[.!?])\s+|\n+", text) if part.strip()]
+        return [part.strip() for part in re.split(r"(?<=[.!?])\s+|\n+|;\s+", text) if part.strip()]
 
     def _looks_like_claim(self, sentence: str) -> bool:
         stripped = sentence.strip()
@@ -247,12 +258,20 @@ Texto:
             values.append(float(raw.replace(",", ".")))
         return values
 
+    def _first_percentage_or_number(self, text: str) -> float | None:
+        percentages = self._percentages(text)
+        if percentages:
+            return percentages[0]
+        return self._first_number(text)
+
     def _metric_for_window(self, window: str, value: float) -> str:
         lower = window.lower()
         value_token = str(value).replace(".", r"[,.]")
         pattern = re.compile(value_token + r"\s*%")
         match = pattern.search(lower)
         around = lower if not match else lower[max(0, match.start() - 80) : match.end() + 80]
+        if "acumulada" in around or "acumulado" in around:
+            return "inflacion_acumulada"
         if "interanual" in around or "anual" in around:
             return "inflacion_interanual"
         return "inflacion_mensual"
@@ -262,6 +281,9 @@ Texto:
         # "tasa de empleo" y se clasificaria como tasa_empleo.
         if (
             "sin descuento jubilatorio" in lower
+            or "empleo asalariado no registrado" in lower
+            or "asalariados no registrados" in lower
+            or "asalariado no registrado" in lower
             or "empleo no registrado" in lower
             or "trabajo no registrado" in lower
             or "empleo informal" in lower
@@ -270,15 +292,90 @@ Texto:
             or "informalidad" in lower
         ):
             return "tasa_informalidad"
-        if "tasa de actividad" in lower:
+        # Empleo registrado no es equivalente a la tasa de empleo EPH.
+        # Se deriva a revision antes de que matchee el patron generico
+        # "tasa de empleo".
+        if (
+            "empleo registrado" in lower
+            or "trabajo registrado" in lower
+            or "asalariados registrados" in lower
+            or "asalariado registrado" in lower
+        ):
+            return "empleo_registrado"
+        if "tasa de actividad" in lower or "actividad laboral" in lower:
             return "tasa_actividad"
-        if "tasa de empleo" in lower:
+        if "tasa de empleo" in lower or "nivel de empleo" in lower or re.search(r"\bel empleo\b", lower):
             return "tasa_empleo"
-        if "tasa de desocupacion" in lower or "tasa de desocupación" in lower or "desempleo" in lower:
+        if (
+            "tasa de desocupacion" in lower
+            or "tasa de desocupación" in lower
+            or "desocupacion" in lower
+            or "desocupación" in lower
+            or "desempleo" in lower
+        ):
             return "tasa_desocupacion"
-        if "tasa de subocupacion" in lower or "tasa de subocupación" in lower:
+        if (
+            "tasa de subocupacion" in lower
+            or "tasa de subocupación" in lower
+            or "subocupacion" in lower
+            or "subocupación" in lower
+        ):
             return "tasa_subocupacion"
         return None
+
+    def _is_inflation_claim(
+        self,
+        lower: str,
+        *,
+        labor_metric: str | None = None,
+        public_topic: str | None = None,
+        is_law_claim: bool = False,
+        is_bcra_claim: bool = False,
+        is_boletin_claim: bool = False,
+    ) -> bool:
+        inflation_terms = [
+            "inflacion",
+            "inflación",
+            "ipc",
+            "indice de precios",
+            "índice de precios",
+            "precios al consumidor",
+        ]
+        if any(term in lower for term in inflation_terms):
+            return True
+        if labor_metric or public_topic or is_law_claim or is_bcra_claim or is_boletin_claim:
+            return False
+        non_inflation_terms = [
+            "desempleo",
+            "desocupacion",
+            "desocupación",
+            "subocupacion",
+            "subocupación",
+            "empleo",
+            "trabajo",
+            "trabajadores",
+            "asalariados",
+            "empresas",
+            "entidades gubernamentales",
+            "recursos humanos",
+            "gestion de personas",
+            "gestión de personas",
+            "inteligencia artificial",
+            "administracion publica",
+            "administración pública",
+            "ministerio",
+            "aaip",
+            "datos personales",
+            "plataformas",
+            "monotributo",
+            "rappi",
+            "uber",
+        ]
+        if any(term in lower for term in non_inflation_terms):
+            return False
+        # Conserva el comportamiento historico para respuestas muy elipticas del
+        # tema IPC: "En mayo de 2024 fue 4,2%".
+        return True
 
     def _is_law_claim(self, lower: str) -> bool:
         return (
@@ -322,6 +419,8 @@ Texto:
     def _public_source_topic(self, lower: str) -> str | None:
         topic_keywords = [
             ("datos_personales", ["aaip", "datos personales", "privacidad", "habeas data", "derechos arco", "convenio 108"]),
+            ("gestion_personas", ["gestion de personas", "gestión de personas", "recursos humanos", "seleccion de personal", "selección de personal", "evaluacion de personal", "evaluación de personal", "procesos de recursos humanos"]),
+            ("servicios_publicos", ["administracion publica", "administración pública", "servicios publicos", "servicios públicos", "entidades gubernamentales", "sector publico", "sector público", "ministerio de modernizacion", "ministerio de modernización"]),
             ("salud_laboral", ["srt", "riesgos del trabajo", "seguridad e higiene", "accidente laboral", "enfermedad profesional", "salud laboral"]),
             ("laboral", ["ministerio de trabajo", "secretaria de trabajo", "empleo registrado", "empleo no registrado", "informalidad laboral", "convenio colectivo", "paritarias", "plataformas digitales", "rappi", "uber"]),
             ("seguridad_social", ["anses", "jubilacion", "jubilaciones", "pension", "asignacion universal", "auh", "seguridad social"]),

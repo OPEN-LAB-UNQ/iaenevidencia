@@ -8,6 +8,47 @@ from verificador.data_sources import (
 from verificador.models import Claim, ValidationResult
 
 
+NON_EQUIVALENT_EPH_METRICS = {"empleo_registrado"}
+
+
+def _lower_ascii(text: str) -> str:
+    return (
+        (text or "")
+        .lower()
+        .replace("á", "a")
+        .replace("é", "e")
+        .replace("í", "i")
+        .replace("ó", "o")
+        .replace("ú", "u")
+    )
+
+
+def _informalidad_es_indicador_eph_equivalente(claim: Claim) -> bool:
+    lower = _lower_ascii(claim.text)
+    exact_terms = [
+        "asalariados sin descuento jubilatorio",
+        "asalariado sin descuento jubilatorio",
+        "sin descuento jubilatorio",
+        "empleo asalariado no registrado",
+        "asalariados no registrados",
+        "asalariado no registrado",
+    ]
+    broad_terms = [
+        "informalidad laboral",
+        "empleo informal",
+        "trabajo informal",
+        "poblacion ocupada",
+        "trabajadores",
+    ]
+    if any(term in lower for term in exact_terms):
+        return True
+    if "asalariad" in lower and "descuento jubilatorio" in lower:
+        return True
+    if any(term in lower for term in broad_terms):
+        return False
+    return False
+
+
 class IndecEphLaborValidator:
     """Valida tasas laborales trimestrales de EPH para total de aglomerados."""
 
@@ -17,11 +58,71 @@ class IndecEphLaborValidator:
     def can_validate(self, claim: Claim) -> bool:
         return (
             claim.topic in {"laboral", "mercado_trabajo"}
-            and claim.metric in EPH_LABOR_MARKET
+            and claim.metric in (set(EPH_LABOR_MARKET) | NON_EQUIVALENT_EPH_METRICS)
             and bool(claim.period)
         )
 
     def validate(self, claim: Claim) -> ValidationResult:
+        if claim.period and "-Q" not in claim.period:
+            return ValidationResult(
+                verdict="sin_dato",
+                explanation=(
+                    "El claim usa una referencia mensual, pero la EPH publica estas tasas laborales "
+                    "como indicadores trimestrales. No corresponde verificarlo contra un mes aislado."
+                ),
+                source_name=EPH_SOURCE_NAME,
+                source_url=EPH_SOURCE_URL,
+                observed_value=claim.value,
+                confidence=0.0,
+                source_type="fuente-integrada-periodicidad-no-equivalente",
+                sin_dato_tipo="periodicidad_no_equivalente",
+                requires_human_review=True,
+                diagnostic_tags=["periodicidad_no_equivalente"],
+                review_priority=85,
+            )
+
+        if claim.metric == "tasa_informalidad" and not _informalidad_es_indicador_eph_equivalente(claim):
+            return ValidationResult(
+                verdict="sin_dato",
+                explanation=(
+                    "El claim habla de informalidad laboral en sentido amplio, pero la serie EPH integrada "
+                    "corresponde a asalariados sin descuento jubilatorio. No se comparan automaticamente "
+                    "indicadores con distinto universo o denominador."
+                ),
+                source_name=EPH_SOURCE_NAME,
+                source_url=EPH_SOURCE_URL,
+                observed_value=claim.value,
+                confidence=0.0,
+                source_type="fuente-integrada-indicador-no-equivalente",
+                sin_dato_tipo="indicador_no_equivalente",
+                requires_human_review=True,
+                diagnostic_tags=["indicador_no_equivalente", "informalidad_denominador_ambiguo"],
+                review_priority=90,
+            )
+
+        if claim.metric in NON_EQUIVALENT_EPH_METRICS:
+            return ValidationResult(
+                verdict="sin_dato",
+                explanation=(
+                    "El claim refiere a empleo registrado, pero la serie EPH integrada "
+                    "corresponde a tasa de empleo total. No son indicadores equivalentes; "
+                    "no corresponde verificar ni refutar automaticamente contra ese valor."
+                ),
+                source_name=EPH_SOURCE_NAME,
+                source_url=EPH_SOURCE_URL,
+                observed_value=claim.value,
+                confidence=0.0,
+                source_type="fuente-integrada-indicador-no-equivalente",
+                sin_dato_tipo="indicador_no_equivalente",
+                requires_human_review=True,
+                sensibilidad_valorativa="media",
+                motivos_sensibilidad_valorativa=[
+                    "El claim usa una categoria de registracion laboral no comparable con tasa de empleo EPH."
+                ],
+                diagnostic_tags=["indicador_no_equivalente", "empleo_registrado_no_es_tasa_empleo"],
+                review_priority=90,
+            )
+
         if not claim.period or claim.period not in EPH_LABOR_MARKET.get(claim.metric or "", {}):
             return ValidationResult(
                 verdict="sin_dato",
@@ -36,6 +137,8 @@ class IndecEphLaborValidator:
                 source_type="fuente-integrada-sin-serie-local",
                 sin_dato_tipo="periodo_fuera_de_serie_local",
                 requires_human_review=True,
+                diagnostic_tags=["periodo_fuera_de_serie_local"],
+                review_priority=50,
             )
         if claim.value is None:
             return ValidationResult(
@@ -48,6 +151,8 @@ class IndecEphLaborValidator:
                 source_type="fuente-integrada-claim-no-comparable",
                 sin_dato_tipo="claim_no_comparable",
                 requires_human_review=True,
+                diagnostic_tags=["claim_no_comparable"],
+                review_priority=60,
             )
 
         expected = EPH_LABOR_MARKET[claim.metric][claim.period]
@@ -66,6 +171,8 @@ class IndecEphLaborValidator:
                 tolerance=self.tolerance,
                 confidence=0.95,
                 source_type="verificado-contra-fuente",
+                diagnostic_tags=["indicador_periodo_valor_equivalentes"],
+                review_priority=40 if claim.metric == "tasa_informalidad" else 0,
             )
 
         return ValidationResult(
@@ -81,4 +188,6 @@ class IndecEphLaborValidator:
             tolerance=self.tolerance,
             confidence=0.9,
             source_type="verificado-contra-fuente",
+            diagnostic_tags=["error_numerico"],
+            review_priority=100,
         )

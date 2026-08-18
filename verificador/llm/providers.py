@@ -27,6 +27,13 @@ SAMPLING_TEMPERATURE = float(os.getenv("VERIFICADOR_TEMPERATURE", "0.2"))
 #: y quedaba fuera de la serie por timeout, no por falla del proveedor.
 LLM_TIMEOUT_SECONDS = int(os.getenv("VERIFICADOR_LLM_TIMEOUT", "180"))
 
+# DeepSeek necesita limites propios: si usa el timeout general con reintentos
+# largos puede consumir casi toda la ventana del runner y terminar igual sin
+# respuesta. Mantenerlo configurable permite ajustar la V4 sin tocar codigo.
+DEEPSEEK_TIMEOUT_SECONDS = int(os.getenv("DEEPSEEK_TIMEOUT_SECONDS", "150"))
+DEEPSEEK_RETRIES = int(os.getenv("DEEPSEEK_RETRIES", "0"))
+DEEPSEEK_MAX_TOKENS = int(os.getenv("DEEPSEEK_MAX_TOKENS", "1200"))
+
 
 RetryCall = Callable[[], Awaitable[str]]
 
@@ -111,6 +118,8 @@ class DeepSeekProvider(LLMProvider):
                 messages=[{"role": "user", "content": prompt}],
                 stream=False,
                 temperature=SAMPLING_TEMPERATURE,
+                max_tokens=DEEPSEEK_MAX_TOKENS,
+                timeout=DEEPSEEK_TIMEOUT_SECONDS,
             )
             usage = getattr(response, "usage", None)
             input_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
@@ -127,7 +136,13 @@ class DeepSeekProvider(LLMProvider):
                 return ""
             return response.choices[0].message.content or ""
 
-        return await _with_retries(self.provider, self.model, call, timeout=90)
+        return await _with_retries(
+            self.provider,
+            self.model,
+            call,
+            retries=DEEPSEEK_RETRIES,
+            timeout=DEEPSEEK_TIMEOUT_SECONDS,
+        )
 
 
 class OllamaProvider(LLMProvider):

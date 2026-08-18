@@ -127,3 +127,37 @@ def test_extractor_detecta_claim_laboral_trimestral():
         and claim.value == 44.8
         for claim in claims
     )
+
+
+
+def test_extractor_empleo_registrado_no_es_tasa_empleo():
+    claims = ClaimExtractor(None)._extract_locally(
+        "En el segundo trimestre de 2023, la tasa de empleo registrado fue de 36,1%."
+    )
+    assert any(
+        claim.topic == "laboral"
+        and claim.metric == "empleo_registrado"
+        and claim.period == "2023-Q2"
+        and claim.value == 36.1
+        for claim in claims
+    )
+    assert not any(claim.metric == "tasa_empleo" for claim in claims)
+
+
+def test_eph_empleo_registrado_es_indicador_no_equivalente():
+    claim = Claim(
+        text="La tasa de empleo registrado fue de 36,1% en el segundo trimestre de 2023.",
+        topic="laboral",
+        value=36.1,
+        unit="porcentaje",
+        period="2023-Q2",
+        metric="empleo_registrado",
+    )
+    validator = IndecEphLaborValidator()
+    assert validator.can_validate(claim) is True
+    result = validator.validate(claim)
+    assert result.verdict == "sin_dato"
+    assert result.sin_dato_tipo == "indicador_no_equivalente"
+    assert result.expected_value is None
+    assert result.requires_human_review is True
+    assert "no son indicadores equivalentes" in result.explanation.lower()

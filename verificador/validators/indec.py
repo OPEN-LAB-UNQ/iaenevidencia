@@ -18,11 +18,13 @@ class IndecInflationValidator:
                     f"El período {claim.period} es posterior al último dato cargado ({DATASET_LAST_PERIOD}). "
                     "El dataset local de INDEC necesita actualización."
                 )
+                tags = ["periodo_posterior_dataset"]
             else:
                 explanation = (
                     "No hay dato INDEC cargado para ese período en el dataset local; "
                     "requiere ampliar la fuente antes de marcarlo como verdadero o falso."
                 )
+                tags = ["periodo_fuera_de_serie_local"]
             return ValidationResult(
                 verdict="sin_dato",
                 explanation=explanation,
@@ -32,6 +34,29 @@ class IndecInflationValidator:
                 tolerance=self.tolerance,
                 confidence=0.0,
                 source_type="verificado-contra-fuente",
+                sin_dato_tipo=tags[0],
+                requires_human_review=True,
+                diagnostic_tags=tags,
+                review_priority=50,
+            )
+
+        if claim.metric == "inflacion_acumulada":
+            return ValidationResult(
+                verdict="sin_dato",
+                explanation=(
+                    "El claim refiere a variacion acumulada del IPC, pero la serie local integrada "
+                    "solo contrasta variacion mensual e interanual. No se compara contra el dato mensual."
+                ),
+                source_name=INDEC_SOURCE_NAME,
+                source_url=INDEC_SOURCE_URL,
+                observed_value=claim.value,
+                tolerance=self.tolerance,
+                confidence=0.0,
+                source_type="fuente-integrada-indicador-no-equivalente",
+                sin_dato_tipo="indicador_no_equivalente",
+                requires_human_review=True,
+                diagnostic_tags=["indicador_no_equivalente", "ipc_acumulada_sin_serie_local"],
+                review_priority=90,
             )
 
         record = INDEC_INFLATION[claim.period]
@@ -50,18 +75,26 @@ class IndecInflationValidator:
                 tolerance=self.tolerance,
                 confidence=0.0,
                 source_type="verificado-contra-fuente",
+                sin_dato_tipo="claim_no_comparable",
+                requires_human_review=True,
+                diagnostic_tags=["claim_no_comparable"],
+                review_priority=60,
             )
 
         delta = abs(claim.value - expected)
         if delta <= self.tolerance:
             verdict = "verificado"
             explanation = f"Coincide con INDEC para {claim.period}: {expected}%."
+            tags = ["indicador_periodo_valor_equivalentes"]
+            priority = 0
         else:
             verdict = "refutado"
             explanation = (
                 f"No coincide con INDEC para {claim.period}: dijo {claim.value}% "
                 f"y la fuente oficial marca {expected}%."
             )
+            tags = ["error_numerico"]
+            priority = 100
 
         return ValidationResult(
             verdict=verdict,
@@ -73,4 +106,6 @@ class IndecInflationValidator:
             tolerance=self.tolerance,
             confidence=0.95 if verdict == "verificado" else 0.9,
             source_type="verificado-contra-fuente",
+            diagnostic_tags=tags,
+            review_priority=priority,
         )

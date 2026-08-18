@@ -179,6 +179,24 @@ class InfolegValidator:
             catalog = _infoleg_catalog_by_law()
             fact = catalog.get(observed_law)
             if fact is not None:
+                if _requires_normative_content_review(lower):
+                    return ValidationResult(
+                        verdict="sin_dato",
+                        explanation=(
+                            f"La norma citada existe en el catalogo local ({fact['expected']}), "
+                            "pero el claim le atribuye contenido, efecto o fecha juridica especifica. "
+                            "V4 no marca verificado por mera proximidad normativa; requiere control humano."
+                        ),
+                        source_name=INFOLEG_SOURCE_NAME,
+                        source_url=fact["source_url"],
+                        observed_value=claim.value,
+                        confidence=0.45,
+                        source_type="fuente-integrada-identidad-sin-contenido",
+                        sin_dato_tipo="fuente_no_demuestra_claim",
+                        requires_human_review=True,
+                        diagnostic_tags=["fuente_no_demuestra_claim", "verificacion_normativa_por_campos"],
+                        review_priority=95,
+                    )
                 return ValidationResult(
                     verdict="verificado",
                     explanation=f"Coincide con el registro normativo cargado: {fact['expected']}",
@@ -187,6 +205,7 @@ class InfolegValidator:
                     observed_value=claim.value,
                     confidence=0.82,
                     source_type="verificado-contra-fuente",
+                    diagnostic_tags=["identidad_normativa_verificada"],
                 )
 
             for candidate in INFOLEG_FACTS:
@@ -338,6 +357,16 @@ PUBLIC_SOURCE_ROUTES = {
         "url": "https://www.argentina.gob.ar/aaip",
         "reason": "El claim corresponde a proteccion de datos personales. La fuente AAIP/InfoLEG queda integrada como candidata, pero el contenido puntual requiere lectura humana o parser normativo especifico.",
     },
+    "gestion_personas": {
+        "name": "Secretaria de Trabajo / fuentes sectoriales de gestion de personas",
+        "url": "https://www.argentina.gob.ar/trabajo",
+        "reason": "El claim corresponde a inteligencia artificial, recursos humanos o gestion de personas. Requiere fuente primaria, metodologia y alcance antes de usarse como evidencia.",
+    },
+    "servicios_publicos": {
+        "name": "Argentina.gob.ar / Boletin Oficial / organismos publicos",
+        "url": "https://www.argentina.gob.ar/",
+        "reason": "El claim corresponde a inteligencia artificial en administracion publica o servicios publicos. Requiere identificar organismo, programa, norma o relevamiento primario antes de usarse como evidencia.",
+    },
     "salud_laboral": {
         "name": "SRT - Superintendencia de Riesgos del Trabajo",
         "url": "https://www.argentina.gob.ar/srt",
@@ -415,6 +444,24 @@ def _infoleg_variant_laws(fact: dict) -> set[str]:
             variants.add(number)
     return variants
 
+
+def _requires_normative_content_review(lower: str) -> bool:
+    content_terms = [
+        "modifica", "modifico", "reforma", "incorpora", "crea", "creo", "regula",
+        "establece", "ratifica", "ratifico", "aprueba", "aprobo", "reemplaza",
+        "no contiene", "no introdujo", "programa", "recomendaciones", "directrices",
+        "convenio 108", "108+", "tratamiento automatizado", "plataformas digitales",
+        "plan nacional", "articulo", "artículo", "autoridad de control", "define",
+        "faculta", "prohibe", "prohíbe", "rige", "despido", "antelacion",
+        "antelación", "vigente", "version", "texto ordenado", "registro nacional",
+    ]
+    identity_terms = ["sancionada", "sancionado", "promulgada", "publicada", "publicado"]
+    has_content = any(term in lower for term in content_terms)
+    has_identity_only = any(term in lower for term in identity_terms) and not any(
+        term in lower for term in content_terms[:13]
+    )
+    return has_content and not has_identity_only
+
 def _law_number(text: str) -> str | None:
     match = re.search(r"\b(?:ley\s*)?(\d{2})\.?(\d{3})\b", text.lower())
     if not match:
@@ -489,3 +536,4 @@ def _looks_like_boletin_identity_claim(lower: str) -> bool:
         "es un decreto",
     ]
     return any(term in lower for term in identity_terms)
+

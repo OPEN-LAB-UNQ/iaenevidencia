@@ -87,7 +87,7 @@ FUERA = [
 def main() -> int:
     DESTINO.write_text(json.dumps({
         "estado": "propuesta, no activada",
-        "vigencia_prevista": "2026-08-11 a 2026-08-15",
+        "vigencia_prevista": "2026-08-11 a 2026-08-17",
         "activar_despues_de": "el piloto del 2026-08-10",
         "temas": TEMAS,
         "fuera_de_agenda": FUERA,

@@ -20,6 +20,8 @@ class Claim:
     unit: str | None = None
     period: str | None = None
     metric: str | None = None
+    dimensions: dict[str, Any] = field(default_factory=dict)
+    diagnostic_tags: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -38,6 +40,8 @@ class ValidationResult:
     requires_human_review: bool = False
     sensibilidad_valorativa: str = "baja"
     motivos_sensibilidad_valorativa: list[str] = field(default_factory=list)
+    diagnostic_tags: list[str] = field(default_factory=list)
+    review_priority: int = 0
 
     def claim_payload(self, claim: Claim) -> dict[str, Any]:
         return {

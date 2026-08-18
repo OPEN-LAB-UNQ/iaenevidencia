@@ -170,7 +170,11 @@ def main() -> int:
     current = now_local()
     due_indexes = [
         idx for idx, alert in enumerate(alerts)
-        if isinstance(alert, dict) and (args.force or should_run(alert, current))
+        if (
+            isinstance(alert, dict)
+            and alert.get("active") is not False
+            and (args.force or should_run(alert, current))
+        )
     ]
     selected = due_indexes[: max(args.max, 0)]
     log_event(log_path, "alert_runner.started", {

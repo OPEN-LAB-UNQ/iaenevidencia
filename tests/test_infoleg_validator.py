@@ -38,8 +38,9 @@ def test_ley_catalogada_no_se_refuta_contra_otra_ley(validator):
     result = validator.validate(
         _claim("La Ley 27.699 sobre tratamiento automatizado de datos personales")
     )
-    assert result.verdict == "verificado"
-    assert "27.699" in result.explanation
+    assert result.verdict == "sin_dato"
+    assert result.sin_dato_tipo == "fuente_no_demuestra_claim"
+    assert "fuente_no_demuestra_claim" in result.diagnostic_tags
 
 
 def test_contrato_de_trabajo_en_contexto_de_datos_personales(validator):

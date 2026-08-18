@@ -148,3 +148,53 @@ def test_llm_deepseek_provider_records_usage_after_success(tmp_path):
     usage = budget._read_usage(budget.usage_path())
     assert usage["calls"] == 1
     assert usage["estimated_spend_usd"] == 0.002
+
+
+def test_llm_deepseek_provider_uses_bounded_timeout_and_tokens(tmp_path, monkeypatch):
+    import verificador.llm.providers as providers_module
+
+    budget = DeepSeekBudget(
+        monthly_budget_usd=20.0,
+        call_reserve_usd=0.25,
+        input_price_per_1m_usd=1.0,
+        output_price_per_1m_usd=2.0,
+        usage_dir=tmp_path,
+    )
+    provider = providers_module.DeepSeekProvider(_settings_for_llm(), budget=budget)
+    captured = {}
+
+    async def fake_create(**kwargs):
+        captured["create_kwargs"] = kwargs
+        return SimpleNamespace(
+            id="llm-limits",
+            choices=[SimpleNamespace(message=SimpleNamespace(content="Respuesta DeepSeek acotada"))],
+            usage=SimpleNamespace(prompt_tokens=1000, completion_tokens=500),
+        )
+
+    async def fake_with_retries(provider_name, model, call, retries=2, timeout=providers_module.LLM_TIMEOUT_SECONDS, temperature=None):
+        captured["retry_kwargs"] = {
+            "provider": provider_name,
+            "model": model,
+            "retries": retries,
+            "timeout": timeout,
+            "temperature": temperature,
+        }
+        text = await call()
+        return providers_module.LLMResult(
+            provider=provider_name,
+            model=model,
+            text=text,
+            latency_ms=1,
+            temperature=temperature,
+        )
+
+    provider.client.chat.completions.create = fake_create
+    monkeypatch.setattr(providers_module, "_with_retries", fake_with_retries)
+
+    response = asyncio.run(provider.query("Prompt de prueba"))
+
+    assert response.text == "Respuesta DeepSeek acotada"
+    assert captured["create_kwargs"]["max_tokens"] == providers_module.DEEPSEEK_MAX_TOKENS
+    assert captured["create_kwargs"]["timeout"] == providers_module.DEEPSEEK_TIMEOUT_SECONDS
+    assert captured["retry_kwargs"]["retries"] == providers_module.DEEPSEEK_RETRIES
+    assert captured["retry_kwargs"]["timeout"] == providers_module.DEEPSEEK_TIMEOUT_SECONDS

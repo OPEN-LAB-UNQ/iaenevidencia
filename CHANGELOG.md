@@ -4,6 +4,63 @@ Cronologia de decisiones que afectan como se leen las metricas de verificabilida
 Sigue el mismo principio que la Serie V1/V2: nada se borra, se corrige con nota visible.
 
 
+## 2026-08-16 — Apertura de la fase V4: ventana limpia con control humano integrado (documentado retroactivamente el 2026-08-18)
+
+**Nota de procedencia, antes que nada.** Este trabajo se hizo y se desplegó
+directamente en el servidor entre el 2026-08-14 19:30 y el 2026-08-17 15:44,
+sin pasar por git (quedó evidenciado en ~30 archivos `.bak_*` intermedios sin
+commitear) y sin nota previa acá ni en `PREREGISTRO.md`. Eso incumple la regla
+de este mismo documento — "nada se borra, se corrige con nota visible" — y la
+de `PREREGISTRO.md` §10, que pide anotar los desvíos **antes** de aplicarlos.
+Se corrige ahora, el 2026-08-18, con nota visible en vez de dejarlo sin
+registro. Ver la fila correspondiente en `PREREGISTRO.md` §10.
+
+La Serie V3 (11 al 15 de agosto, preregistrada en `PREREGISTRO.md` §2) no se
+ve afectada por nada de esto: cerró en la fecha fijada, antes de que arrancara
+este trabajo. Lo que sigue es una fase nueva, V4, fuera del alcance de ese
+preregistro.
+
+### Qué cambia
+
+- **Ventana V4 ("Ventana V4 limpia").** Arranca 2026-08-16 00:00
+  (`IAEV_PUBLIC_BASELINE_AT`) y corre 7 días hasta 2026-08-22
+  (`serie10_end`, `serie10_days = 7` en `verificador/web.py`). La app pública
+  queda concentrada en esta ventana: las corridas anteriores a V4 pasan a
+  archivo técnico y no alimentan la vista pública, el historial ni las
+  alertas visibles. `active_method_version()` devuelve
+  `"V4-control-humano-integrado"` para toda fecha desde el 16/08 en adelante.
+- **Bandeja de revisión humana.** Cola de claims pendientes de revisión
+  (`human_review_queue_rows`, `human_review_priority_rows`,
+  `human_review_scoped_rows`), pantalla de carga (`revision_humana_bandeja`,
+  `guardar_revision_humana`) protegida por clave (`human_review_key`,
+  `human_review_authorized`), y exportación a Excel
+  (`build_human_review_xlsx`, `revision_humana_xlsx`). Persistencia en
+  `data/human_reviews.jsonl`.
+- **Módulo nuevo `verificador/claim_quality.py`.** Control de calidad V4:
+  - detecta metacomentarios — afirmaciones sobre el propio parser, las
+    fuentes o el funcionamiento del verificador, que no son un hecho externo
+    verificable — y los saca del contraste automático (`sin_dato`,
+    `metacomentario_no_claim`, revisión humana obligatoria);
+  - marca claims compuestos parciales para revisión;
+  - baja a revisión humana los `verificado` de alto riesgo (normas, boletín
+    oficial, datos personales) cuando la fuente no alcanza a demostrar el
+    claim, con la etiqueta `fuente_no_demuestra_claim`.
+- **Extractor.** Reconoce "empleo registrado" e "informalidad asalariados"
+  como métricas EPH — antes no se detectaban y esas afirmaciones se perdían
+  silenciosamente, mismo defecto de exhaustividad que motivó el desvío del
+  2026-08-09 (§10 de `PREREGISTRO.md`).
+- **Aviso de metodología visible.** `serie10_methodology_notice()` se agrega
+  a los reportes generados durante la ventana V4.
+
+### Pendiente
+
+Este changelog documenta el código; falta todavía escribir el equivalente a
+un preregistro propio para V4 (pregunta, umbrales, criterio de detención,
+qué se hace con las revisiones humanas) si estos datos van a citarse en el
+nuevo preprint. Por ahora la única referencia normativa de V4 es este
+changelog y el commit que lo acompaña.
+
+
 ## 2026-08-10 — Cierre de la fase de calibración
 
 Queda cerrada la fase de desarrollo y calibración de instrumento. Todo lo

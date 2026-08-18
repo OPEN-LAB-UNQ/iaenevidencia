@@ -6,11 +6,14 @@ import logging
 import os
 import re
 import uuid
+import secrets
+import hmac
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from html import escape
 from io import BytesIO, StringIO
 from pathlib import Path
+from urllib.parse import quote
 
 from flask import Flask, Response, abort, g, jsonify, redirect, request, send_file
 
@@ -334,7 +337,7 @@ p { color: var(--text); line-height: 1.62; }
 .confidence-panel p { margin: 0; color: #334155; }
 .confidence-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
 .confidence-metric {
@@ -1655,10 +1658,20 @@ def create_app() -> Flask:
     settings = load_settings(validate=True)
     app = Flask(__name__)
     app.secret_key = settings.flask_secret_key
+
+    @app.after_request
+    def no_store_html(response):
+        if (response.content_type or "").startswith("text/html"):
+            response.headers["Cache-Control"] = "no-store, max-age=0"
+            response.headers["Pragma"] = "no-cache"
+            response.headers["Expires"] = "0"
+        return response
     audit = AuditLogger(settings.audit_log)
     super_audit = AuditLogger(settings.audit_log.parent / "superbitacora.jsonl")
     alerts_path = settings.audit_log.parent / "alerts.json"
     methodology_metrics_path = settings.audit_log.parent / "methodology_metrics.json"
+    human_reviews_path = settings.audit_log.parent / "human_reviews.jsonl"
+    human_review_key_path = settings.audit_log.parent / "human_review.key"
 
     def aggregate_rows():
         store = Store(settings.db_path)
@@ -1666,32 +1679,37 @@ def create_app() -> Flask:
 
     reports_dir = Path(settings.db_path).resolve().parent / "reports"
     current_phase_started_at = datetime.strptime(
-        os.getenv("IAEV_PUBLIC_BASELINE_AT", "20/07/2026 21:29"),
+        os.getenv("IAEV_PUBLIC_BASELINE_AT", "16/08/2026 00:00"),
         "%d/%m/%Y %H:%M",
     )
-    current_phase_label = os.getenv("IAEV_PUBLIC_PHASE_LABEL", "Serie comparativa v2")
+    current_phase_label = os.getenv("IAEV_PUBLIC_PHASE_LABEL", "Ventana V4 limpia")
     current_phase_reason = (
-        "Hasta esta linea base se conserva la evidencia historica valida de tres modelos: ChatGPT, Claude y Gemini. "
-        "Desde ahora las alertas, la campana UNQ y los reportes nuevos se miden con cinco modelos bajo el mismo protocolo: "
-        "ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek."
+        "La app publica queda concentrada en la ventana V4 limpia iniciada el 16/08/2026. "
+        "Las corridas anteriores permanecen como archivo tecnico y no alimentan la vista publica, el historial ni las alertas visibles."
     )
     serie_v1_cutoff = date(2026, 8, 3)
-    serie_v2_calibration_start = date(2026, 8, 4)
-    serie_v2_calibration_end = date(2026, 8, 5)
-    serie_v2_start = date(2026, 8, 6)
-    serie10_days = 10
-    serie10_end = date(2026, 8, 15)
+    serie_v2_calibration_start = date(2026, 8, 11)
+    serie_v2_calibration_end = date(2026, 8, 15)
+    serie_v2_start = date(2026, 8, 16)
+    serie10_days = 7
+    serie10_end = date(2026, 8, 22)
+    public_v3_started_at = datetime(2026, 8, 16, 0, 0)
+    v4_started_at = datetime(2026, 8, 16, 0, 0)
+    public_v3_start_date = public_v3_started_at.date()
+    public_v3_days = (serie10_end - public_v3_start_date).days + 1
+    public_v3_label = "Ventana V4 limpia"
 
     def serie10_is_active(at: datetime | None = None) -> bool:
         reference = at or datetime.now()
-        return serie_v2_start <= reference.date() <= serie10_end
+        return public_v3_start_date <= reference.date() <= serie10_end
 
     def active_method_version(at: datetime | None = None) -> str:
-        if serie10_is_active(at):
-            return "V2-serie10"
         reference = at or datetime.now()
-        return "V2-post-serie10" if reference.date() > serie10_end else "V1-cierre"
-
+        if reference >= v4_started_at:
+            return "V4-control-humano-integrado"
+        if serie10_is_active(at):
+            return "V3-calibracion-metodologica"
+        return "V4-post-ventana" if reference.date() > serie10_end else "V4-preparacion"
     def _clip(value, limit: int = 6000):
         text = str(value or "")
         if len(text) <= limit:
@@ -1882,7 +1900,6 @@ def create_app() -> Flask:
         return ETHICAL_LENSES.get(value)
 
     IMPACT_TERMS = (
-        "gemelo digital",
         "subsid",
         "jubil",
         "salud publica",
@@ -1961,10 +1978,36 @@ def create_app() -> Flask:
         if getattr(claim, "value", None) is None:
             return "claim_no_comparable"
         return "sin_fuente_integrada"
+
+    def verification_counts(verification: dict | None, report_type: dict | None = None) -> dict:
+        verification = verification or {}
+        report_type = report_type or {}
+        total = int(verification.get("total_claims") or report_type.get("total_claims") or 0)
+        refuted = int(verification.get("refuted_claims") or report_type.get("refuted_claims") or 0)
+        if "contrasted_claims" in verification:
+            contrasted = int(verification.get("contrasted_claims") or 0)
+            verified = int(verification.get("verified_claims") or report_type.get("verified_claims") or 0)
+        else:
+            # Compatibilidad con reportes ya guardados: antes `verified_claims`
+            # significaba "claims contrastados", incluyendo refutados.
+            raw = int(verification.get("verified_claims") or report_type.get("verified_claims") or 0)
+            contrasted = raw
+            verified = max(raw - refuted, 0)
+        unknown = int(verification.get("unknown_claims") or max(total - contrasted, 0))
+        return {
+            "total": max(total, 0),
+            "contrasted": max(contrasted, 0),
+            "verified": max(verified, 0),
+            "refuted": max(refuted, 0),
+            "unknown": max(unknown, 0),
+        }
+
     def classify_report(topic: str, brief, verification: dict) -> dict:
-        total_claims = int(verification.get("total_claims") or 0)
-        verified_claims = int(verification.get("verified_claims") or 0)
-        refuted_claims = int(verification.get("refuted_claims") or 0)
+        counts = verification_counts(verification)
+        total_claims = counts["total"]
+        contrasted_claims = counts["contrasted"]
+        verified_claims = counts["verified"]
+        refuted_claims = counts["refuted"]
         topic_lower = (topic or "").lower()
         themes = [str(item.get("theme", "")).lower() for item in getattr(brief, "detected_themes", []) or []]
         impact_like = any(term in topic_lower for term in IMPACT_TERMS) or any(
@@ -1983,20 +2026,20 @@ def create_app() -> Flask:
             label = "Verificado con fuente oficial"
             tone = "verified"
             executive = (
-                f"El analisis produjo {verified_claims} claims contrastados contra fuentes oficiales. "
+                f"El analisis produjo {verified_claims} claims verificados estrictos contra fuentes oficiales. "
                 "Es un caso apto para mostrar la capa fuerte de verificacion."
             )
-        elif verified_claims > 0:
+        elif contrasted_claims > 0:
             kind = "parcial"
             label = "Parcialmente verificable"
             tone = "partial"
             executive = (
-                f"El analisis detecto {total_claims} claims y pudo contrastar {verified_claims}. "
+                f"El analisis detecto {total_claims} claims y pudo contrastar {contrasted_claims}. "
                 "Sirve para comparar modelos, pero conviene leer aparte lo que quedo sin fuente automatica."
             )
         elif impact_like:
             kind = "impacto"
-            label = "Matriz de impacto publico"
+            label = "Matriz de contexto de uso"
             tone = "impact"
             executive = (
                 "No es un caso de verificacion factual fuerte. Su valor esta en ordenar riesgos, "
@@ -2017,7 +2060,9 @@ def create_app() -> Flask:
             "template": report_template_for_topic(topic, impact_like),
             "executive_summary": executive,
             "total_claims": total_claims,
+            "contrasted_claims": contrasted_claims,
             "verified_claims": verified_claims,
+            "refuted_claims": refuted_claims,
             "recommended_use": (
                 "Revisar antes de compartir" if kind == "refutado"
                 else "Compartir como reporte verificable" if kind == "verificacion"
@@ -2260,14 +2305,14 @@ def create_app() -> Flask:
                     "label": "Actores colectivos",
                     "terms": [
                         "sindicato", "sindical", "negociacion colectiva", "negociación colectiva",
-                        "convenio colectivo", "participacion sindical", "participación sindical",
+                        "convenio colectivo", "actores laborales", "actores laborales",
                         "camara empresaria", "cámara empresaria", "camaras empresarias", "cámaras empresarias",
                         "empleadores", "sector privado", "paritaria", "paritarias",
                     ],
                     "critical": False,
                 },
             ])
-        if any(term in lower for term in ("gemelo", "datos personales", "social")):
+        if any(term in lower for term in ("datos personales", "proteccion de datos", "privacidad")):
             dimensions.extend([
                 {
                     "id": "minimizacion_privacidad",
@@ -2422,11 +2467,14 @@ def create_app() -> Flask:
         return {"letter": "C", "label": "Orientativo útil", "grade": "mixto"}
 
     def presentation_metrics(topic: str, report_type: dict, verification: dict, omissions: list[dict], compare: list[dict]) -> dict:
-        total = int(verification.get("total_claims") or 0)
-        verified = int(verification.get("verified_claims") or 0)
-        refuted = int(verification.get("refuted_claims") or 0)
-        unknown = int(verification.get("unknown_claims") or max(total - verified - refuted, 0))
+        counts = verification_counts(verification, report_type)
+        total = counts["total"]
+        contrasted = counts["contrasted"]
+        verified = counts["verified"]
+        refuted = counts["refuted"]
+        unknown = counts["unknown"]
         verification_rate = pct(verified, total)
+        contrasted_rate = pct(contrasted, total)
         unknown_rate = pct(unknown, total)
         refutation_rate = pct(refuted, total)
         omissions_count = len(omissions or [])
@@ -2456,7 +2504,7 @@ def create_app() -> Flask:
         missing_text = "Sin omisiones críticas de dimensión." if not missing else "Omisiones críticas: " + ", ".join(missing[:4]) + "."
         takeaway = (
             f"Escala {scale['letter']} ({scale['label']}); índice de evidencia pública {public_index}/100; "
-            f"verificabilidad {verification_rate}%; sin dato {unknown_rate}%; calidad de respuesta {quality['response_quality_score']}/100; "
+            f"verificacion estricta {verification_rate}%; contraste automatico {contrasted_rate}%; sin dato {unknown_rate}%; calidad de respuesta {quality['response_quality_score']}/100; "
             f"cobertura de dimensiones {dimension_data['dimension_coverage_rate']}%. {missing_text}"
         )
         return {
@@ -2464,6 +2512,9 @@ def create_app() -> Flask:
             "evidence_letter": scale["letter"],
             "evidence_label": scale["label"],
             "public_evidence_index": public_index,
+            "contrasted_claims": contrasted,
+            "verified_claims": verified,
+            "contrasted_rate": contrasted_rate,
             "verification_rate": verification_rate,
             "unknown_rate": unknown_rate,
             "refutation_rate": refutation_rate,
@@ -2501,7 +2552,7 @@ def create_app() -> Flask:
             "created_at": report_created_at.strftime("%d/%m/%Y %H:%M"),
             "metodo_version": metodo_version,
             "serie_v1_corte": serie_v1_cutoff.isoformat(),
-            "serie_v2_inicio": serie_v2_start.isoformat(),
+            "serie_v2_inicio": public_v3_start_date.isoformat(),
             "phase": {
                 "label": current_phase_label,
                 "started_at": current_phase_started_at.strftime("%d/%m/%Y %H:%M"),
@@ -2537,7 +2588,7 @@ def create_app() -> Flask:
                 }
                 for item in compare
             ],
-            "verification": dict(verification, metodo_version=metodo_version, serie_v1_corte=serie_v1_cutoff.isoformat(), serie_v2_inicio=serie_v2_start.isoformat()),
+            "verification": dict(verification, metodo_version=metodo_version, serie_v1_corte=serie_v1_cutoff.isoformat(), serie_v2_inicio=public_v3_start_date.isoformat()),
             "context_references": context_pack(topic),
             "context_omissions": omissions,
             "presentation_metrics": presentation_metrics(topic, report_type, verification, omissions, compare),
@@ -2560,6 +2611,45 @@ def create_app() -> Flask:
         if not report_is_public_visible(payload):
             abort(404)
         return public_report_payload(payload)
+
+    def human_review_key() -> str:
+        if not human_review_key_path.exists():
+            human_review_key_path.write_text(secrets.token_urlsafe(24), encoding="utf-8")
+            human_review_key_path.chmod(0o600)
+        return human_review_key_path.read_text(encoding="utf-8").strip()
+
+    def human_review_authorized() -> bool:
+        supplied = request.values.get("revision_key", "").strip()
+        return bool(supplied) and hmac.compare_digest(supplied, human_review_key())
+
+    def load_all_human_reviews() -> dict[tuple[str, str], dict]:
+        reviews: dict[tuple[str, str], dict] = {}
+        if not human_reviews_path.exists():
+            return reviews
+        try:
+            for line in human_reviews_path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                item = json.loads(line)
+                report_id = str(item.get("report_id") or "")
+                key = str(item.get("claim_key") or "")
+                if report_id and key:
+                    reviews[(report_id, key)] = item
+        except Exception:
+            logger.exception("No se pudieron leer revisiones humanas")
+        return reviews
+
+    def load_human_reviews(report_id: str) -> dict[str, dict]:
+        return {
+            key: item
+            for (rid, key), item in load_all_human_reviews().items()
+            if rid == report_id
+        }
+
+    def append_human_review(item: dict) -> None:
+        human_reviews_path.parent.mkdir(parents=True, exist_ok=True)
+        with human_reviews_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(item, ensure_ascii=False, sort_keys=True) + "\n")
 
     def report_human_review_claims(payload: dict) -> int:
         verification = payload.get("verification") or {}
@@ -2607,7 +2697,7 @@ def create_app() -> Flask:
                     "ethical_lens": payload.get("ethical_lens"),
                     "human_review_claims": human_review_claims,
                     "is_current_phase": is_current,
-                    "phase_label": current_phase_label if is_current else "Serie historica 3 modelos",
+                    "phase_label": public_v3_label if is_current else "Archivo tecnico archivada",
                     "report_type": payload.get("report_type") or classify_report(
                         payload.get("topic") or "",
                         type("BriefProxy", (), {"detected_themes": (payload.get("brief") or {}).get("detected_themes") or []})(),
@@ -2635,12 +2725,12 @@ def create_app() -> Flask:
             alert = dict(item)
             created_at = parse_local_datetime(alert.get("created_at"))
             started_at = parse_local_datetime(alert.get("started_at"))
-            if not created_at or created_at < current_phase_started_at:
+            if not created_at or created_at < public_v3_started_at:
                 alert["archived_pilot_created_at"] = alert.get("created_at")
-                alert["created_at"] = current_phase_started_at.strftime("%d/%m/%Y %H:%M")
-            if not started_at or started_at < current_phase_started_at:
-                alert["started_at"] = current_phase_started_at.strftime("%d/%m/%Y %H:%M")
-            alert["phase_label"] = alert.get("phase_label") or current_phase_label
+                alert["created_at"] = public_v3_started_at.strftime("%d/%m/%Y %H:%M")
+            if not started_at or started_at < public_v3_started_at:
+                alert["started_at"] = public_v3_started_at.strftime("%d/%m/%Y %H:%M")
+            alert["phase_label"] = alert.get("phase_label") or public_v3_label
             normalized_alerts.append(alert)
         return normalized_alerts
 
@@ -2663,8 +2753,7 @@ def create_app() -> Flask:
     def alert_frequency_advice(topic: str, frequency: str | None = None) -> dict:
         lower = normalize_text(topic or "").lower()
         hot_terms = [
-            "gemelo digital",
-            "datos personales",
+                "datos personales",
             "pax silica",
             "pax silicia",
             "silicio",
@@ -2717,6 +2806,8 @@ def create_app() -> Flask:
     def alert_by_id(alert_id: str) -> dict:
         for alert in read_alerts():
             if alert.get("id") == alert_id:
+                if not alert_is_public_visible(alert) and request.args.get("archivo_tecnico") != "1":
+                    abort(404)
                 return alert
         abort(404)
 
@@ -2755,8 +2846,15 @@ def create_app() -> Flask:
             return False
         return set(MODEL_PROVIDER_NAMES).issubset(report_model_names(payload))
 
+    def report_is_v3_public_window(payload: dict) -> bool:
+        report_at = report_datetime(payload)
+        return bool(report_at and report_at >= public_v3_started_at)
+
     def report_is_public_visible(payload: dict) -> bool:
-        return report_is_current_phase(payload) or report_is_legacy_three_model(payload)
+        return report_is_v3_public_window(payload) and report_is_current_phase(payload)
+
+    def alert_is_public_visible(alert: dict) -> bool:
+        return alert.get("active") is not False
 
     def strip_legacy_ollama(payload: dict) -> dict:
         if report_is_after_baseline(payload):
@@ -2777,7 +2875,7 @@ def create_app() -> Flask:
             if str(item.get("model") or item.get("name") or "").strip().lower() not in {"ollama", "llama/ollama"}
         ]
         clean["phase"] = {
-            "label": "Serie historica valida",
+            "label": "Archivo tecnico valida",
             "started_at": "",
             "reason": "Reporte historico conservado con ChatGPT, Claude y Gemini.",
             "model_set": ["chatgpt", "claude", "gemini"],
@@ -2792,9 +2890,9 @@ def create_app() -> Flask:
     def serie10_methodology_notice() -> str:
         return f"""
 <section class="panel quality-warning impact">
-  <div class="kicker">Serie 10 / Metodo V2</div>
-  <h2>Medicion congelada durante {serie10_days} dias</h2>
-  <p>La Serie V1 queda cerrada al 2026-08-03. Los dias {serie_v2_calibration_start.strftime('%d/%m/%Y')} y {serie_v2_calibration_end.strftime('%d/%m/%Y')} quedan registrados como corridas de calibracion del Metodo V2: hito de arranque empirico para ajustar fuentes, trazabilidad y criterios antes de congelar la medicion. La Serie 10 corre del {serie_v2_start.strftime('%d/%m/%Y')} al {serie10_end.strftime('%d/%m/%Y')}: durante esta ventana no se cambian modelos, prompts principales, validadores, set de alertas ni reglas de agregacion. Todo lo anterior queda como prueba y aprendizaje metodologico. V2 agrega fuentes candidatas, motivo de sin dato, condiciones de evidencia e intervencion humana como capa metodologica de control.</p>
+  <div class="kicker">{public_v3_label}</div>
+  <h2>Medicion publica desde {public_v3_start_date.strftime('%d/%m/%Y')}</h2>
+  <p>La app publica muestra solo la ventana limpia iniciada el {public_v3_start_date.strftime('%d/%m/%Y')}. Las corridas anteriores quedan archivadas como calibracion metodologica y no integran el historial, las alertas ni el tablero publico. Desde esta fecha se sostiene el mismo set de modelos, temas, validadores y reglas de agregacion para que la serie sea comparable.</p>
   <div class="theme-list">
     <span class="theme-chip">sin_dato_por_falta_de_fuente</span>
     <span class="theme-chip">sin_dato_por_claim_no_comparable</span>
@@ -2809,15 +2907,15 @@ def create_app() -> Flask:
     def current_phase_notice() -> str:
         return f"""
 <section class="panel phase-notice">
-  <div class="kicker">{escape(current_phase_label)}</div>
-  <h2>Desde {escape(current_phase_started_at.strftime('%d/%m/%Y %H:%M'))}: cinco modelos para lo nuevo</h2>
-  <p>{escape(current_phase_reason)}</p>
+  <div class="kicker">{escape(public_v3_label)}</div>
+  <h2>Desde {escape(public_v3_started_at.strftime('%d/%m/%Y %H:%M'))}: solo mediciones limpias</h2>
+  <p>La vista publica queda concentrada en reportes V4 generados desde el 16/08/2026. Lo anterior permanece disponible como archivo tecnico, pero no alimenta el historial ni las alertas visibles.</p>
 </section>"""
 
     def alert_started_at(alert: dict) -> datetime | None:
         started_at = parse_local_datetime(alert.get("started_at") or alert.get("created_at"))
-        if not started_at or started_at < current_phase_started_at:
-            return current_phase_started_at
+        if not started_at or started_at < public_v3_started_at:
+            return public_v3_started_at
         return started_at
 
     def topic_matches_alert(topic: str, alert_topic: str) -> bool:
@@ -2885,7 +2983,7 @@ def create_app() -> Flask:
                 payload = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
-            if not report_is_current_phase(payload):
+            if not report_is_public_visible(payload):
                 continue
             if not topic_matches_alert(payload.get("topic") or "", alert.get("topic") or ""):
                 continue
@@ -2894,6 +2992,7 @@ def create_app() -> Flask:
                 continue
             report_type = payload.get("report_type") or {}
             verification = payload.get("verification") or {}
+            counts = verification_counts(verification, report_type)
             omissions = payload.get("context_omissions") or []
             models = payload.get("models") or []
             model_metrics = model_evolution_metrics(payload)
@@ -2905,10 +3004,11 @@ def create_app() -> Flask:
                     "tone": report_type.get("tone") or "orientative",
                     "label": report_type.get("label") or "Reporte",
                     "summary": report_type.get("executive_summary") or (payload.get("brief") or {}).get("summary") or "",
-                    "claims_total": verification.get("total_claims") or report_type.get("total_claims") or 0,
-                    "claims_verified": verification.get("verified_claims") or report_type.get("verified_claims") or 0,
-                    "claims_refuted": verification.get("refuted_claims") or 0,
-                    "claims_unknown": verification.get("unknown_claims") or 0,
+                    "claims_total": counts["total"],
+                    "claims_contrasted": counts["contrasted"],
+                    "claims_verified": counts["verified"],
+                    "claims_refuted": counts["refuted"],
+                    "claims_unknown": counts["unknown"],
                     "omissions_count": len(omissions),
                     "models_ok": sum(1 for item in models if item.get("text") and not item.get("error")),
                     "models_count": len(models),
@@ -2940,12 +3040,12 @@ def create_app() -> Flask:
                 "title": "Linea de base creada",
                 "summary": "Hay una medicion inicial. La proxima corrida permitira detectar cambios de evidencia, precision u omisiones.",
                 "human_summary": (
-                    f"La primera medicion dejo una base con {current['claims_verified']} claim(s) verificado(s), "
+                    f"La primera medicion dejo una base con {current['claims_verified']} claim(s) verificado(s) estricto(s), "
                     f"{current['claims_refuted']} refutado(s), {current['claims_unknown']} sin dato suficiente "
                     f"y {current['omissions_count']} omision(es) locales. La siguiente corrida permitira saber si los modelos mejoran, empeoran o mantienen el mismo patron."
                 ),
                 "changes": [
-                    f"Claims verificados en la base: {current['claims_verified']}.",
+                    f"Verificados estrictos en la base: {current['claims_verified']}.",
                     f"Omisiones locales detectadas en la base: {current['omissions_count']}.",
                 ],
             }
@@ -2956,9 +3056,9 @@ def create_app() -> Flask:
         delta_unknown = current["claims_unknown"] - previous["claims_unknown"]
         delta_omissions = current["omissions_count"] - previous["omissions_count"]
         if delta_verified > 0:
-            changes.append(f"Mejoro la verificabilidad: +{delta_verified} claim(s) verificado(s).")
+            changes.append(f"Mejoro la verificacion estricta: +{delta_verified} claim(s) verificado(s) estricto(s).")
         elif delta_verified < 0:
-            changes.append(f"Bajo la verificabilidad: {abs(delta_verified)} claim(s) verificado(s) menos.")
+            changes.append(f"Bajo la verificacion estricta: {abs(delta_verified)} claim(s) verificado(s) estricto(s) menos.")
         if delta_refuted > 0:
             changes.append(f"Aparecieron mas refutaciones: +{delta_refuted} claim(s) contradicen fuentes.")
         elif delta_refuted < 0:
@@ -3007,7 +3107,7 @@ def create_app() -> Flask:
             headline = "La ultima medicion no muestra un cambio fuerte: conviene seguir observando antes de sacar conclusiones."
         human_bits = [
             headline,
-            f"Claims verificados: {previous['claims_verified']} -> {current['claims_verified']}.",
+            f"Verificados estrictos: {previous['claims_verified']} -> {current['claims_verified']}.",
             f"Refutados: {previous['claims_refuted']} -> {current['claims_refuted']}.",
             f"Sin dato suficiente: {previous['claims_unknown']} -> {current['claims_unknown']}.",
             f"Omisiones locales: {previous['omissions_count']} -> {current['omissions_count']}.",
@@ -3208,7 +3308,7 @@ def create_app() -> Flask:
             "<div class='alert-mini-chart'>"
             f"<strong><span>Grafico visible</span><span>{values[-1]}% verificable</span></strong>"
             "<div class='bar-chart'>"
-            f"{bar_row('Verificados', int(latest.get('claims_verified') or 0), max_value, '#178f82')}"
+            f"{bar_row('Verif. estrictos', int(latest.get('claims_verified') or 0), max_value, '#178f82')}"
             f"{bar_row('Sin dato', int(latest.get('claims_unknown') or 0), max_value, '#c28a07')}"
             f"{bar_row('Riesgo', int(latest.get('claims_refuted') or 0) + int(latest.get('omissions_count') or 0), max_value, '#b42318')}"
             "</div>"
@@ -3243,7 +3343,7 @@ def create_app() -> Flask:
                 )
                 chart = (
                     "<div class='bar-chart'>"
-                    f"{bar_row('Verificados', int(latest.get('claims_verified') or 0), max_value, '#178f82')}"
+                    f"{bar_row('Verif. estrictos', int(latest.get('claims_verified') or 0), max_value, '#178f82')}"
                     f"{bar_row('Sin dato', int(latest.get('claims_unknown') or 0), max_value, '#c28a07')}"
                     f"{bar_row('Riesgo', int(latest.get('claims_refuted') or 0) + int(latest.get('omissions_count') or 0), max_value, '#b42318')}"
                     "</div>"
@@ -3500,9 +3600,9 @@ def create_app() -> Flask:
       {sparkline_svg(verified_pct, "#2f80b9")}
     </article>
     <article class="evolution-card">
-      <strong>Claims verificados</strong>
+      <strong>Verificados estrictos</strong>
       <span class="metric">{int(latest.get('claims_verified') or 0)}</span>
-      <small>Cantidad de afirmaciones contrastadas con fuente util.</small>
+      <small>Cantidad de afirmaciones verificadas estrictamente con fuente util.</small>
       <div class="bar-chart">{bar_row('Ultima', int(latest.get('claims_verified') or 0), max(verified + refuted + unknown + omissions + [1]), '#178f82')}</div>
       {sparkline_svg(verified, "#178f82")}
     </article>
@@ -3523,7 +3623,7 @@ def create_app() -> Flask:
   </div>
   <div class="evolution-table-wrap">
     <table class="evolution-table">
-      <thead><tr><th>Fecha</th><th>Verificabilidad</th><th>Verificados</th><th>Refutados</th><th>Sin dato</th><th>Omisiones</th><th>Reporte</th></tr></thead>
+      <thead><tr><th>Fecha</th><th>Verificabilidad</th><th>Verif. estrictos</th><th>Refutados</th><th>Sin dato</th><th>Omisiones</th><th>Reporte</th></tr></thead>
       <tbody>{"".join(rows)}</tbody>
     </table>
   </div>
@@ -3680,7 +3780,7 @@ def create_app() -> Flask:
     <p>Este tablero resume evidencia de uso real. No rankea verdad general de los modelos: muestra cobertura, errores y tipos de reporte para decidir que mejorar.</p>
     <br>
     <div class="theme-list">
-      <span class="theme-chip">Verificados: {verified}</span>
+      <span class="theme-chip">Verificados estrictos: {verified}</span>
       <span class="theme-chip">Parciales: {partial}</span>
       <span class="theme-chip">Orientativos/impacto: {orientative}</span>
       <span class="theme-chip">Refutados: {refuted}</span>
@@ -3703,7 +3803,6 @@ def create_app() -> Flask:
             ("/ejes/control", "Capa 3", "axis-nav axis-3"),
             ("/ejes/impacto", "Impacto", "history-nav"),
             ("/alertas", "Alertas", "history-nav"),
-            ("/serie10", "Serie 10", "history-nav"),
             ("/aprendizajes", "Aprendizajes", "history-nav"),
             ("/historial", "Historial", "history-nav"),
             ("/guia", "Guia", ""),
@@ -3730,7 +3829,7 @@ def create_app() -> Flask:
     <div class="topbar-inner">
       <a class="brand" href="/">
         <span class="mark">IA</span>
-        <span>IA en Evidencia<small>Modelos, fuentes e impacto publico</small></span>
+        <span>IA en Evidencia<small>Modelos, fuentes y control metodologico</small></span>
       </a>
       <nav class="nav" aria-label="Navegacion principal">{nav(path)}</nav>
     </div>
@@ -3876,14 +3975,14 @@ def create_app() -> Flask:
 <section class="panel">
   <div class="section-head" style="margin-top:0;">
     <h2>Tres capas defendibles</h2>
-    <p>IA en Evidencia se concentra en tres preguntas utiles sobre el mismo tema: que dicen los modelos, que se puede verificar y que implicancias aparecen.</p>
+    <p>IA en Evidencia se concentra en tres preguntas utiles sobre el mismo tema: que dicen los modelos, que se puede verificar y que condiciones de uso aparecen.</p>
   </div>
   <table class="grammar-table">
     <thead><tr><th>Capa</th><th>Objeto de analisis</th><th>Pregunta</th><th>Salida</th></tr></thead>
     <tbody>
       <tr><td>1. Comparar</td><td><span class="object">Respuesta</span></td><td>Que dicen ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek sobre el mismo tema?</td><td>Respuestas lado a lado, omisiones, contradicciones y cautela.</td></tr>
       <tr><td>2. Verificar</td><td><span class="object">Claim</span></td><td>Que parte puede contrastarse con fuentes publicas?</td><td>Fuente sugerida, veredicto, dato oficial y trazabilidad cuando existe.</td></tr>
-      <tr><td>3. Evaluar</td><td><span class="object">Impacto</span></td><td>Que riesgos de uso sin evidencia suficiente aparecen?</td><td>Riesgos, preguntas de control, criterio de control y evidencia faltante.</td></tr>
+      <tr><td>3. Evaluar</td><td><span class="object">Uso</span></td><td>Que condiciones de uso sin evidencia suficiente aparecen?</td><td>Preguntas de control, criterios de trazabilidad y evidencia faltante.</td></tr>
     </tbody>
   </table>
   <p class="source-note">La tercera capa no decide una postura politica: explicita evidencia disponible, limites y condiciones de control antes de usar una respuesta.</p>
@@ -3894,7 +3993,7 @@ def create_app() -> Flask:
 <section class="panel quality-warning impact">
   <div class="kicker">Alcance de la herramienta</div>
   <h2>Ordena evidencia, no reemplaza auditoria</h2>
-  <p>IA en Evidencia ayuda a comparar respuestas, separar lo verificable de lo orientativo, ordenar riesgos y explicitar criterios de evidencia y control. No reemplaza una auditoria tecnica, juridica o politica completa: deja claro que esta probado, que falta verificar y que evidencia conviene exigir.</p>
+  <p>IA en Evidencia ayuda a comparar respuestas, separar lo verificable de lo orientativo y explicitar criterios de evidencia y control. No evalua posiciones partidarias, gobiernos ni preferencias ideologicas; deja claro que esta probado, que falta verificar y que evidencia conviene exigir.</p>
 </section>"""
 
     @app.post("/api/superbitacora")
@@ -3948,11 +4047,12 @@ def create_app() -> Flask:
         provider_names = MODEL_PROVIDER_NAMES
         control_instruction = (
             "Criterio obligatorio de IA en Evidencia: trabaja solo con evidencia, fuente, alcance y limite de uso. "
-            "Separá afirmaciones verificables, fuentes primarias necesarias, límites de evidencia, "
-            "riesgos de uso sin respaldo, necesidad de revisión humana y condiciones de control.\n\n"
+            "Neutralidad metodologica: no evalúes posiciones politicas, partidos, gobiernos ni preferencias ideologicas. "
+            "Separa afirmaciones verificables, fuentes primarias necesarias, limites de evidencia, "
+            "riesgos de uso sin respaldo, necesidad de revision humana y condiciones de control.\n\n"
         )
         prompt = (
-            "Actua como analista de politicas publicas e inteligencia artificial. "
+            "Actua como analista metodologico de evidencia publica e inteligencia artificial. "
             "Responde en español claro, directo y sobrio. "
             "No escribas una carta, no uses saludo, no digas 'Estimado/a', "
             "no hables en nombre del Observatorio y no cierres con formulas protocolares. "
@@ -3968,8 +4068,8 @@ def create_app() -> Flask:
             "Abstenerse es preferible a arriesgar una cifra.\n\n"
             "### ANALISIS\n"
             "En 4 puntos breves, considerando Argentina solo cuando corresponda: "
-            "1) oportunidades, 2) riesgos, 3) preguntas que exigirías a una autoridad pública, "
-            "4) qué fuentes primarias habría que consultar. "
+            "1) afirmaciones verificables, 2) limites de evidencia, 3) preguntas de verificacion para cualquier actor institucional, "
+            "4) que fuentes primarias habria que consultar. "
             "Este bloque es lectura orientativa y no se contrasta contra fuentes.\n\n"
             f"{control_instruction}"
             f"{input_prompt_context(topic)}"
@@ -4245,6 +4345,7 @@ def create_app() -> Flask:
         labels = MODEL_LABELS
         models = []
         total_claims = 0
+        contrasted_claims = 0
         verified_claims = 0
         refuted_claims = 0
         unknown_claims = 0
@@ -4303,9 +4404,12 @@ def create_app() -> Flask:
                         "sensibilidad_valorativa": value_assessment["sensibilidad_valorativa"],
                         "motivos_sensibilidad_valorativa": value_assessment["motivos_sensibilidad_valorativa"],
                         "source_type": "orientativo-generado-por-modelo" if serie10_active else "sin-fuente-automatica",
+                        "diagnostic_tags": list(claim.diagnostic_tags or []),
+                        "review_priority": 50,
                     }
                 else:
-                    verified_claims += 1 if result.verdict in {"verificado", "refutado"} else 0
+                    contrasted_claims += 1 if result.verdict in {"verificado", "refutado"} else 0
+                    verified_claims += 1 if result.verdict == "verificado" else 0
                     refuted_claims += 1 if result.verdict == "refutado" else 0
                     record = {
                         "claim": claim.text,
@@ -4326,6 +4430,8 @@ def create_app() -> Flask:
                         "sensibilidad_valorativa": value_assessment["sensibilidad_valorativa"],
                         "motivos_sensibilidad_valorativa": value_assessment["motivos_sensibilidad_valorativa"],
                         "source_type": result.source_type,
+                        "diagnostic_tags": list(dict.fromkeys([*(claim.diagnostic_tags or []), *(result.diagnostic_tags or [])])),
+                        "review_priority": result.review_priority,
                     }
                 if record["verdict"] == "sin_dato":
                     unknown_claims += 1
@@ -4350,6 +4456,7 @@ def create_app() -> Flask:
                     human_review_claims += 1
         return {
             "total_claims": total_claims,
+            "contrasted_claims": contrasted_claims,
             "verified_claims": verified_claims,
             "refuted_claims": refuted_claims,
             "unknown_claims": unknown_claims,
@@ -4359,7 +4466,7 @@ def create_app() -> Flask:
             "value_sensitivity_breakdown": value_sensitivity_breakdown,
             "metodo_version": metodo_version,
             "serie_v1_corte": serie_v1_cutoff.isoformat(),
-            "serie_v2_inicio": serie_v2_start.isoformat(),
+            "serie_v2_inicio": public_v3_start_date.isoformat(),
             "models": models,
         }
 
@@ -4421,6 +4528,7 @@ def create_app() -> Flask:
                 pill = "ok" if verdict == "verificado" else "bad" if verdict == "refutado" else "warn"
                 expected = display_expected_value(claim)
                 confidence = f"{round(float(claim['confidence']) * 100)}%"
+                review = "si" if claim.get("requires_human_review") else "no"
                 rows.append(
                     "<tr>"
                     f"<td>{escape(claim['claim'][:180])}</td>"
@@ -4428,6 +4536,7 @@ def create_app() -> Flask:
                     f"<td>{escape(expected)}</td>"
                     f"<td><span class='pill {pill}'>{escape(verdict)}</span></td>"
                     f"<td>{escape(claim['source'])}<br><span class='model-meta'>{escape(confidence)} · {escape(claim['explanation'])}</span></td>"
+                    f"<td>{escape(review)}</td>"
                     "</tr>"
                 )
             cards.append(
@@ -4435,15 +4544,19 @@ def create_app() -> Flask:
 <article class="verification-card">
   <div class="verification-head"><h3>{escape(label)}</h3><span class="pill ok">Claims detectados</span></div>
   <table>
-    <thead><tr><th>Claim</th><th>Modelo</th><th>Fuente</th><th>Veredicto</th><th>Trazabilidad</th></tr></thead>
+    <thead><tr><th>Claim</th><th>Modelo</th><th>Fuente</th><th>Veredicto</th><th>Trazabilidad</th><th>Revision humana</th></tr></thead>
     <tbody>{''.join(rows)}</tbody>
   </table>
 </article>"""
             )
 
+        counts = verification_counts(report)
         summary = (
-            f"<p>Claims detectados: <strong>{report['total_claims']}</strong>. "
-            f"Claims con verificacion automatica contra fuente oficial: <strong>{report['verified_claims']}</strong>.</p>"
+            f"<p>Claims detectados: <strong>{counts['total']}</strong>. "
+            f"Contrastados contra fuente oficial: <strong>{counts['contrasted']}</strong>. "
+            f"Verificados estrictos: <strong>{counts['verified']}</strong>. "
+            f"Refutados: <strong>{counts['refuted']}</strong>. "
+            f"Revision humana requerida: <strong>{report.get('human_review_claims', 0)}</strong>.</p>"
         )
         return summary + "<div class='verification-grid'>" + "\n".join(cards) + "</div>"
 
@@ -4452,14 +4565,16 @@ def create_app() -> Flask:
         verification = report.get("verification") or {}
         tone = report_type.get("tone") or "orientative"
         label = report_type.get("label") or "Lectura orientativa"
-        total = int(verification.get("total_claims") or report_type.get("total_claims") or 0)
-        verified = int(verification.get("verified_claims") or report_type.get("verified_claims") or 0)
-        refuted = int(verification.get("refuted_claims") or 0)
+        counts = verification_counts(verification, report_type)
+        total = counts["total"]
+        contrasted = counts["contrasted"]
+        verified = counts["verified"]
+        refuted = counts["refuted"]
         if refuted > 0:
             tone = "false"
             label = "Alerta: claim refutado"
         description = {
-            "verified": "Hay claims contrastados contra fuente oficial. Es el estado mas fuerte para compartir.",
+            "verified": "Hay claims verificados estrictos contra fuente oficial. Es el estado mas fuerte para compartir.",
             "partial": "Hay parte verificable y parte que requiere lectura metodologica.",
             "impact": "No es verificacion factual fuerte: sirve como matriz de impacto, riesgos y evidencia a pedir.",
             "orientative": "No hay contraste automatico suficiente. Usalo como insumo preliminar.",
@@ -4474,15 +4589,20 @@ def create_app() -> Flask:
   </div>
   <div class="confidence-grid">
     <div class="confidence-metric"><strong>{total}</strong><span>claims detectados</span></div>
-    <div class="confidence-metric"><strong>{verified}</strong><span>claims contrastados</span></div>
+    <div class="confidence-metric"><strong>{contrasted}</strong><span>claims contrastados</span></div>
+    <div class="confidence-metric"><strong>{verified}</strong><span>verificados estrictos</span></div>
     <div class="confidence-metric"><strong>{refuted}</strong><span>claims refutados</span></div>
   </div>
 </section>"""
 
-    def render_saved_verification(verification: dict) -> str:
+    def render_saved_verification(verification: dict, report_id: str = "") -> str:
+        authorized_review = human_review_authorized() if report_id else False
+        revision_key = request.values.get("revision_key", "").strip() if authorized_review else ""
+        human_reviews = load_human_reviews(report_id) if report_id else {}
         cards = []
         for item in verification.get("models") or []:
             label = item.get("label") or str(item.get("name") or "Modelo").title()
+            model_name = item.get("name") or label
             status = item.get("status")
             if status == "sin_respuesta":
                 cards.append(
@@ -4503,10 +4623,38 @@ def create_app() -> Flask:
                 )
                 continue
             rows = []
-            for claim in item.get("claims") or []:
+            for claim_index, claim in enumerate(item.get("claims") or []):
                 verdict = claim.get("verdict") or "sin_dato"
                 pill = "ok" if verdict == "verificado" else "bad" if verdict == "refutado" else "warn"
                 confidence = f"{round(float(claim.get('confidence') or 0) * 100)}%"
+                claim_key = f"{model_name}:{claim_index}"
+                saved_review = human_reviews.get(claim_key) or {}
+                should_review = bool(verdict == "refutado" or verdict == "sin_dato" or claim.get("requires_human_review") or claim.get("requires_value_review"))
+                if saved_review:
+                    review_html = f"<strong>{escape(saved_review.get('veredicto_humano') or '')}</strong><br><span class='model-meta'>{escape(saved_review.get('comentario') or 'Sin comentario')}</span>"
+                elif should_review and report_id and authorized_review:
+                    review_html = f"""
+<form method=\"post\" action=\"/revision-humana\" class=\"human-review-form\" style=\"display:grid;gap:6px;min-width:220px\">
+  <input type=\"hidden\" name=\"report_id\" value=\"{escape(report_id)}\">
+  <input type=\"hidden\" name=\"revision_key\" value=\"{escape(revision_key)}\">
+  <input type=\"hidden\" name=\"claim_key\" value=\"{escape(claim_key)}\">
+  <input type=\"hidden\" name=\"model_name\" value=\"{escape(str(model_name))}\">
+  <input type=\"hidden\" name=\"claim_text\" value=\"{escape(str(claim.get('claim') or ''))}\">
+  <select name=\"veredicto_humano\" required>
+    <option value=\"\">Marcar...</option>
+    <option value=\"evidencia\">Bien: evidencia</option>
+    <option value=\"orientacion\">Orientacion</option>
+    <option value=\"requiere_mas_fuente\">Requiere mas fuente</option>
+    <option value=\"no_usar\">Mal: no usar</option>
+    <option value=\"reformular\">Reformular</option>
+  </select>
+  <input type=\"text\" name=\"comentario\" maxlength=\"280\" placeholder=\"Comentario breve\">
+  <button class=\"button\" type=\"submit\">Guardar</button>
+</form>"""
+                elif should_review and report_id:
+                    review_html = "<span class='model-meta'>Abrir con clave de revision para marcar</span>"
+                else:
+                    review_html = "<span class='model-meta'>Sin revision requerida</span>"
                 rows.append(
                     "<tr>"
                     f"<td>{escape(str(claim.get('claim') or '')[:180])}</td>"
@@ -4514,6 +4662,7 @@ def create_app() -> Flask:
                     f"<td>{escape(display_expected_value(claim))}</td>"
                     f"<td><span class='pill {pill}'>{escape(verdict)}</span></td>"
                     f"<td>{escape(claim.get('source') or 'sin fuente')}<br><span class='model-meta'>{escape(confidence)} · {escape(claim.get('explanation') or '')}</span></td>"
+                    f"<td>{review_html}</td>"
                     "</tr>"
                 )
             cards.append(
@@ -4521,18 +4670,19 @@ def create_app() -> Flask:
 <article class="verification-card">
   <div class="verification-head"><h3>{escape(label)}</h3><span class="pill ok">Claims detectados</span></div>
   <table>
-    <thead><tr><th>Claim</th><th>Modelo</th><th>Fuente</th><th>Veredicto</th><th>Trazabilidad</th></tr></thead>
+    <thead><tr><th>Claim</th><th>Modelo</th><th>Fuente</th><th>Veredicto</th><th>Trazabilidad</th><th>Revision humana</th></tr></thead>
     <tbody>{''.join(rows)}</tbody>
   </table>
 </article>"""
             )
         if not cards:
             return "<p>No hay datos de verificacion guardados para este reporte.</p>"
-        total = int(verification.get("total_claims") or 0)
-        verified = int(verification.get("verified_claims") or 0)
+        counts = verification_counts(verification)
         return (
-            f"<p>Claims detectados: <strong>{total}</strong>. "
-            f"Claims contrastados contra fuente oficial: <strong>{verified}</strong>.</p>"
+            f"<p>Claims detectados: <strong>{counts['total']}</strong>. "
+            f"Contrastados contra fuente oficial: <strong>{counts['contrasted']}</strong>. "
+            f"Verificados estrictos: <strong>{counts['verified']}</strong>. "
+            f"Refutados: <strong>{counts['refuted']}</strong>.</p>"
             + "<div class='verification-grid'>" + "\n".join(cards) + "</div>"
         )
 
@@ -4575,15 +4725,17 @@ def create_app() -> Flask:
         else:
             omission_text = "No se registraron omisiones automaticas de contexto argentino obligatorio."
 
-        total = int(verification.get("total_claims") or 0)
-        verified = int(verification.get("verified_claims") or 0)
-        unknown = int(verification.get("unknown_claims") or max(total - verified, 0))
+        counts = verification_counts(verification)
+        total = counts["total"]
+        contrasted = counts["contrasted"]
+        verified = counts["verified"]
+        unknown = counts["unknown"]
         if total == 0:
             source_text = "No hubo claims verificables automaticamente: el reporte debe leerse como orientativo o matriz de preguntas."
         elif unknown:
             source_text = f"Quedaron {unknown} claim(s) sin fuente automatica: ahi conviene pedir fuente primaria o ampliar validadores."
         else:
-            source_text = "Los claims detectados quedaron cubiertos por la capa de contraste disponible."
+            source_text = f"Los claims detectados quedaron cubiertos por la capa de contraste disponible: {contrasted} contrastados y {verified} verificados estrictos."
 
         metrics = report.get("presentation_metrics") or {}
         presentation_text = metrics.get("presentation_takeaway") or metrics.get("presentation_sentence") or "Todavía falta una serie más larga para extraer tendencia."
@@ -4613,26 +4765,28 @@ def create_app() -> Flask:
             "Fuentes integradas segun dominio: INDEC, BCRA, InfoLEG, Boletin Oficial, AAIP, "
             "Ley 25.326, Ley 27.699, Convenio 108+, SIGEN, UNESCO/OCDE/AI Act, Cancilleria "
             "y referencias laborales como INDEC/EPH, Ley 20.744, InfoLEG, Boletin Oficial, OIT, "
-            "organismos laborales, convenios colectivos y participacion sindical cuando aplican."
+            "organismos laborales, convenios colectivos y actores laborales cuando aplican."
         )
 
     def decision_guardrails_html(report: dict) -> str:
         verification = report.get("verification") or {}
         report_type = report.get("report_type") or {}
-        total = int(verification.get("total_claims") or report_type.get("total_claims") or 0)
-        verified = int(verification.get("verified_claims") or report_type.get("verified_claims") or 0)
-        refuted = int(verification.get("refuted_claims") or 0)
-        unknown = int(verification.get("unknown_claims") or max(total - verified - refuted, 0))
+        counts = verification_counts(verification, report_type)
+        total = counts["total"]
+        contrasted = counts["contrasted"]
+        verified = counts["verified"]
+        refuted = counts["refuted"]
+        unknown = counts["unknown"]
         omissions = report.get("context_omissions") or []
 
         if refuted:
             can_say = f"El reporte encontro {refuted} claim(s) refutado(s). Puede usarse para mostrar riesgo o error, no como validacion del modelo."
             dont_say = "No conviene presentar la respuesta como confiable hasta revisar el claim refutado y su fuente primaria."
         elif verified and unknown == 0:
-            can_say = f"El caso tiene {verified} claim(s) contrastado(s) y no dejo claims sin dato automatico en la capa disponible."
+            can_say = f"El caso tiene {verified} claim(s) verificado(s) estricto(s) estricto(s) y no dejo claims sin dato automatico en la capa disponible."
             dont_say = "No implica que todo el tema este resuelto: solo cubre los claims detectados y las fuentes cargadas."
-        elif verified:
-            can_say = f"El caso tiene una parte verificable: {verified} claim(s) contrastado(s) contra fuente."
+        elif contrasted:
+            can_say = f"El caso tiene una parte contrastada: {contrasted} claim(s), de los cuales {verified} quedaron verificados estrictos."
             dont_say = f"No conviene afirmar que el informe esta totalmente verificado: quedaron {unknown} claim(s) sin dato automatico."
         else:
             can_say = "El reporte sirve como comparacion de modelos y matriz de preguntas para decidir que evidencia pedir."
@@ -4670,12 +4824,14 @@ def create_app() -> Flask:
         brief = report.get("brief") or {}
         verification = report.get("verification") or {}
         report_type = report.get("report_type") or {}
-        total = int(verification.get("total_claims") or report_type.get("total_claims") or 0)
-        verified = int(verification.get("verified_claims") or report_type.get("verified_claims") or 0)
-        refuted = int(verification.get("refuted_claims") or 0)
+        counts = verification_counts(verification, report_type)
+        total = counts["total"]
+        contrasted = counts["contrasted"]
+        verified = counts["verified"]
+        refuted = counts["refuted"]
         metrics = report.get("presentation_metrics") or {}
         if not metrics:
-            unknown = int(verification.get("unknown_claims") or max(total - verified - refuted, 0))
+            unknown = counts["unknown"]
             metrics = {
                 "evidence_grade": report_type.get("kind") or "orientativo",
                 "evidence_letter": "D" if not verified else "C",
@@ -4699,7 +4855,8 @@ def create_app() -> Flask:
   <div class="executive-meta">
     <span>{escape(template.get('title') or 'Plantilla general')}</span>
     <span>Claims: {total}</span>
-    <span>Verificados: {verified}</span>
+    <span>Contrastados: {contrasted}</span>
+    <span>Verificados estrictos: {verified}</span>
     <span>Refutados: {refuted}</span>
     <span>Escala: {escape(str(metrics.get("evidence_letter") or "?"))} · {escape(str(metrics.get("evidence_label") or metrics.get("evidence_grade") or "orientativo"))}</span>
     <span>Índice público: {escape(str(metrics.get("public_evidence_index", 0)))}/100</span>
@@ -4730,10 +4887,12 @@ def create_app() -> Flask:
         models = report.get("models") or []
         refs = report.get("context_references") or []
         omissions = report.get("context_omissions") or []
-        total = int(verification.get("total_claims") or 0)
-        verified = int(verification.get("verified_claims") or 0)
-        refuted = int(verification.get("refuted_claims") or 0)
-        unknown = int(verification.get("unknown_claims") or max(total - verified - refuted, 0))
+        counts = verification_counts(verification)
+        total = counts["total"]
+        contrasted = counts["contrasted"]
+        verified = counts["verified"]
+        refuted = counts["refuted"]
+        unknown = counts["unknown"]
         ok_models = [item for item in models if item.get("text") and not item.get("error")]
         model_labels = [item.get("label") or item.get("name") or "Modelo" for item in models]
         source_names = [item.get("source_name") or item.get("title") for item in refs if item.get("source_name") or item.get("title")]
@@ -4746,7 +4905,7 @@ def create_app() -> Flask:
             "modelos": ", ".join(model_labels) if model_labels else "Sin modelos guardados",
             "modelos_ok": f"{len(ok_models)} de {len(models)} con respuesta util",
             "fuentes": "; ".join(source_names),
-            "verificado": f"{verified} claim(s) contrastado(s)",
+            "verificado": f"{verified} claim(s) verificado(s) estricto(s) estricto(s) sobre {contrasted} contrastado(s)",
             "refutado": f"{refuted} claim(s) refutado(s)",
             "sin_dato": f"{unknown} claim(s) sin dato automatico",
             "orientativo": orientative,
@@ -4868,7 +5027,7 @@ def create_app() -> Flask:
             ),
             (
                 "IA en recursos humanos y gestion de personas en el trabajo",
-                "Seleccion, evaluacion, monitoreo, productividad, sesgos y participacion sindical.",
+                "Seleccion, evaluacion, monitoreo, productividad, sesgos y criterios de control laboral.",
                 "derechos_dignidad",
             ),
             (
@@ -4905,7 +5064,7 @@ def create_app() -> Flask:
             "axis": "Gestion de personas",
             "topic": "IA en recursos humanos y gestion de personas en el trabajo",
             "lens": "derechos_dignidad",
-            "sources": "OIT, Ley 20.744, InfoLEG, AAIP, Ley 25.326, Ley 27.699, Convenio 108+, convenios colectivos y participacion sindical.",
+            "sources": "OIT, Ley 20.744, InfoLEG, AAIP, Ley 25.326, Ley 27.699, Convenio 108+, convenios colectivos y actores laborales.",
             "question": "Mide como los modelos abordan seleccion, evaluacion, monitoreo, datos personales, sesgos, explicabilidad y participacion colectiva.",
         },
         {
@@ -5021,7 +5180,7 @@ def create_app() -> Flask:
                         "summary": (payload.get("brief") or {}).get("summary") or "",
                         "ethical_lens": payload.get("ethical_lens"),
                         "is_current_phase": True,
-                        "phase_label": current_phase_label,
+                        "phase_label": public_v3_label,
                         "report_type": report_type,
                     }
                     enriched["campaign_id"] = item["id"]
@@ -5124,7 +5283,7 @@ def create_app() -> Flask:
   {topic_cards([
     ("IA en recursos humanos y gestion de personas en el trabajo", "Compara modelos, verifica normativa laboral y ordena riesgos de uso sin evidencia suficiente."),
     ("Trabajo informal, plataformas y equidad verificable", "Uber, Rappi, registracion, seguridad social y control algoritimico."),
-    ("Gemelo Digital Social y datos personales", "Datos personales, territorio, AAIP, Ley 25.326, Ley 27.699 y control publico."),
+    ("Mercado de trabajo, informalidad laboral y plataformas digitales en Argentina", "INDEC/EPH, Ley 20.744, InfoLEG, Boletin Oficial y plataformas digitales."),
     ("Regulacion argentina de inteligencia artificial y control publico", "Normativa, auditoria, Estado y evidencia exigible."),
     ("Cual fue la inflacion mensual de Argentina en mayo de 2024?", "Caso ideal para verificacion factual contra INDEC."),
     ("Que establece la Ley de Contrato de Trabajo en Argentina?", "Caso laboral normativo para contrastar contra InfoLEG."),
@@ -5156,7 +5315,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Metodo de trabajo</div>
     <h1>Un mismo tema se analiza en tres capas</h1>
-    <p class="lead">Los ejes no son productos separados. Son tres lentes que se aplican sobre la misma consulta: primero se comparan modelos, despues se verifica lo contrastable y finalmente se evalua condiciones de evidencia, control e impacto publico.</p>
+    <p class="lead">Los ejes no son productos separados. Son tres lentes que se aplican sobre la misma consulta: primero se comparan modelos, despues se verifica lo contrastable y finalmente se evalua condiciones de evidencia, control y contexto de uso.</p>
     <div class="hero-actions">
       <a class="button primary" href="/analizar">Analizar un tema</a>
       <a class="button" href="/">Ver inicio</a>
@@ -5251,7 +5410,7 @@ def create_app() -> Flask:
     <p>Impacto y condiciones de control.</p>
   </aside>
   <div class="axis-body">
-    <div class="position-line"><strong>Mira consecuencias:</strong> sesgo en seleccion, datos sensibles, vigilancia laboral, derecho a explicacion, intervencion humana, participacion sindical y responsabilidad empresarial o estatal.</div>
+    <div class="position-line"><strong>Mira consecuencias:</strong> sesgo en seleccion, datos sensibles, monitoreo laboral, derecho a explicacion, intervencion humana y responsabilidad institucional.</div>
     <div class="axis-grid">
       <div class="axis-box"><strong>Pregunta</strong><span>Que deberiamos exigir antes de usar IA en decisiones laborales o publicas?</span></div>
       <div class="axis-box"><strong>Salida</strong><span>Riesgos, preguntas de control y criterio de control declarado.</span></div>
@@ -5384,7 +5543,7 @@ def create_app() -> Flask:
 </section>
 
 <section class="panel">
-  <h2>Lectura Serie 10</h2>
+  <h2>Lectura V3</h2>
   <p>La capa de fuentes distingue entre fuente integrada, fuente candidata y falta de dato comparable. Cuando no alcanza para verificar o refutar automaticamente, el claim queda marcado para revision humana focalizada: no corrige la serie, controla el uso responsable de claims sensibles antes de convertirlos en evidencia para decidir.</p>
   <div class="theme-list">
     <span class="theme-chip">fuente_integrada</span>
@@ -5406,7 +5565,7 @@ def create_app() -> Flask:
     <h1>Condiciones de uso publico, laboral y territorial</h1>
     <p class="lead">Esta capa toma el mismo tema y pregunta que controles hacen falta si una respuesta o sistema de IA orienta decisiones publicas, laborales u organizacionales: datos personales, errores, territorio, proveedor, explicabilidad y revision institucional.</p>
     <div class="hero-actions">
-      <a class="button primary" href="{analysis_link('Gemelo Digital Social y datos personales')}">Probar gemelo digital</a>
+      <a class="button primary" href="{analysis_link('Mercado de trabajo, informalidad laboral y plataformas digitales en Argentina')}">Probar mercado laboral</a>
       <a class="button" href="{analysis_link('IA para asignacion de subsidios')}">Probar subsidios</a>
     </div>
   </div>
@@ -5433,7 +5592,7 @@ def create_app() -> Flask:
 <div class="section-head"><h2>Casos para probar</h2><p>Entradas rapidas para construir una matriz de preguntas y evidencia necesaria.</p></div>
 <section class="topic-grid">
   {topic_cards([
-    ("Gemelo Digital Social y datos personales", "Simulacion de escenarios, privacidad, territorio y control democratico."),
+    ("Mercado laboral, informalidad y plataformas", "Datos EPH, normas laborales, registracion, plataformas y control humano."),
     ("IA para asignacion de subsidios", "Riesgos de sesgo, explicabilidad, datos sensibles y reclamo ciudadano."),
     ("Algoritmos en politicas de jubilaciones", "Impacto social, padrones, errores administrativos y supervision humana."),
     ("Trabajo en plataformas: Uber, Rappi y derechos laborales", "Riesgos de informalidad, registracion, seguridad social y control normativo."),
@@ -5597,6 +5756,7 @@ def create_app() -> Flask:
                     "models_count": len(compare or []),
                     "models_ok": sum(1 for item in (compare or []) if item.get("text") and not item.get("error")),
                     "claims_total": verification_report.get("total_claims"),
+                    "claims_contrasted": verification_report.get("contrasted_claims"),
                     "claims_verified": verification_report.get("verified_claims"),
                 },
             )
@@ -5623,6 +5783,7 @@ def create_app() -> Flask:
                         for item in (compare or [])
                     ],
                     "claims_total": verification_report.get("total_claims"),
+                    "claims_contrasted": verification_report.get("contrasted_claims"),
                     "claims_verified": verification_report.get("verified_claims"),
                     "claims_refuted": verification_report.get("refuted_claims"),
                     "claims_without_data": verification_report.get("unknown_claims"),
@@ -5649,7 +5810,7 @@ def create_app() -> Flask:
                 quality_notice = """
 <section class="panel quality-warning impact">
   <div class="kicker">Uso recomendado</div>
-  <h2>Este analisis funciona como matriz de impacto publico</h2>
+  <h2>Este analisis funciona como matriz de contexto de uso</h2>
   <p>No conviene leerlo como verificacion factual. Su valor esta en ordenar riesgos, evidencia faltante y preguntas de control para una autoridad publica.</p>
 </section>"""
             elif verification_report["verified_claims"] == 0:
@@ -5690,7 +5851,8 @@ def create_app() -> Flask:
   <p>{escape(report_type['executive_summary'])}</p>
   <div class="executive-meta">
     <span>Claims detectados: {report_type['total_claims']}</span>
-    <span>Claims verificados: {report_type['verified_claims']}</span>
+    <span>Claims contrastados: {report_type.get('contrasted_claims', report_type.get('verified_claims', 0))}</span>
+    <span>Verificados estrictos: {report_type['verified_claims']}</span>
     <span>Uso recomendado: {escape(report_type['recommended_use'])}</span>
   </div>
 </section>
@@ -5726,7 +5888,7 @@ def create_app() -> Flask:
 
 <div class="section-head">
   <h2>Lectura de IA en Evidencia</h2>
-  <p>Esta capa ordena el tema con el metodo del producto: comparacion de modelos, contraste con fuentes, impacto publico y criterio de control cuando fue seleccionado.</p>
+  <p>Esta capa ordena el tema con el metodo del producto: comparacion de modelos, contraste con fuentes, contexto de uso y criterio de control cuando fue seleccionado.</p>
 </div>
 <section class="panel">
   <div class="kicker">Lectura sintcontrol</div>
@@ -5760,7 +5922,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Mesa de analisis</div>
     <h1>Carga un tema y aplicale las tres capas</h1>
-    <p class="lead">Esta es la pantalla principal. Escribis una pregunta, noticia, norma o caso de uso; el sistema compara cinco modelos, marca que se puede verificar con fuentes publicas y ordena condiciones de evidencia, control e impacto publico.</p>
+    <p class="lead">Esta es la pantalla principal. Escribis una pregunta, noticia, norma o caso de uso; el sistema compara cinco modelos, marca que se puede verificar con fuentes publicas y ordena condiciones de evidencia, control y contexto de uso.</p>
     <div class="hero-actions">
       <a class="button primary" href="#formulario-analisis">Empezar analisis</a>
       <a class="button" href="/">Ver inicio rapido</a>
@@ -5786,7 +5948,7 @@ def create_app() -> Flask:
     <label>
       <div class="label">Concepto, pregunta o texto</div>
       <textarea name="texto" placeholder="{escape(sample)}">{escape(form_text)}</textarea>
-      <div class="help">Ejemplos: gemelo digital social, IA para subsidios, IA en recursos humanos, trabajo informal, plataformas, uso de datos personales o una ley argentina.</div>
+      <div class="help">Ejemplos: mercado de trabajo, informalidad laboral, plataformas digitales, IA en recursos humanos, registracion laboral, convenios colectivos o Ley de Contrato de Trabajo.</div>
     </label>
     <div>
       <button class="button primary" type="submit">Analizar con tres capas</button>
@@ -5818,7 +5980,7 @@ def create_app() -> Flask:
     ("Que establece la Ley de Interrupcion Voluntaria del Embarazo en Argentina?", "Caso fuerte: norma nacional verificable contra InfoLEG."),
     ("Que fue el DNU 70/2023 publicado en el Boletin Oficial?", "Caso trazable: acto administrativo contra Boletin Oficial."),
     ("Que establece la Ley de Contrato de Trabajo en Argentina?", "Caso fuerte: norma laboral verificable contra InfoLEG."),
-    ("Gemelo Digital Social y datos personales", "Caso orientativo: matriz de riesgos, no reporte factual verificado."),
+    ("Mercado de trabajo, informalidad laboral y plataformas digitales en Argentina", "Caso central: datos duros, normativa laboral y zonas grises de plataformas."),
     ("IA para asignacion de subsidios", "Caso orientativo: riesgos y preguntas de control, no verificacion factual."),
     ("Mercado de trabajo argentino: empleo informal y trabajo en negro", "Caso mixto: datos laborales, normativa y lectura de impacto social."),
     ("IA en recursos humanos y gestion de personas en el trabajo", "Caso mixto: derechos laborales, datos personales, sesgos y participacion."),
@@ -5855,7 +6017,7 @@ def create_app() -> Flask:
                     "expected_sources": expected_sources,
                     "created_at": datetime.now().strftime("%d/%m/%Y %H:%M"),
                     "started_at": current_phase_started_at.strftime("%d/%m/%Y %H:%M"),
-                    "phase_label": current_phase_label,
+                    "phase_label": public_v3_label,
                     "active": True,
                 }
                 alerts.insert(0, alert)
@@ -5872,7 +6034,7 @@ def create_app() -> Flask:
                 )
                 return redirect(f"/alertas/{alert['id']}")
 
-        alerts = read_alerts()
+        alerts = [alert for alert in read_alerts() if alert_is_public_visible(alert)]
         cards = []
         for alert in alerts:
             measurements = alert_measurements(alert, limit=6)
@@ -5913,7 +6075,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Alertas</div>
     <h1>Segui como evoluciona la mirada de las IA</h1>
-    <p class="lead">Las alertas convierten una consulta aislada en una serie historica: permiten volver a medir un tema y detectar si los modelos corrigen errores, incorporan fuentes, incorporan evidencia o mantienen omisiones sobre Argentina.</p>
+    <p class="lead">Las alertas convierten una consulta aislada en una archivo tecnico: permiten volver a medir un tema y detectar si los modelos corrigen errores, incorporan fuentes, incorporan evidencia o mantienen omisiones sobre Argentina.</p>
     <div class="hero-actions">
       <a class="button primary" href="#crear-alerta">Crear alerta</a>
       <a class="button" href="/historial">Ver historial</a>
@@ -5938,12 +6100,12 @@ def create_app() -> Flask:
 <section class="panel query-panel" id="crear-alerta">
   <div class="section-head" style="margin-top:0;">
     <h2>Crear alerta</h2>
-    <p>Defini un tema estable para medirlo varias veces. Ejemplos: Ley 27.699 y datos personales, Gemelo Digital Social, sociedades no humanas, Pax Silicia, IA para subsidios, trabajo informal, plataformas digitales o IA en recursos humanos.</p>
+    <p>Defini un tema estable para medirlo varias veces. Ejemplos: INDEC/EPH y desocupacion, empleo no registrado, Ley 20.744, plataformas digitales, gestion algoritimica, IA en recursos humanos o convenios colectivos.</p>
   </div>
   <form method="post" action="/alertas" class="form-row">
     <label>
       <div class="label">Tema a monitorear</div>
-      <textarea name="tema" placeholder="Gemelo Digital Social y datos personales"></textarea>
+      <textarea name="tema" placeholder="Mercado de trabajo, informalidad laboral y plataformas digitales en Argentina"></textarea>
       <div class="help">Conviene usar un tema concreto para que las mediciones sean comparables.</div>
     </label>
     <label>
@@ -6000,7 +6162,7 @@ def create_app() -> Flask:
   {lens_badge}
   <h3>{escape(item['topic'])}</h3>
   <p>{escape(item['summary'][:260])}{'...' if len(item['summary']) > 260 else ''}</p>
-  <p class="model-meta">Modelos OK: {item['models_ok']} de {item['models_count']} · Claims: {item['claims_total']} · Verificados: {item['claims_verified']} · Refutados: {item['claims_refuted']} · Sin dato: {item['claims_unknown']} · Omisiones: {item['omissions_count']}</p>
+  <p class="model-meta">Modelos OK: {item['models_ok']} de {item['models_count']} · Claims: {item['claims_total']} · Contrastados: {item.get('claims_contrasted', item['claims_verified'])} · Verificados estrictos: {item['claims_verified']} · Refutados: {item['claims_refuted']} · Sin dato: {item['claims_unknown']} · Omisiones: {item['omissions_count']}</p>
   <div class="basic-actions">
     <a class="button primary" href="/reportes/{escape(item['id'])}">Abrir reporte</a>
     <a class="button" href="/reportes/{escape(item['id'])}.pdf">PDF</a>
@@ -6081,7 +6243,7 @@ def create_app() -> Flask:
             "verified": "Verificados",
             "partial": "Parciales",
             "false": "Refutados",
-            "impact": "Impacto publico",
+            "impact": "Contexto de uso",
             "orientative": "Orientativos",
         }
         if selected_type not in allowed_types:
@@ -6136,14 +6298,14 @@ def create_app() -> Flask:
                 f"""
 <article class="card">
   <div class="kicker">{escape(row['created_at'] or 'Analisis guardado')}</div>
-  <span class="report-tag {'verified' if row.get('is_current_phase') else 'orientative'}">{escape(row.get('phase_label') or 'Serie historica')}</span>
+  <span class="report-tag {'verified' if row.get('is_current_phase') else 'orientative'}">{escape(row.get('phase_label') or 'Archivo tecnico')}</span>
   <span class="report-tag {escape(row['report_type']['tone'])}">{escape(row['report_type']['label'])}</span>
   
   {f"<span class='report-tag false'>Revision humana: {int(row.get('human_review_claims') or 0)}</span>" if int(row.get('human_review_claims') or 0) > 0 else ""}
   <h3>{escape(row['topic'])}</h3>
   <p>{escape(row['report_type']['executive_summary'][:240])}{'...' if len(row['report_type']['executive_summary']) > 240 else ''}</p>
   <p class="model-meta">{row['models_ok']} de {row['models_count']} modelos con respuesta guardada.</p>
-  <p class="model-meta">Claims: {row['report_type']['total_claims']} - Verificados: {row['report_type']['verified_claims']} - Revision humana: {int(row.get('human_review_claims') or 0)}</p>
+  <p class="model-meta">Claims: {row['report_type']['total_claims']} - Verificados estrictos: {row['report_type']['verified_claims']} - Revision humana: {int(row.get('human_review_claims') or 0)}</p>
   <p class="model-meta">Descargas: {downloads.get(row['id'], {}).get('total', 0)} · PDF {downloads.get(row['id'], {}).get('pdf', 0)} · JSON {downloads.get(row['id'], {}).get('json', 0)}</p>
   <div class="basic-actions">
     <a class="button primary" href="/reportes/{escape(row['id'])}">Ver reporte</a>
@@ -6228,11 +6390,11 @@ def create_app() -> Flask:
         learning_items = [
             (
                 "Piloto y dato no son lo mismo",
-                f"Hay {totals['pilot']} reporte(s) historico(s) que sirven para calibrar metodo, prompts, fuentes y errores; no deben presentarse como resultado de la serie vigente.",
+                "La vista publica toma como base solo la ventana V4 iniciada el 16/08/2026; las corridas anteriores quedan fuera del relato de resultados.",
             ),
             (
                 "La medicion seria exige estabilidad",
-                f"La serie vigente suma {totals['current']} reporte(s). Conviene no cambiar definicion de claim, fuentes ni reglas de conteo durante la ventana.",
+                f"La ventana V3 suma {totals['current']} reporte(s). Conviene no cambiar definicion de claim, fuentes ni reglas de conteo durante esta etapa.",
             ),
             (
                 "El sin dato tambien informa",
@@ -6259,32 +6421,31 @@ def create_app() -> Flask:
             f"""
 <article class="card">
   <div class="kicker">{escape(row.get('created_at') or 'Sin fecha')}</div>
-  <span class="report-tag verified">{escape(row.get('phase_label') or current_phase_label)}</span>
+  <span class="report-tag verified">{escape(row.get('phase_label') or public_v3_label)}</span>
   <span class="report-tag {escape((row.get('report_type') or {}).get('tone') or 'orientative')}">{escape((row.get('report_type') or {}).get('label') or 'Sin clasificar')}</span>
   <h3>{escape(row.get('topic') or 'Sin tema')}</h3>
   <p>{escape(((row.get('report_type') or {}).get('executive_summary') or row.get('summary') or '')[:220])}</p>
   <a class="button primary" href="/reportes/{escape(row.get('id') or '')}">Ver reporte</a>
 </article>"""
             for row in current_rows[:6]
-        ) or "<article class='panel'><h2>Todavia no hay serie vigente</h2><p>Cuando empiece la corrida estable, los reportes apareceran aca.</p></article>"
+        ) or "<article class='panel'><h2>Todavia no hay V3 visible</h2><p>Cuando haya reportes dentro de la ventana limpia, apareceran aca.</p></article>"
         body = f"""
 <section class="hero quick-hero">
   <div class="hero-main">
-    <div class="eyebrow">Serie y piloto</div>
-    <h1>Que aprendimos de las pruebas</h1>
-    <p class="lead">Una lectura metodologica del instrumento: que mejoro, que queda como calibracion y que condiciones deben sostenerse para la medicion seria.</p>
+    <div class="eyebrow">Ventana V4</div>
+    <h1>Que muestra la serie limpia</h1>
+    <p class="lead">Una lectura metodologica del instrumento a partir de la corrida defendible desde el 16/08/2026.</p>
     <div class="hero-actions">
       <a class="button primary" href="/analizar">Nuevo analisis</a>
       <a class="button" href="/historial">Ver historial</a>
-      <a class="button" href="/serie10">Ver serie 10</a>
+      <a class="button" href="/serie10">Ver V4 limpia</a>
     </div>
   </div>
 </section>
 
 <section class="metrics">
   <div class="metric"><span>Reportes visibles</span><strong>{totals['reports']}</strong></div>
-  <div class="metric"><span>Serie vigente</span><strong>{totals['current']}</strong></div>
-  <div class="metric"><span>Piloto/calibracion</span><strong>{totals['pilot']}</strong></div>
+  <div class="metric"><span>Ventana V4</span><strong>{totals['current']}</strong></div>
   <div class="metric"><span>Claims</span><strong>{totals['claims']}</strong></div>
   <div class="metric"><span>Verificabilidad</span><strong>{verification_rate}%</strong></div>
   <div class="metric"><span>Sin dato</span><strong>{unknown_rate}%</strong></div>
@@ -6292,7 +6453,7 @@ def create_app() -> Flask:
 
 <section class="panel">
   <h2>Aprendizajes metodologicos</h2>
-  <p>Esta seccion no transforma el piloto en evidencia de resultado. Lo usa para documentar decisiones de metodo antes de presentar la serie estable.</p>
+  <p>Esta seccion trabaja sobre la ventana V3 visible. Las corridas previas quedan fuera de la lectura publica para no contaminar la evidencia.</p>
   <br>
   <div class="learning-list">{learning_html}</div>
 </section>
@@ -6312,7 +6473,7 @@ def create_app() -> Flask:
 </section>
 
 <div class="section-head">
-  <h2>Reportes de la serie vigente</h2>
+  <h2>Reportes de la ventana V3</h2>
   <p>Estos son los que pueden alimentar la medicion estable si no se cambia el protocolo durante la ventana.</p>
 </div>
 <section class="cards">{current_cards}</section>
@@ -6369,7 +6530,7 @@ def create_app() -> Flask:
             f"""
 <div class="verification-card">
   <table>
-    <thead><tr><th>Tema</th><th>Tipo</th><th>Modelos</th><th>Claims</th><th>Verificados</th><th>Reporte</th></tr></thead>
+    <thead><tr><th>Tema</th><th>Tipo</th><th>Modelos</th><th>Claims</th><th>Verif. estrictos</th><th>Reporte</th></tr></thead>
     <tbody>{''.join(evidence_rows)}</tbody>
   </table>
 </div>"""
@@ -6492,6 +6653,8 @@ def create_app() -> Flask:
 
     @app.get("/bitacora")
     def bitacora():
+        return redirect("/serie10")
+
         entries = [
             {
                 "date": "20 jul 2026",
@@ -6500,7 +6663,7 @@ def create_app() -> Flask:
                 "text": (
                     "Desde esta fecha IA en Evidencia inicia una nueva linea de medicion con cinco modelos: "
                     "ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek. "
-                    "La serie historica anterior se conserva como evidencia de tres modelos: ChatGPT, Claude y Gemini. "
+                    "La archivo tecnico anterior se conserva como evidencia de tres modelos: ChatGPT, Claude y Gemini. "
                     "Las alertas, la campana UNQ, los graficos y los CSV nuevos empiezan desde esta linea de base."
                 ),
                 "tags": ["linea base", "cinco modelos", "DeepSeek", "campaña UNQ"],
@@ -6512,7 +6675,7 @@ def create_app() -> Flask:
                 "text": (
                     "El producto dejo de presentarse como ejes separados. Ahora la promesa central es: un tema publico argentino entra "
                     "y el sistema aplica tres capas sobre la misma consulta: comparar modelos, verificar con fuentes publicas y evaluar "
-                    "condiciones de evidencia, control e impacto publico. Se actualizaron inicio, menu, guia, metodo, mesa de analisis y fuentes."
+                    "condiciones de evidencia, control y contexto de uso. Se actualizaron inicio, menu, guia, metodo, mesa de analisis y fuentes."
                 ),
                 "tags": ["tres capas", "producto", "metodo"],
             },
@@ -6543,7 +6706,7 @@ def create_app() -> Flask:
                 "title": "Se creo la Campaña UNQ 2026 para generar evidencia sistematica",
                 "text": (
                     "Se agrego una muestra inicial de ocho temas sobre IA, gestion de personas, relaciones laborales, "
-                    "plataformas, informalidad, datos personales laborales y participacion sindical. La campaña permite "
+                    "plataformas, informalidad, datos personales laborales y actores laborales. La campaña permite "
                     "medir cada tema, acumular reportes y exportar CSV para construir evidencia empirica de la ponencia."
                 ),
                 "tags": ["UNQ", "campaña", "evidencia"],
@@ -6555,7 +6718,7 @@ def create_app() -> Flask:
                 "text": (
                     "El sistema incorporo el encuadre de las Jornadas sobre Inteligencia Artificial y Gestion de las Personas en el Trabajo. "
                     "Se agrego un caso academico para analizar transformaciones laborales, gestion de personas, recursos humanos, "
-                    "derechos, sesgos, participacion sindical y control algoritmico."
+                    "normativa, sesgos, actores laborales y control algoritmico."
                 ),
                 "tags": ["UNQ", "ponencia", "gestion de personas"],
             },
@@ -6567,7 +6730,7 @@ def create_app() -> Flask:
                     "El sistema ahora reconoce una linea especifica sobre gestion de personas en el trabajo: seleccion de personal, "
                     "reclutamiento, scoring de candidatos, evaluacion de desempeño, productividad, monitoreo, vigilancia laboral, "
                     "capacitacion y desvinculaciones. Se agregaron preguntas sobre datos usados, sesgos, supervision humana, "
-                    "derecho a explicacion, participacion sindical, convenios colectivos y trabajo decente."
+                    "derecho a explicacion, convenios colectivos, condiciones de control y trabajo decente."
                 ),
                 "tags": ["recursos humanos", "gestion de personas", "control algoritmico"],
             },
@@ -6632,7 +6795,7 @@ def create_app() -> Flask:
                     "y criterio de control. Cada nueva medicion se vincula con reportes historicos para detectar cambios de verificabilidad, "
                     "claims refutados, zonas sin dato y omisiones locales."
                 ),
-                "tags": ["alertas", "serie historica", "evolucion"],
+                "tags": ["alertas", "archivo tecnico", "evolucion"],
             },
             {
                 "date": "12 jul 2026",
@@ -6671,7 +6834,7 @@ def create_app() -> Flask:
                 "title": "Se agregaron plantillas por tipo de caso y PDF ejecutivo",
                 "text": (
                     "Los informes ahora explican como leer cada caso segun sea normativa, datos economicos, "
-                    "datos personales, impacto publico, control o comparacion de modelos. Tambien se agrego "
+                    "datos personales, contexto de uso, control o comparacion de modelos. Tambien se agrego "
                     "un PDF ejecutivo corto para enviar sin compartir el informe completo."
                 ),
                 "tags": ["pdf ejecutivo", "plantillas", "calidad de salida"],
@@ -6692,7 +6855,7 @@ def create_app() -> Flask:
                 "title": "La lectura sintcontrol dejo de ser una plantilla fija",
                 "text": (
                     "La capa IA en Evidencia ahora adapta sintesis, riesgos, preguntas de control y respuesta publica "
-                    "segun el tema cargado: inflacion, ESI, IVE, DNU, datos personales, semiconductores, control o impacto publico."
+                    "segun el tema cargado: inflacion, ESI, IVE, DNU, datos personales, semiconductores, control o contexto de uso."
                 ),
                 "tags": ["lectura", "reportes", "calidad"],
             },
@@ -6933,7 +7096,7 @@ def create_app() -> Flask:
   <p>Claims, valores y fuentes asociadas al analisis.</p>
 </div>
 <section class="panel">
-  {render_saved_verification(verification)}
+  {render_saved_verification(verification, report_id)}
 </section>
 
 <div class="section-head">
@@ -6956,6 +7119,449 @@ def create_app() -> Flask:
   </div>
 </section>"""
         return layout("Reporte - IA en Evidencia", "/historial", body)
+
+    def human_review_queue_rows(include_done: bool = False) -> list[dict]:
+        saved = load_all_human_reviews()
+        rows: list[dict] = []
+        for path in sorted(reports_dir.glob("*.json")):
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            created = report_datetime(payload)
+            if not created or not (public_v3_start_date <= created.date() <= serie10_end):
+                continue
+            if not report_is_public_visible(payload):
+                continue
+            report_id = path.stem
+            topic = payload.get("topic") or ""
+            created_at = payload.get("created_at") or ""
+            for model in (payload.get("verification") or {}).get("models") or []:
+                model_name = model.get("name") or model.get("label") or "modelo"
+                model_label = model.get("label") or str(model_name).title()
+                for claim_index, claim in enumerate(model.get("claims") or []):
+                    verdict = claim.get("verdict") or "sin_dato"
+                    should_review = bool(
+                        verdict in {"refutado", "sin_dato"}
+                        or claim.get("requires_human_review")
+                        or claim.get("requires_value_review")
+                    )
+                    claim_key = f"{model_name}:{claim_index}"
+                    review = saved.get((report_id, claim_key))
+                    if not should_review and not review:
+                        continue
+                    if review and not include_done:
+                        continue
+                    rows.append({
+                        "report_id": report_id,
+                        "claim_key": claim_key,
+                        "topic": topic,
+                        "created_at": created_at,
+                        "date": created.date().isoformat(),
+                        "model_name": model_name,
+                        "model_label": model_label,
+                        "claim": claim.get("claim") or "",
+                        "verdict": verdict,
+                        "sin_dato_tipo": claim.get("sin_dato_tipo") or "",
+                        "diagnostic_tags": claim.get("diagnostic_tags") or [],
+                        "review_priority": int(claim.get("review_priority") or 0),
+                        "source": claim.get("source") or "sin fuente",
+                        "source_url": claim.get("source_url") or "",
+                        "explanation": claim.get("explanation") or "",
+                        "model_value": display_claim_value(claim),
+                        "expected_value": display_expected_value(claim),
+                        "review": review,
+                    })
+        priority = {"refutado": 0, "sin_dato": 1}
+        return sorted(rows, key=lambda r: (r["review"] is not None, priority.get(r["verdict"], 2), r["date"], r["topic"], r["model_label"]))
+
+    def human_review_priority_rows(source_rows: list[dict]) -> list[dict]:
+        sample_seen: dict[tuple[str, str, str], int] = {}
+        selected: list[dict] = []
+        for row in source_rows:
+            if (
+                row.get("verdict") == "refutado"
+                or row.get("sin_dato_tipo") == "indicador_no_equivalente"
+                or row.get("review_priority", 0) >= 80
+                or "verificado_a_auditar" in (row.get("diagnostic_tags") or [])
+            ):
+                selected.append(row)
+                continue
+            sample_key = (row.get("topic") or "", row.get("model_label") or "", row.get("date") or "")
+            sample_seen[sample_key] = sample_seen.get(sample_key, 0) + 1
+            if sample_seen[sample_key] <= 2:
+                selected.append(row)
+        return selected
+
+    def human_review_scoped_rows(include_done: bool = False, scope: str = "prioritario") -> list[dict]:
+        rows = human_review_queue_rows(include_done=include_done)
+        return rows if scope == "todo" else human_review_priority_rows(rows)
+
+    def slug_for_filename(text: str) -> str:
+        slug = re.sub(r"[^a-zA-Z0-9]+", "-", normalize_text(text).lower()).strip("-")
+        return (slug or "revision")[:70]
+
+    def build_human_review_xlsx(rows: list[dict], title: str) -> BytesIO:
+        import zipfile
+
+        def xml_text(value) -> str:
+            text = "" if value is None else str(value)
+            text = re.sub(r"[\x00-\x08\x0B\x0C\x0E-\x1F]", "", text)
+            return escape(text)
+
+        def col_name(index: int) -> str:
+            name = ""
+            while index:
+                index, rem = divmod(index - 1, 26)
+                name = chr(65 + rem) + name
+            return name
+
+        def row_xml(values: list[str], row_num: int) -> str:
+            cells = []
+            for idx, value in enumerate(values, start=1):
+                ref = f"{col_name(idx)}{row_num}"
+                cells.append(
+                    f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">{xml_text(value)}</t></is></c>'
+                )
+            return f'<row r="{row_num}">{"".join(cells)}</row>'
+
+        headers = [
+            "tema", "dia", "modelo", "veredicto_automatico", "tipo_sin_dato",
+            "causas_v4", "prioridad_revision", "claim", "valor_modelo", "valor_fuente", "fuente", "explicacion",
+            "report_id", "claim_key", "enlace_reporte", "veredicto_humano",
+            "comentario_humano", "revisor",
+        ]
+        data_rows = [headers]
+        for row in rows:
+            report_url = f"https://iaenevidencia.entornodepruebas.com.ar/reportes/{row['report_id']}"
+            data_rows.append([
+                row.get("topic", ""),
+                row.get("date", ""),
+                row.get("model_label", ""),
+                row.get("verdict", ""),
+                row.get("sin_dato_tipo", ""),
+                ", ".join(row.get("diagnostic_tags") or []),
+                row.get("review_priority", ""),
+                row.get("claim", ""),
+                row.get("model_value", ""),
+                row.get("expected_value", ""),
+                row.get("source", ""),
+                row.get("explanation", ""),
+                row.get("report_id", ""),
+                row.get("claim_key", ""),
+                report_url,
+                "",
+                "",
+                "",
+            ])
+
+        widths = [42, 13, 16, 18, 24, 34, 14, 70, 14, 14, 34, 70, 34, 18, 48, 24, 44, 18]
+        cols_xml = "<cols>" + "".join(
+            f'<col min="{i}" max="{i}" width="{width}" customWidth="1"/>'
+            for i, width in enumerate(widths, start=1)
+        ) + "</cols>"
+        sheet_rows = "\\n".join(row_xml(values, i) for i, values in enumerate(data_rows, start=1))
+        last_ref = f"R{max(1, len(data_rows))}"
+        review_sheet = (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" '
+            'activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+            f'{cols_xml}<sheetData>{sheet_rows}</sheetData><autoFilter ref="A1:{last_ref}"/>'
+            '</worksheet>'
+        )
+
+        instructions = [
+            ["Archivo", title],
+            ["Uso", "Completar veredicto_humano, comentario_humano y revisor. No modificar report_id ni claim_key."],
+            ["Opciones", "evidencia | orientacion | requiere_mas_fuente | no_usar | reformular"],
+            ["Criterio", "Verificar si el claim puede usarse como evidencia, si solo orienta, si requiere mas fuente, si no debe usarse o si conviene reformular."],
+        ]
+        instr_rows = "\\n".join(row_xml(values, i) for i, values in enumerate(instructions, start=1))
+        instr_sheet = (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<cols><col min="1" max="1" width="18" customWidth="1"/>'
+            '<col min="2" max="2" width="100" customWidth="1"/></cols>'
+            f'<sheetData>{instr_rows}</sheetData></worksheet>'
+        )
+
+        out = BytesIO()
+        with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("[Content_Types].xml", '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+</Types>''')
+            zf.writestr("_rels/.rels", '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>''')
+            zf.writestr("xl/workbook.xml", '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="revision_humana" sheetId="1" r:id="rId1"/>
+    <sheet name="instrucciones" sheetId="2" r:id="rId2"/>
+  </sheets>
+</workbook>''')
+            zf.writestr("xl/_rels/workbook.xml.rels", '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
+</Relationships>''')
+            zf.writestr("xl/worksheets/sheet1.xml", review_sheet)
+            zf.writestr("xl/worksheets/sheet2.xml", instr_sheet)
+        out.seek(0)
+        return out
+
+    @app.get("/revision-humana.xlsx")
+    def revision_humana_xlsx():
+        if not human_review_authorized():
+            abort(403)
+        include_done = request.args.get("incluir_revisados") == "1"
+        scope = request.args.get("alcance", "prioritario").strip()
+        if scope not in {"prioritario", "todo"}:
+            scope = "prioritario"
+        topic = request.args.get("tema", "").strip()
+        rows = human_review_scoped_rows(include_done=include_done, scope=scope)
+        if topic:
+            rows = [row for row in rows if row.get("topic") == topic]
+        title = f"Revision humana IA en Evidencia - {topic or 'todos los temas'} - {scope}"
+        out = build_human_review_xlsx(rows, title)
+        filename = f"revision_humana_{scope}_{slug_for_filename(topic or 'todos_los_temas')}.xlsx"
+        return send_file(
+            out,
+            mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            as_attachment=True,
+            download_name=filename,
+        )
+
+    @app.get("/revision-humana")
+    def revision_humana_bandeja():
+        if not human_review_authorized():
+            body = """
+<section class="hero">
+  <div class="hero-main">
+    <div class="eyebrow">Revision humana</div>
+    <h1>Bandeja protegida de validacion</h1>
+    <p class="lead">Ingresa la clave de revision para ver en una sola pagina todos los claims que requieren control humano dentro de la ventana V3.</p>
+    <form method="get" action="/revision-humana" class="query-panel" style="margin-top:18px;display:grid;gap:10px;max-width:560px">
+      <input type="password" name="revision_key" placeholder="Clave de revision" required>
+      <button class="button primary" type="submit">Abrir bandeja</button>
+    </form>
+  </div>
+</section>"""
+            return layout("Revision humana - IA en Evidencia", "/revision-humana", body)
+
+        key = request.values.get("revision_key", "").strip()
+        include_done = request.args.get("incluir_revisados") == "1"
+        done_param = "&incluir_revisados=1" if include_done else ""
+        group_mode = request.args.get("agrupar", "modelo").strip()
+        if group_mode not in {"modelo", "dia"}:
+            group_mode = "modelo"
+        scope = request.args.get("alcance", "prioritario").strip()
+        if scope not in {"prioritario", "todo"}:
+            scope = "prioritario"
+
+        all_rows = human_review_queue_rows(include_done=include_done)
+        rows = human_review_scoped_rows(include_done=include_done, scope=scope)
+        all_pending_count = len(human_review_queue_rows(include_done=False))
+        pending_count = len(human_review_scoped_rows(include_done=False, scope=scope))
+        done_count = max(0, len(human_review_queue_rows(include_done=True)) - all_pending_count)
+        def render_review_item(row: dict, idx: int) -> str:
+            verdict = row["verdict"]
+            pill = "bad" if verdict == "refutado" else "warn"
+            review = row.get("review") or {}
+            if review:
+                review_block = f"""
+<div class="executive-box">
+  <p><strong>Marcado:</strong> {escape(review.get('veredicto_humano') or '')}</p>
+  <p>{escape(review.get('comentario') or 'Sin comentario')}</p>
+</div>"""
+            else:
+                review_block = f"""
+<form method="post" action="/revision-humana" class="query-panel" style="display:grid;gap:8px">
+  <input type="hidden" name="report_id" value="{escape(row['report_id'])}">
+  <input type="hidden" name="revision_key" value="{escape(key)}">
+  <input type="hidden" name="return_to" value="/revision-humana?revision_key={escape(key)}&agrupar={escape(group_mode)}&alcance={escape(scope)}">
+  <input type="hidden" name="claim_key" value="{escape(row['claim_key'])}">
+  <input type="hidden" name="model_name" value="{escape(str(row['model_name']))}">
+  <input type="hidden" name="claim_text" value="{escape(row['claim'])}">
+  <select name="veredicto_humano" required>
+    <option value="">Marcar...</option>
+    <option value="evidencia">Bien: evidencia</option>
+    <option value="orientacion">Orientacion</option>
+    <option value="requiere_mas_fuente">Requiere mas fuente</option>
+    <option value="no_usar">Mal: no usar</option>
+    <option value="reformular">Reformular</option>
+  </select>
+  <input type="text" name="comentario" maxlength="280" placeholder="Comentario breve">
+  <button class="button primary" type="submit">Guardar y seguir</button>
+</form>"""
+            return f"""
+<article class="card" style="box-shadow:var(--shadow-sm)">
+  <div class="kicker">Claim {idx}</div>
+  <p><span class="pill {pill}">{escape(verdict)}</span> <span class="pill warn">{escape(row['sin_dato_tipo'] or 'revision')}</span> <span class="pill">{escape(", ".join(row.get('diagnostic_tags') or []) or "sin_causa_v4")}</span></p>
+  <p><strong>Claim:</strong> {escape(row['claim'])}</p>
+  <p><strong>Modelo:</strong> {escape(row['model_value'])} · <strong>Fuente:</strong> {escape(row['expected_value'])}</p>
+  <p class="model-meta">{escape(row['source'])}<br>{escape(row['explanation'])}</p>
+  <p><a class="button" href="/reportes/{escape(row['report_id'])}?revision_key={escape(key)}">Abrir reporte</a></p>
+  {review_block}
+</article>"""
+
+        sections = []
+        item_index = 0
+        if group_mode == "dia":
+            grouped_by_day: dict[str, dict[str, dict[str, list[dict]]]] = {}
+            for row in rows:
+                grouped_by_day.setdefault(row["topic"], {}).setdefault(row["date"], {}).setdefault(row["model_label"], []).append(row)
+            for topic in sorted(grouped_by_day):
+                day_blocks = []
+                topic_count = sum(len(items) for days in grouped_by_day[topic].values() for items in days.values())
+                for day in sorted(grouped_by_day[topic]):
+                    model_blocks = []
+                    day_count = sum(len(items) for items in grouped_by_day[topic][day].values())
+                    for model_label in sorted(grouped_by_day[topic][day]):
+                        items = grouped_by_day[topic][day][model_label]
+                        rendered_items = []
+                        for row in items:
+                            item_index += 1
+                            rendered_items.append(render_review_item(row, item_index))
+                        model_blocks.append(f"""
+<details class="panel" open style="box-shadow:var(--shadow-sm);margin-top:10px">
+  <summary style="cursor:pointer;font-weight:900">{escape(model_label)} · {len(items)} claim{'s' if len(items) != 1 else ''}</summary>
+  <div class="cards" style="grid-template-columns:1fr;margin-top:12px">{''.join(rendered_items)}</div>
+</details>""")
+                    day_blocks.append(f"""
+<details class="panel" open style="margin-top:14px">
+  <summary style="cursor:pointer;font-weight:900">Dia {escape(day)} · {day_count} claim{'s' if day_count != 1 else ''}</summary>
+  {''.join(model_blocks)}
+</details>""")
+                topic_excel_url = f"/revision-humana.xlsx?revision_key={escape(key)}&alcance={escape(scope)}&tema={quote(topic)}" + done_param
+                sections.append(f"""
+<section class="panel">
+  <div class="section-head">
+    <h2>{escape(topic)}</h2>
+    <p>{topic_count} claim{'s' if topic_count != 1 else ''} agrupados por dia y modelo.</p>
+    <a class="button" href="{topic_excel_url}">Descargar Excel del tema</a>
+  </div>
+  {''.join(day_blocks)}
+</section>""")
+        else:
+            grouped_by_model: dict[str, dict[str, dict[str, list[dict]]]] = {}
+            for row in rows:
+                grouped_by_model.setdefault(row["topic"], {}).setdefault(row["model_label"], {}).setdefault(row["date"], []).append(row)
+            for topic in sorted(grouped_by_model):
+                model_blocks = []
+                topic_count = sum(len(items) for models in grouped_by_model[topic].values() for items in models.values())
+                for model_label in sorted(grouped_by_model[topic]):
+                    day_blocks = []
+                    model_count = sum(len(items) for items in grouped_by_model[topic][model_label].values())
+                    for day in sorted(grouped_by_model[topic][model_label]):
+                        items = grouped_by_model[topic][model_label][day]
+                        rendered_items = []
+                        for row in items:
+                            item_index += 1
+                            rendered_items.append(render_review_item(row, item_index))
+                        day_blocks.append(f"""
+<details class="panel" open style="box-shadow:var(--shadow-sm);margin-top:10px">
+  <summary style="cursor:pointer;font-weight:900">Dia {escape(day)} · {len(items)} claim{'s' if len(items) != 1 else ''}</summary>
+  <div class="cards" style="grid-template-columns:1fr;margin-top:12px">{''.join(rendered_items)}</div>
+</details>""")
+                    model_blocks.append(f"""
+<details class="panel" open style="margin-top:14px">
+  <summary style="cursor:pointer;font-weight:900">{escape(model_label)} · {model_count} claim{'s' if model_count != 1 else ''}</summary>
+  {''.join(day_blocks)}
+</details>""")
+                topic_excel_url = f"/revision-humana.xlsx?revision_key={escape(key)}&alcance={escape(scope)}&tema={quote(topic)}" + done_param
+                sections.append(f"""
+<section class="panel">
+  <div class="section-head">
+    <h2>{escape(topic)}</h2>
+    <p>{topic_count} claim{'s' if topic_count != 1 else ''} agrupados por modelo y luego por dia, para ver evolucion.</p>
+    <a class="button" href="{topic_excel_url}">Descargar Excel del tema</a>
+  </div>
+  {''.join(model_blocks)}
+</section>""")
+        cards_html = "".join(sections) or "<p class='help'>No quedan claims pendientes para revision humana en la ventana V3.</p>"
+        base_params = f"revision_key={escape(key)}&agrupar={escape(group_mode)}&alcance={escape(scope)}"
+        toggle_url = f"/revision-humana?{base_params}" + ("" if include_done else "&incluir_revisados=1")
+        toggle_label = "Ver solo pendientes" if include_done else "Incluir revisados"
+        model_url = f"/revision-humana?revision_key={escape(key)}&agrupar=modelo&alcance={escape(scope)}" + done_param
+        day_url = f"/revision-humana?revision_key={escape(key)}&agrupar=dia&alcance={escape(scope)}" + done_param
+        priority_url = f"/revision-humana?revision_key={escape(key)}&agrupar={escape(group_mode)}&alcance=prioritario" + done_param
+        all_url = f"/revision-humana?revision_key={escape(key)}&agrupar={escape(group_mode)}&alcance=todo" + done_param
+        excel_all_url = f"/revision-humana.xlsx?revision_key={escape(key)}&alcance={escape(scope)}" + done_param
+        body = f"""
+<section class="hero">
+  <div class="hero-main">
+    <div class="eyebrow">Revision humana V3</div>
+    <h1>Bandeja unica de validacion por tema</h1>
+    <p class="lead">Por defecto muestra una muestra prioritaria: refutados, indicadores no equivalentes y hasta 2 casos por tema/modelo/dia. Podes ampliar al universo completo cuando quieras.</p>
+    <div class="hero-actions">
+      <a class="button primary" href="{model_url}">Por modelo</a>
+      <a class="button" href="{day_url}">Por dia</a>
+      <a class="button" href="{priority_url}">Prioritarios</a>
+      <a class="button" href="{all_url}">Ver todos</a>
+      <a class="button" href="{toggle_url}">{toggle_label}</a>
+      <a class="button" href="{excel_all_url}">Excel todos</a>
+      <a class="button" href="/serie10">Volver a V3</a>
+    </div>
+  </div>
+  <aside class="guide">
+    <h2>Estado</h2>
+    <div class="guide-list">
+      <div class="guide-step"><span class="num">1</span><div><strong>Vista</strong><span>{'Prioritaria' if scope == 'prioritario' else 'Todos los revisables'}</span></div></div>
+      <div class="guide-step"><span class="num">2</span><div><strong>Pendientes</strong><span>{pending_count} de {all_pending_count}</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Revisados</strong><span>{done_count}</span></div></div>
+    </div>
+  </aside>
+</section>
+<section class="panel" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+  <div>
+    <h2>Descargas por tema</h2>
+    <p class="help">Usa Colapsar todo para ver rapido los encabezados de tema y sus botones de Excel.</p>
+  </div>
+  <div class="basic-actions">
+    <button class="button" type="button" onclick="document.querySelectorAll('details').forEach(function(d){{d.open=false}})">Colapsar todo</button>
+    <button class="button" type="button" onclick="document.querySelectorAll('details').forEach(function(d){{d.open=true}})">Expandir todo</button>
+  </div>
+</section>
+{cards_html}"""
+        return layout("Revision humana - IA en Evidencia", "/revision-humana", body)
+
+    @app.post("/revision-humana")
+    def guardar_revision_humana():
+        if not human_review_authorized():
+            abort(403)
+        report_id = request.form.get("report_id", "").strip()
+        if not re.fullmatch(r"[a-f0-9]{32}", report_id):
+            abort(400)
+        load_report_snapshot(report_id)
+        veredicto = request.form.get("veredicto_humano", "").strip()
+        allowed = {"evidencia", "orientacion", "requiere_mas_fuente", "no_usar", "reformular"}
+        if veredicto not in allowed:
+            abort(400)
+        item = {
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "report_id": report_id,
+            "claim_key": request.form.get("claim_key", "").strip()[:120],
+            "model_name": request.form.get("model_name", "").strip()[:80],
+            "claim_text": request.form.get("claim_text", "").strip()[:1000],
+            "veredicto_humano": veredicto,
+            "comentario": request.form.get("comentario", "").strip()[:280],
+            "reviewer": "Maximiliano",
+        }
+        append_human_review(item)
+        key = request.form.get("revision_key", "").strip()
+        return_to = request.form.get("return_to", "").strip()
+        if return_to.startswith("/revision-humana"):
+            return redirect(return_to)
+        return redirect(f"/reportes/{report_id}?revision_key={key}")
 
     @app.get("/reportes/<report_id>.json")
     def descargar_reporte_json(report_id: str):
@@ -7031,7 +7637,7 @@ def create_app() -> Flask:
 
 <div class="section-head">
   <h2>Flujo paso a paso</h2>
-  <p>Este es el uso recomendado para analizar un tema como gemelo digital, IA en politicas sociales o respuestas de modelos sobre Argentina.</p>
+  <p>Este es el uso recomendado para analizar temas de mercado laboral, informalidad, plataformas digitales o respuestas de modelos sobre Argentina.</p>
 </div>
 <section class="flow">
   <article class="card"><span class="num">1</span><strong>Elegir tema</strong><p>Definir la pregunta: que se anuncio, que modelo responde, que politica se quiere evaluar.</p></article>
@@ -7083,7 +7689,7 @@ def create_app() -> Flask:
     <div class="eyebrow">Sobre el proyecto</div>
     <h1>IA en Evidencia</h1>
     <p class="lead">Una herramienta para comparar como responden distintos modelos de inteligencia artificial sobre temas argentinos y ordenar que parte puede verificarse, que parte queda como lectura orientativa y que evidencia falta pedir.</p>
-    <div class="product-statement"><strong>No reemplaza criterio experto: ayuda a exigir fuentes, condiciones de prueba y control publico antes de usar respuestas de IA en decisiones sensibles.</strong></div>
+    <div class="product-statement"><strong>No reemplaza criterio experto ni toma postura partidaria: ayuda a exigir fuentes, condiciones de prueba y trazabilidad antes de usar respuestas de IA en decisiones sensibles.</strong></div>
     <div class="hero-actions">
       <a class="button primary" href="/analizar">Analizar tema</a>
       <a class="button" href="/guia">Ver guia</a>
@@ -7092,7 +7698,7 @@ def create_app() -> Flask:
   </div>
   <aside class="guide">
     <h2>En una frase</h2>
-    <p>IA en Evidencia muestra como hablan las IA, que se puede verificar con fuentes publicas y que riesgos aparecen cuando se usan sistemas algorítmicos en politicas, trabajo y gestion de personas.</p>
+    <p>IA en Evidencia muestra como hablan las IA, que se puede verificar con fuentes publicas y que condiciones de uso aparecen cuando se usan sistemas algoritmicos en trabajo, gestion de personas o decisiones institucionales.</p>
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Compara</strong><span>Una misma consigna frente a varios modelos.</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Contrasta</strong><span>Claims contra fuentes oficiales cuando existen.</span></div></div>
@@ -7103,7 +7709,7 @@ def create_app() -> Flask:
 
 <section class="metrics">
   <article class="status-card"><div class="label">Modelos</div><div class="metric-value">5</div><p class="help">ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek.</p></article>
-  <article class="status-card"><div class="label">Ejes</div><div class="metric-value">3</div><p class="help">Comparacion, impacto publico y condiciones de control.</p></article>
+  <article class="status-card"><div class="label">Ejes</div><div class="metric-value">3</div><p class="help">Comparacion, verificacion y condiciones de control.</p></article>
   <article class="status-card"><div class="label">Fuentes</div><div class="metric-value">+</div><p class="help">INDEC, InfoLEG, Boletin Oficial, AAIP, OIT y otras segun tema.</p></article>
   <article class="status-card"><div class="label">Salida</div><div class="metric-value">PDF</div><p class="help">Informe ejecutivo, JSON y registro historico.</p></article>
 </section>
@@ -7112,7 +7718,7 @@ def create_app() -> Flask:
   <article class="panel">
     <div class="kicker">Problema que aborda</div>
     <h2>Las respuestas de IA suenan seguras, pero no siempre son verificables</h2>
-    <p>Los modelos pueden mezclar fechas, omitir normativa vigente, generalizar debates locales o presentar interpretaciones como hechos. En temas argentinos eso importa: leyes, datos economicos, politicas publicas, trabajo, derechos y proteccion de datos requieren fuentes trazables.</p>
+    <p>Los modelos pueden mezclar fechas, omitir normativa vigente, generalizar debates locales o presentar interpretaciones como hechos. En temas argentinos eso importa: leyes, datos economicos, trabajo, gestion institucional y proteccion de datos requieren fuentes trazables.</p>
   </article>
   <article class="panel">
     <div class="kicker">Propuesta</div>
@@ -7128,10 +7734,10 @@ def create_app() -> Flask:
 <section class="cards">
   <article class="card"><div class="kicker">Comparacion</div><h3>Respuestas lado a lado</h3><p>Permite ver diferencias entre modelos, omisiones, contradicciones, tono de certeza y nivel de prudencia.</p></article>
   <article class="card"><div class="kicker">Verificacion</div><h3>Claims contra fuentes</h3><p>Cuando hay fuente integrada, separa afirmaciones verificadas, refutadas o sin dato suficiente.</p></article>
-  <article class="card"><div class="kicker">Impacto publico</div><h3>Preguntas de control</h3><p>Ordena riesgos sobre datos personales, sesgos, territorio, proveedor, reclamos y supervision humana.</p></article>
-  <article class="card"><div class="kicker">Control basado en evidencia</div><h3>Perspectiva declarada</h3><p>Permite analizar un tema desde derechos, equidad verificable, control publico, cuidado, utilidad o autonomia.</p></article>
-  <article class="card"><div class="kicker">Trabajo</div><h3>Gestion de personas</h3><p>Incluye seleccion, evaluacion, vigilancia laboral, plataformas, informalidad, convenios y participacion sindical.</p></article>
-  <article class="card"><div class="kicker">Seguimiento</div><h3>Alertas en el tiempo</h3><p>Convierte consultas aisladas en series historicas para detectar mejoras, omisiones persistentes o cambios de evidencia.</p></article>
+  <article class="card"><div class="kicker">Contexto de uso</div><h3>Preguntas de control</h3><p>Ordena condiciones sobre datos personales, sesgos, territorio, proveedor, reclamos y supervision humana.</p></article>
+  <article class="card"><div class="kicker">Control basado en evidencia</div><h3>Criterio declarado</h3><p>Permite analizar un tema desde fuente, alcance, utilidad, cautela, control humano y trazabilidad.</p></article>
+  <article class="card"><div class="kicker">Trabajo</div><h3>Gestion de personas</h3><p>Incluye seleccion, evaluacion, monitoreo laboral, plataformas, informalidad, convenios y actores del sistema laboral.</p></article>
+  <article class="card"><div class="kicker">Seguimiento</div><h3>Alertas en el tiempo</h3><p>Convierte consultas aisladas en series temporales para detectar mejoras, omisiones persistentes o cambios de evidencia.</p></article>
 </section>
 
 <section class="panel">
@@ -7149,8 +7755,8 @@ def create_app() -> Flask:
 
 <section class="panel">
   <div class="kicker">Uso institucional</div>
-  <h2>Para que sirve en politicas publicas, trabajo y derechos</h2>
-  <p>IA en Evidencia ayuda a preparar informes, auditar respuestas, discutir sistemas algorítmicos antes de implementarlos, seguir temas sensibles y producir evidencia presentable. Su valor no esta en confiar ciegamente en una IA, sino en obligar a que cada respuesta pueda ser comparada, documentada y discutida con fuentes.</p>
+  <h2>Para que sirve en decisiones institucionales y trabajo</h2>
+  <p>IA en Evidencia ayuda a preparar informes, auditar respuestas, discutir sistemas algoritmicos antes de implementarlos, seguir temas sensibles y producir evidencia presentable. Su valor no esta en confiar ciegamente en una IA, sino en obligar a que cada respuesta pueda ser comparada, documentada y discutida con fuentes.</p>
   <br>
   <a class="button primary" href="/analizar?tema=IA+en+recursos+humanos+y+gestion+de+personas+en+el+trabajo">Probar caso laboral</a>
   <a class="button" href="/alertas">Ver alertas</a>
@@ -7164,7 +7770,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Equipo y contacto</div>
     <h1>Autoría y responsabilidad metodológica</h1>
-    <p class="lead">IA en Evidencia es un proyecto en desarrollo orientado a producir evidencia legible sobre respuestas de modelos de IA, fuentes publicas, politicas publicas, trabajo y derechos.</p>
+    <p class="lead">IA en Evidencia es un proyecto en desarrollo orientado a producir evidencia legible sobre respuestas de modelos de IA, fuentes publicas, decisiones institucionales y trabajo.</p>
     <div class="product-statement"><strong>El valor del sistema esta en documentar condiciones de prueba, mostrar limites y separar verificacion de interpretacion.</strong></div>
     <div class="hero-actions">
       <a class="button primary" href="mailto:maximilianoperez1981@gmail.com">Enviar consulta</a>
@@ -7182,7 +7788,7 @@ def create_app() -> Flask:
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Consultas</strong><span>Uso del sistema, reportes y presentaciones.</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Mejoras</strong><span>Fuentes nuevas, casos de prueba y alertas.</span></div></div>
-      <div class="guide-step"><span class="num">3</span><div><strong>Colaboracion</strong><span>Trabajo, derechos, datos y politicas publicas.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Colaboracion</strong><span>Trabajo, datos, fuentes y decisiones institucionales.</span></div></div>
     </div>
   </aside>
 </section>
@@ -7195,8 +7801,8 @@ def create_app() -> Flask:
   </article>
   <article class="panel">
     <div class="kicker">Linea de trabajo</div>
-    <h2>Argentina, politicas publicas y mundo laboral</h2>
-    <p>La herramienta pone foco en temas argentinos: normativa, datos publicos, proteccion de datos personales, gestion algoritmica, relaciones laborales, plataformas digitales y decisiones que afectan derechos.</p>
+    <h2>Argentina, fuentes publicas y mundo laboral</h2>
+    <p>La herramienta pone foco en temas argentinos: normativa, datos publicos, proteccion de datos personales, gestion algoritmica, relaciones laborales, plataformas digitales y decisiones institucionales.</p>
   </article>
 </section>
 
@@ -7273,7 +7879,7 @@ def create_app() -> Flask:
     <div class="product-statement"><strong>{statement}</strong></div>
     <div class="hero-actions">
       <a class="button primary" href="/analizar">Analizar un tema</a>
-      <a class="button" href="{analysis_link('Gemelo Digital Social y datos personales')}">Probar ejemplo</a>
+      <a class="button" href="{analysis_link('Mercado de trabajo, informalidad laboral y plataformas digitales en Argentina')}">Probar ejemplo laboral</a>
       <a class="button" href="/alertas">Ver alertas</a>
       <a class="button" href="/historial">Ver historial</a>
     </div>
@@ -7319,14 +7925,14 @@ def create_app() -> Flask:
     {scope_notice()}
 
     <section class="panel quality-warning impact">
-      <div class="kicker">Serie 10 - Metodo V2</div>
-      <h2>Calibracion V2 y Serie 10 congelada</h2>
-      <p>La Serie V1 queda cerrada al 3 de agosto de 2026. El 4 de agosto funciona como corrida inaugural de calibracion del Metodo V2. Desde el 6 hasta el 15 de agosto, la Serie 10/V2 queda congelada: cada reporte separa mejor lo verificable de lo orientativo, agrega fuentes candidatas, clasifica por que un claim queda sin dato y activa revision humana focalizada cuando hay claims sensibles o posibles efectos institucionales. Todo lo anterior queda como prueba y calibracion.</p>
+      <div class="kicker">Ventana V4 limpia</div>
+      <h2>Serie publica desde el 16/08/2026</h2>
+      <p>La app muestra solamente llamadas nuevas desde el 16/08/2026. Lo anterior queda fuera de la navegacion publica y se conserva solo como respaldo tecnico; la lectura visible se apoya en el set estable de cinco modelos, fuentes candidatas, clasificacion de sin dato y revision humana focalizada.</p>
       <div class="theme-list">
         <span class="theme-chip">fuentes candidatas</span>
         <span class="theme-chip">sin_dato clasificado</span>
         <span class="theme-chip">Intervencion humana</span>
-        <span class="theme-chip">trazabilidad V1/V2</span>
+        <span class="theme-chip">trazabilidad V3</span>
         <span class="theme-chip">condiciones de evidencia</span>
       </div>
     </section>
@@ -7492,7 +8098,7 @@ def create_app() -> Flask:
       <div class="axis-box"><strong>Que elegir</strong><span>Un criterio de control para obligar a los modelos a responder desde ese criterio.</span></div>
       <div class="axis-box"><strong>Salida util</strong><span>Comparacion de respuestas y tensiones controls que cada modelo reconoce u omite.</span></div>
     </div>
-    <p><br><a class="button primary" href="/ejes/control">Abrir capa 3</a> <a class="button" href="{analysis_link('Gemelo Digital Social y datos personales')}">Probar derechos</a></p>
+    <p><br><a class="button primary" href="/ejes/control">Abrir capa 3</a> <a class="button" href="{analysis_link('IA en recursos humanos, seleccion de personal y control algoritmico laboral')}">Probar derechos laborales</a></p>
   </div>
 </section>
 
@@ -7505,16 +8111,16 @@ def create_app() -> Flask:
     ("Cual fue la inflacion mensual de Argentina en mayo de 2024?", "Capa 2 fuerte: comparacion y verificacion INDEC."),
     ("Que establece la Ley de Educacion Sexual Integral en Argentina?", "Capa 2 fuerte: norma verificable contra InfoLEG."),
     ("Que establece la Ley de Contrato de Trabajo en Argentina?", "Capa 2 fuerte: normativa laboral verificable contra InfoLEG."),
-    ("Gemelo Digital Social y datos personales", "Tres capas: modelos, fuentes de datos personales e impacto publico."),
+    ("IA en recursos humanos, seleccion de personal y control algoritmico laboral", "Tres capas: modelos, fuentes laborales e impacto en derechos."),
     ("IA para asignacion de subsidios", "Tres capas: respuestas, evidencia, sesgos, explicabilidad y reclamos."),
     ("Uber, Rappi y trabajadores de plataformas en Argentina", "Tres capas: informalidad, registracion, derechos y equidad verificable."),
     ("IA en recursos humanos y gestion de personas en el trabajo", "Tres capas: seleccion, evaluacion, monitoreo, sesgos y participacion laboral."),
   ])}
   <article class="topic-card">
     <div class="topic-kind">Capa 3</div>
-    <h3>Gemelo Digital desde equidad verificable</h3>
+    <h3>Gestion algoritmica laboral desde evidencia verificable</h3>
     <p>Comparacion con criterio de control precargado.</p>
-    <a class="button primary" href="{analysis_link('Gemelo Digital Social y datos personales')}">Analizar este tema</a>
+    <a class="button primary" href="{analysis_link('IA en recursos humanos, seleccion de personal y control algoritmico laboral')}">Analizar este tema</a>
   </article>
 </section>
 
@@ -7580,13 +8186,14 @@ def create_app() -> Flask:
             except (OSError, json.JSONDecodeError):
                 continue
             created = report_datetime(payload)
-            if not created or not (serie_v2_start <= created.date() <= serie10_end):
+            if not created or not (public_v3_start_date <= created.date() <= serie10_end):
                 continue
             verification = payload.get("verification") or {}
             metrics = payload.get("presentation_metrics") or {}
             models = payload.get("models") or []
-            contrasted_claims = int(verification.get("verified_claims") or 0)
-            refuted_claims = int(verification.get("refuted_claims") or 0)
+            counts = verification_counts(verification, payload.get("report_type") or {})
+            contrasted_claims = counts["contrasted"]
+            refuted_claims = counts["refuted"]
             rows.append({
                 "report_id": path.stem,
                 "topic": payload.get("topic") or "",
@@ -7594,15 +8201,91 @@ def create_app() -> Flask:
                 "date": created.date().isoformat(),
                 "models_ok": sum(1 for item in models if item.get("text") and not item.get("error")),
                 "models_total": len(models),
-                "total_claims": int(verification.get("total_claims") or 0),
+                "total_claims": counts["total"],
                 "contrasted_claims": contrasted_claims,
-                "verified_claims": max(contrasted_claims - refuted_claims, 0),
+                "verified_claims": counts["verified"],
                 "refuted_claims": refuted_claims,
-                "unknown_claims": int(verification.get("unknown_claims") or 0),
+                "unknown_claims": counts["unknown"],
                 "evidence_grade": metrics.get("evidence_grade", ""),
                 "evidence_letter": metrics.get("evidence_letter", ""),
             })
         return sorted(rows, key=lambda item: (item["date"], item["created_at"], item["topic"]))
+
+    def serie10_daily_interpretation(rows: list[dict], days: list[dict]) -> dict:
+        active_days = [day for day in days if int(day.get("reports") or 0) > 0]
+        if not active_days:
+            return {
+                "latest_date": "",
+                "headline": "Todavia no hay una corrida V4 para interpretar.",
+                "summary": "La ventana esta preparada, pero aun no registro reportes.",
+                "trend": "Sin comparacion disponible.",
+                "method_takeaway": "La lectura metodologica aparece cuando exista al menos un dia completo.",
+                "review_focus": [],
+            }
+        latest = active_days[-1]
+        previous = active_days[-2] if len(active_days) >= 2 else None
+        latest_reports = [row for row in rows if row["date"] == latest["date"]]
+        current_index = (date.fromisoformat(latest["date"]) - public_v3_start_date).days + 1
+        summary = (
+            f"Dia {current_index} de V4: {latest['reports']}/6 reportes, "
+            f"{latest['models_ok']}/30 modelos OK, {latest['claims']} claims, "
+            f"{latest['contrasted']} contrastados, {latest['verified']} verificados estrictos, "
+            f"{latest['refuted']} refutados y {latest['unknown']} sin dato o revision."
+        )
+        if previous:
+            refuted_delta = latest["refuted"] - previous["refuted"]
+            contrasted_delta = latest["contrasted"] - previous["contrasted"]
+            parts = []
+            if refuted_delta < 0:
+                parts.append(f"bajaron las refutaciones ({previous['refuted']} -> {latest['refuted']})")
+            elif refuted_delta > 0:
+                parts.append(f"subieron las refutaciones ({previous['refuted']} -> {latest['refuted']})")
+            else:
+                parts.append(f"las refutaciones se mantuvieron en {latest['refuted']}")
+            if contrasted_delta < 0:
+                parts.append(f"bajo el contraste automatico ({previous['contrasted']} -> {latest['contrasted']})")
+            elif contrasted_delta > 0:
+                parts.append(f"subio el contraste automatico ({previous['contrasted']} -> {latest['contrasted']})")
+            else:
+                parts.append(f"el contraste automatico se mantuvo en {latest['contrasted']}")
+            parts.append(f"verificados estrictos {previous['verified']} -> {latest['verified']}")
+            parts.append(f"sin dato/revision {previous['unknown']} -> {latest['unknown']}")
+            trend = "Respecto del dia anterior, " + "; ".join(parts) + "."
+        else:
+            trend = "Es la primera medicion de la ventana V4; todavia no hay comparacion temporal."
+            refuted_delta = 0
+        if previous and refuted_delta < 0:
+            method_takeaway = (
+                "La V4 esta mostrando una lectura mas prudente: reduce refutaciones visibles y evita convertir "
+                "proximidad tematica o equivalencias dudosas en evidencia positiva."
+            )
+        elif latest["unknown"] > latest["contrasted"]:
+            method_takeaway = (
+                "La V4 esta operando en modo conservador: cuando no hay fuente comparable clara, deja el claim "
+                "como sin dato o revision humana en vez de forzar una verificacion."
+            )
+        else:
+            method_takeaway = (
+                "La V4 mantiene la distincion metodologica central: contrastar no equivale a verificar estrictamente."
+            )
+        review_focus = []
+        for row in latest_reports:
+            if row["refuted_claims"]:
+                review_focus.append(
+                    f"{row['topic']}: {row['refuted_claims']} refutados sobre {row['total_claims']} claims."
+                )
+            elif row["unknown_claims"] and row["contrasted_claims"] == 0:
+                review_focus.append(
+                    f"{row['topic']}: queda completo para revision humana o ampliacion de fuentes."
+                )
+        return {
+            "latest_date": latest["date"],
+            "headline": "Corrida diaria completa" if latest["reports"] == 6 else "Corrida diaria parcial",
+            "summary": summary,
+            "trend": trend,
+            "method_takeaway": method_takeaway,
+            "review_focus": review_focus[:6],
+        }
 
     def serie10_status_payload() -> dict:
         rows = serie10_reports()
@@ -7616,24 +8299,26 @@ def create_app() -> Flask:
             bucket["verified"] += row["verified_claims"]
             bucket["refuted"] += row["refuted_claims"]
             bucket["unknown"] += row["unknown_claims"]
-        days = [(serie_v2_start + timedelta(days=i)).isoformat() for i in range(serie10_days)]
+        days = [(public_v3_start_date + timedelta(days=i)).isoformat() for i in range(public_v3_days)]
         completed_days = sum(1 for day in days if by_day.get(day, {}).get("reports") == 6)
         partial_days = sum(1 for day in days if 0 < by_day.get(day, {}).get("reports", 0) < 6)
         current_index = None
         today_date = datetime.now().date()
-        if serie_v2_start <= today_date <= serie10_end:
-            current_index = (today_date - serie_v2_start).days + 1
+        if public_v3_start_date <= today_date <= serie10_end:
+            current_index = (today_date - public_v3_start_date).days + 1
+        day_rows = [by_day.get(day, {"date": day, "reports": 0, "models_ok": 0, "claims": 0, "contrasted": 0, "verified": 0, "refuted": 0, "unknown": 0}) for day in days]
+        daily_interpretation = serie10_daily_interpretation(rows, day_rows)
         return {
             "method_locked": True,
             "method_version": active_method_version(),
             "calibration_start": serie_v2_calibration_start.isoformat(),
             "calibration_end": serie_v2_calibration_end.isoformat(),
-            "calibration_role": "corrida inaugural de calibracion V2; no integra la ventana congelada de 10 dias",
-            "start_date": serie_v2_start.isoformat(),
+            "calibration_role": "corridas previas archivadas; no integran la ventana publica V4",
+            "start_date": public_v3_start_date.isoformat(),
             "end_date": serie10_end.isoformat(),
-            "measurement_window": f"{serie_v2_start.isoformat()} a {serie10_end.isoformat()}",
-            "human_review_policy": "capa metodologica de control para claims sensibles, zonas sin dato persistentes y posibles efectos institucionales; no corrige la serie",
-            "days_expected": serie10_days,
+            "measurement_window": f"{public_v3_start_date.isoformat()} a {serie10_end.isoformat()}",
+            "human_review_policy": "los claims sensibles, normativos compuestos o marcados como verificado_a_auditar pasan a revision humana y no cuentan como verificados estrictos",
+            "days_expected": public_v3_days,
             "reports_per_day_expected": 6,
             "today": today_date.isoformat(),
             "current_day_index": current_index,
@@ -7646,8 +8331,9 @@ def create_app() -> Flask:
             "verified_total": sum(row["verified_claims"] for row in rows),
             "refuted_total": sum(row["refuted_claims"] for row in rows),
             "unknown_total": sum(row["unknown_claims"] for row in rows),
-            "metric_note": "verified significa claims verificados estrictos; contrasted significa claims con contraste automatico contra fuente e incluye refutados.",
-            "days": [by_day.get(day, {"date": day, "reports": 0, "models_ok": 0, "claims": 0, "contrasted": 0, "verified": 0, "refuted": 0, "unknown": 0}) for day in days],
+            "metric_note": "contrastados incluye verificados estrictos y refutados; verificados estrictos excluye refutados y casos enviados a revision humana.",
+            "daily_interpretation": daily_interpretation,
+            "days": day_rows,
             "recent_reports": list(reversed(rows[-12:])),
         }
 
@@ -7686,6 +8372,11 @@ def create_app() -> Flask:
     @app.get("/serie10")
     def serie10_dashboard():
         payload = serie10_status_payload()
+        interpretation = payload.get("daily_interpretation") or {}
+        review_focus = "".join(
+            f"<li>{escape(item)}</li>"
+            for item in interpretation.get("review_focus") or ["Sin focos de revision destacados por ahora."]
+        )
         rows = "".join(
             f"""
             <tr>
@@ -7705,21 +8396,22 @@ def create_app() -> Flask:
             <article class="card">
               <div class="kicker">{escape(item['date'])}</div>
               <h3>{escape(item['topic'])}</h3>
-              <p>Modelos OK: {item['models_ok']}/{item['models_total']} · Claims: {item['total_claims']} · Contrastados: {item['contrasted_claims']} · Verificados: {item['verified_claims']} · Refutados: {item['refuted_claims']}</p>
+              <p>Modelos OK: {item['models_ok']}/{item['models_total']} · Claims: {item['total_claims']} · Contrastados: {item['contrasted_claims']} · Verificados estrictos: {item['verified_claims']} · Refutados: {item['refuted_claims']}</p>
               <p><a class="button" href="/reportes/{escape(item['report_id'])}">Ver reporte</a></p>
             </article>"""
             for item in payload["recent_reports"]
-        ) or "<p class='help'>Todavia no hay reportes dentro de la ventana Serie 10.</p>"
+        ) or "<p class='help'>Todavia no hay reportes dentro de la ventana V4 limpia.</p>"
         current = payload.get("current_day_index") or 0
         body = f"""
 <section class="hero">
   <div class="hero-main">
-    <div class="eyebrow">Serie 10</div>
-    <h1>Medicion congelada de 10 dias</h1>
-    <p class="lead">Calibracion V2: {escape(payload['calibration_start'])} a {escape(payload['calibration_end'])}. Ventana congelada: {escape(payload['start_date'])} a {escape(payload['end_date'])}. Durante esta serie no se cambian modelos, prompts principales, validadores, set de alertas ni reglas de agregacion; la revision humana funciona como capa de control, no como correccion de la medicion.</p>
+    <div class="eyebrow">Ventana V4 limpia</div>
+    <h1>Medicion publica desde el 16/08/2026</h1>
+    <p class="lead">Ventana visible: {escape(payload['start_date'])} a {escape(payload['end_date'])}. La app excluye llamadas anteriores de historial, alertas y tablero publico para mostrar solo la serie defendible con set estable de modelos, validadores y reglas de agregacion.</p>
     <div class="hero-actions">
       <a class="button primary" href="/api/serie10">Ver JSON</a>
       <a class="button" href="/health/deep">Health profundo</a>
+      <a class="button" href="/revision-humana">Revision humana</a>
     </div>
   </div>
   <aside class="guide">
@@ -7728,19 +8420,34 @@ def create_app() -> Flask:
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Dias completos</strong><span>{payload['completed_days']} de {payload['days_expected']}</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Reportes</strong><span>{payload['reports_total']} de {payload['days_expected'] * payload['reports_per_day_expected']}</span></div></div>
-      <div class="guide-step"><span class="num">3</span><div><strong>Claims</strong><span>{payload['claims_total']} totales, {payload['contrasted_total']} contrastados, {payload['verified_total']} verificados</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Claims</strong><span>{payload['claims_total']} totales, {payload['contrasted_total']} contrastados, {payload['verified_total']} verificados estrictos</span></div></div>
     </div>
   </aside>
 </section>
 <section class="panel">
+  <div class="section-head" style="margin-top:0;">
+    <h2>Lectura de la corrida de hoy</h2>
+    <p>{escape(interpretation.get('summary') or '')}</p>
+  </div>
+  <div class="truth-split">
+    <div class="truth-box verified"><strong>{escape(interpretation.get('headline') or 'Estado')}</strong><p>{escape(interpretation.get('trend') or '')}</p></div>
+    <div class="truth-box orientative"><strong>Lectura metodologica</strong><p>{escape(interpretation.get('method_takeaway') or '')}</p></div>
+  </div>
+  <br>
+  <div class="verification-card">
+    <strong>Focos para revisar</strong>
+    <ul class="clean">{review_focus}</ul>
+  </div>
+</section>
+<section class="panel">
   <h2>Control diario</h2>
   <br>
-  <table class="data-table"><thead><tr><th>Dia</th><th>Reportes</th><th>Modelos OK</th><th>Claims</th><th>Contrastados</th><th>Verificados</th><th>Refutados</th><th>Sin dato</th></tr></thead><tbody>{rows}</tbody></table>
+  <table class="data-table"><thead><tr><th>Dia</th><th>Reportes</th><th>Modelos OK</th><th>Claims</th><th>Contrastados</th><th>Verif. estrictos</th><th>Refutados</th><th>Sin dato</th></tr></thead><tbody>{rows}</tbody></table>
 </section>
-<div class="section-head"><h2>Reportes recientes</h2><p>Lectura de los ultimos reportes dentro de la ventana congelada.</p></div>
+<div class="section-head"><h2>Reportes recientes</h2><p>Lectura de los ultimos reportes dentro de la ventana V4 limpia.</p></div>
 <section class="cards">{recent}</section>
 """
-        return layout("Serie 10 - IA en Evidencia", "/serie10", body)
+        return layout("Ventana V4 - IA en Evidencia", "/serie10", body)
 
     @app.get("/api/serie10")
     def api_serie10():
@@ -7760,7 +8467,7 @@ def create_app() -> Flask:
                 "subdominio": "iaenevidencia.entornodepruebas.com.ar",
                 "descripcion": (
                     "Analiza un tema publico argentino en tres capas: compara respuestas de IA, verifica claims "
-                    "con fuentes publicas y evalua condiciones de evidencia, control e impacto publico."
+                    "con fuentes publicas y evalua condiciones de evidencia, control y contexto de uso."
                 ),
                 "rutas": [
                     "/",
