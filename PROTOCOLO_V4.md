@@ -157,9 +157,20 @@ sobre todos los claims con verdict definitivo que hayan pasado por revision
 humana en la ventana, supera el 5%, la serie V4 se detiene y se investiga
 la causa antes de seguir acumulando dias.
 
-**Estado al fijar el criterio (2026-08-18):** 1 reversion sobre 53 claims
-con verdict definitivo revisados (`refutado → verificado`, 0 casos de
-`verificado → refutado`) = 1,9%. Por debajo del umbral. La serie continua.
+**Estado al fijar el criterio (2026-08-18, primera medicion):** 1 reversion
+sobre 53 claims con verdict definitivo revisados = 1,9%. Por debajo del
+umbral.
+
+**Recalculado el 2026-08-18 tras el septimo lote (verificacion asistida
+por IA):** 3 reversiones sobre 60 claims con verdict definitivo = **5,0%
+exacto** — en el umbral, no por encima. Las tres reversiones son el mismo
+bug de cruce mensual/interanual ya corregido en codigo (commit `0c8dfa1`),
+no casos nuevos sin explicar. Decision: no se detiene la serie, porque la
+causa de las tres reversiones ya esta identificada y corregida — pero se
+deja nota explicita de que el numero esta exactamente en el limite fijado,
+sin margen, y que amerita seguir de cerca los proximos lotes en vez de
+asumir que el margen es comodo.
+
 Este numero se recalcula cada vez que se cargue un nuevo lote de revision
 humana; ver `data/human_reviews.jsonl` y `scripts/human_review_claims.py
 status` para el estado corriente.
