@@ -26,6 +26,41 @@ Fix: los keywords de una sola palabra ("iva", "arca", "afip", "cuit",
 en vez de substring plano. Las frases con espacio no cambian. Tests de
 regresion agregados.
 
+## 2026-08-18 (cont.) — Primera corrida real de V5: un bug nuevo, encontrado y corregido el mismo dia
+
+El timer se reactivo hoy (ver entrada anterior) y corrio por primera vez
+a las 15:00 -03, mas dos pruebas manuales de humo antes. Las 6 alertas
+`alert_v5_*` corrieron con status `ok`, HTTP 200, sin excepciones en
+gunicorn ni en Postgres. Verificado en vivo: `metodo_version` sale
+`V5-preregistrada`, no aparecio ningun caso de `sin_fuente_integrada` en
+verificados, el cruce mensual/interanual no reaparecio, y
+`identidad_normativa_verificada` funciono para claims normativos con
+fecha correcta.
+
+Al auditar los 6 reportes reales (no una prueba sintetica) aparecio un
+bug nuevo, de la misma familia que el mensual/interanual: un claim
+compuesto de EPH ("...tasa de desocupacion de 6,9% y empleo no registrado
+de 31,4%...") salio con **ambos** valores etiquetados
+`metric=tasa_informalidad`, porque `_labor_metric_for_window()` -- igual
+que le pasaba antes a la deteccion de variacion mensual/interanual --
+calculaba una sola metrica para toda la oracion y se la aplicaba a todos
+los valores encontrados en ella, sin distinguir cual describe a cual.
+Nunca se habia generalizado a claims laborales el fix que sí se aplico a
+inflacion mas temprano hoy.
+
+Corregido con el mismo mecanismo (commit `f6006a3`): cada valor usa su
+propia ventana acotada entre el valor anterior y el propio. Verificado
+que no afecta los casos de un solo valor por oracion, que son la mayoria
+de los claims EPH ya revisados hoy. Test de regresion agregado con el
+caso real exacto. 257/257 tests, servicio reiniciado.
+
+**Esto se anota como desvio del preregistro V5** (ver `PREREGISTRO_V5.md`
+§10): es exactamente el tipo de correccion que el propio documento
+autoriza -- corregir con nota visible sin reiniciar la ventana ni
+declarar una "version limpia" nueva -- en vez de la alternativa que
+produjo el problema de V4 (anunciar una correccion sin verificar que
+quedo aplicada).
+
 ## 2026-08-18 (cont.) — Actualiza el codigo de la app para que V5 sea la ventana activa
 
 Ultimo paso antes de reactivar el timer. `PREREGISTRO_V5.md` ya declaraba

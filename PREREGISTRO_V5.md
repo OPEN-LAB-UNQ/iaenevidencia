@@ -186,4 +186,4 @@ antes de aplicarse.
 
 | fecha | desvio | motivo |
 |---|---|---|
-| — | — | — |
+| 2026-08-18 | Corregido un bug de extraccion (cruce de metrica laboral en claims compuestos de EPH: desocupacion e informalidad quedaban con la misma etiqueta) encontrado al auditar los reportes reales del primer dia. Ver `CHANGELOG.md`, commit `f6006a3`. | El bug se detecto revisando los 6 reportes reales del primer dia de la ventana, no en una prueba sintetica previa. Se corrigio el mismo dia, con test de regresion, sin reiniciar la ventana ni declarar una nueva "version limpia" -- la ventana sigue siendo V5, dia 1, con este ajuste anotado. Es el mismo tipo de correccion que V4 anuncio sin verificar que quedara aplicada; la diferencia es que aca se verifico contra datos reales antes de darla por hecha. |
