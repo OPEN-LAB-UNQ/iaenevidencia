@@ -4423,7 +4423,11 @@ def create_app() -> Flask:
                         "verdict": result.verdict,
                         "confidence": result.confidence,
                         "explanation": result.explanation,
-                        "sin_dato_tipo": classified_sin_dato_tipo(claim, result.sin_dato_tipo) if serie10_active else None,
+                        "sin_dato_tipo": (
+                            classified_sin_dato_tipo(claim, result.sin_dato_tipo)
+                            if serie10_active and result.verdict == "sin_dato"
+                            else None
+                        ),
                         "metodo_version": metodo_version,
                         "requires_human_review": bool(serie10_active and (result.requires_human_review or value_assessment["requiere_revision_valorativa"] or result.verdict == "refutado")),
                         "requires_value_review": bool(value_assessment["requiere_revision_valorativa"]),
