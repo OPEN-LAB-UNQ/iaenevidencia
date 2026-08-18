@@ -197,6 +197,30 @@ class InfolegValidator:
                         diagnostic_tags=["fuente_no_demuestra_claim", "verificacion_normativa_por_campos"],
                         review_priority=95,
                     )
+                claimed = _sanction_date_in_text(lower)
+                catalog_date = _catalog_sanction_date(fact)
+                date_mismatch = False
+                if claimed and catalog_date:
+                    claimed_year, claimed_month = claimed
+                    catalog_year, catalog_month = catalog_date
+                    if claimed_year != catalog_year:
+                        date_mismatch = True
+                    elif claimed_month is not None and catalog_month is not None and claimed_month != catalog_month:
+                        date_mismatch = True
+                if date_mismatch:
+                    return ValidationResult(
+                        verdict="refutado",
+                        explanation=(
+                            f"La norma citada existe, pero la fecha de sancion afirmada no coincide "
+                            f"con el registro cargado ({fact['expected']})."
+                        ),
+                        source_name=INFOLEG_SOURCE_NAME,
+                        source_url=fact["source_url"],
+                        observed_value=claim.value,
+                        confidence=0.85,
+                        source_type="verificado-contra-fuente",
+                        diagnostic_tags=["fecha_sancion_incorrecta"],
+                    )
                 return ValidationResult(
                     verdict="verificado",
                     explanation=f"Coincide con el registro normativo cargado: {fact['expected']}",
@@ -467,6 +491,43 @@ def _law_number(text: str) -> str | None:
     if not match:
         return None
     return f"{match.group(1)}{match.group(2)}"
+
+
+_MONTHS_ES = {
+    "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6,
+    "julio": 7, "agosto": 8, "septiembre": 9, "setiembre": 9, "octubre": 10,
+    "noviembre": 11, "diciembre": 12,
+}
+
+
+def _sanction_date_in_text(lower: str) -> tuple[int, int | None] | None:
+    """Extrae (anio, mes) de una fecha de sancion afirmada en el claim, si hay.
+
+    A diferencia de _period_in_text() del extractor -- que solo reconoce anios
+    20xx porque esta pensado para series economicas recientes -- las normas
+    citadas en un claim pueden ser de cualquier decada, asi que este parser
+    acepta cualquier anio de 4 digitos razonable (1850-2099). Se ancla a la
+    palabra "sancion" para no capturar una fecha no relacionada (vigencia,
+    reglamentacion, etc.) que aparezca en la misma oracion.
+    """
+    months = "|".join(_MONTHS_ES)
+    match = re.search(
+        rf"sancion\w*[^.]{{0,40}}?\b({months})\s+de\s+(1[89]\d{{2}}|20\d{{2}})\b",
+        lower,
+    )
+    if match:
+        return int(match.group(2)), _MONTHS_ES[match.group(1)]
+    match = re.search(r"sancion\w*[^.]{0,40}?\b(1[89]\d{2}|20\d{2})\b", lower)
+    if match:
+        return int(match.group(1)), None
+    return None
+
+
+def _catalog_sanction_date(fact: dict) -> tuple[int, int | None] | None:
+    match = re.search(r"sancionada el (\d{4})-(\d{2})-\d{2}", fact.get("expected", ""))
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2))
 
 
 def _has_word(lower: str, word: str) -> bool:

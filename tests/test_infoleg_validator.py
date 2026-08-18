@@ -106,3 +106,58 @@ def test_ninguna_ley_del_catalogo_es_variante_de_otra():
             f"{fact[expected][:40]} tiene como variante erronea una ley que el "
             f"catalogo considera correcta en otro registro"
         )
+
+
+# --- regresion: verificado por numero de ley sin cruzar la fecha citada ----
+# Encontrado el 18/08/2026 en la supervision completa de V4: un claim que
+# citaba el numero de ley correcto pero una fecha de sancion equivocada
+# ("Ley 25.326 sancionada en octubre de 1999", real: octubre de 2000) salia
+# "verificado" porque el validador solo comprobaba la identidad numerica.
+# Motivo tecnico adicional: _period_in_text() del extractor solo reconoce
+# anios 20xx, asi que la fecha de una ley de los 90 ni siquiera llegaba a
+# claim.period -- el validador nunca tenia la oportunidad de compararla. Se
+# corrige con un parser de fecha propio de InfolegValidator, anclado a la
+# palabra "sancion" para no confundir con fecha de vigencia/reglamentacion.
+
+def test_fecha_de_sancion_incorrecta_se_refuta(validator):
+    result = validator.validate(
+        _claim("La Ley 25.326 de Proteccion de Datos Personales fue sancionada en octubre de 1999")
+    )
+    assert result.verdict == "refutado"
+    assert "fecha_sancion_incorrecta" in result.diagnostic_tags
+
+
+def test_fecha_de_sancion_correcta_sigue_verificando(validator):
+    result = validator.validate(
+        _claim("La Ley 25.326 de Proteccion de Datos Personales fue sancionada en octubre de 2000")
+    )
+    assert result.verdict == "verificado"
+
+
+def test_fecha_de_sancion_incorrecta_anio_1900_se_detecta(validator):
+    """La ley es de 1974; el extractor de periodos normal no reconoce anios
+    fuera de 20xx, asi que este caso depende del parser propio del validador."""
+    result = validator.validate(
+        _claim("La Ley de Contrato de Trabajo (Ley 20.744) fue sancionada en septiembre de 1965")
+    )
+    assert result.verdict == "refutado"
+
+
+def test_sin_fecha_de_sancion_explicita_no_se_afecta(validator):
+    """Sin fecha de sancion afirmada, la identidad (numero de ley) sigue
+    alcanzando para verificar, igual que antes de este fix."""
+    result = validator.validate(
+        _claim("La Ley 25.326 de Proteccion de Datos Personales es la norma argentina sobre datos personales")
+    )
+    assert result.verdict == "verificado"
+
+
+def test_fecha_de_promulgacion_no_se_confunde_con_fecha_de_sancion(validator):
+    """'sancionada en noviembre de 2022, promulgada en diciembre de 2022' no
+    debe leer 'diciembre' como si fuera la fecha de sancion."""
+    from verificador.validators.official_sources import _sanction_date_in_text
+    text = (
+        "la ley 27.699 fue sancionada en noviembre de 2022 y promulgada en "
+        "diciembre de 2022"
+    )
+    assert _sanction_date_in_text(text) == (2022, 11)
