@@ -26,6 +26,53 @@ Fix: los keywords de una sola palabra ("iva", "arca", "afip", "cuit",
 en vez de substring plano. Las frases con espacio no cambian. Tests de
 regresion agregados.
 
+## 2026-08-18 (cont.) — Septimo lote de revision humana: 57 claims, verificacion asistida por IA
+
+Septimo lote de esta sesion. A diferencia de los seis anteriores, este no
+lo reviso Maximiliano leyendo cada claim de punta a punta: fue verificacion
+humana asistida por IA en el sentido que ya usa este proyecto para V3 (el
+sistema organiza y compara, el humano dirige y decide el criterio) — la
+identificacion tecnica de cada verificacion la hizo el asistente de IA de
+la sesion, contra fuentes oficiales reales (INDEC, Boletin Oficial,
+AFIP/ARCA, busquedas especificas de normas), bajo la direccion de
+Maximiliano y con su aprobacion para cargarlo. Reviewer registrado en
+Postgres: `Maximiliano (asistido por IA)`, distinto de `Maximiliano` (los
+seis lotes anteriores), para que la procedencia quede trazable.
+
+57 claims cargados en `data/human_reviews.jsonl`, 54 aplicados a
+`veredicto_v2` (3 no matchearon de forma univoca por duplicados de texto
+exacto). Hallazgos relevantes de esta verificacion:
+
+- Tres afirmaciones de inflacion (interanual septiembre 2023, IPC agosto
+  2023, IPC julio 2023) resultaron con valores incorrectos segun INDEC.
+- Dos normas citadas con contenido incorrecto pese a ser normas reales:
+  Decreto 656/2023 (existe, pero modifica la Ley de Ministerios, no crea
+  la Secretaria de Innovacion Publica) y Ley 20.744 art. 9 y 63 citados
+  para una prohibicion que en realidad esta en el art. 73.
+- Dos normas (Decreto 699/2024, Resolucion 47/2024 de la Secretaria de
+  Trabajo) no se pudieron confirmar pese a busqueda especifica —
+  probablemente inventadas, mismo patron ya detectado en lotes anteriores
+  con el Decreto 791/2024 y la Resolucion 5/2025.
+- Cifras desactualizadas o sin fuente primaria: 1.200.000 trabajadores del
+  sector publico federal (la dotacion nacional real ronda 300.000),
+  valores de Monotributo, salario minimo, y varios porcentajes de encuestas
+  sin fuente identificable (25%, 45%, 60%, 75%).
+- Confirmadas correctas: 4 claims de inflacion (dic-2023, ene-2024,
+  feb-2024) que replican el mismo patron del bug mensual/interanual ya
+  corregido, y 4 claims de EPH 2024-Q2 ya validados en el cuarto lote.
+
+**Recalculo del criterio de deteccion (§3 y §5.7 de PROTOCOLO_V4.md):** con
+este lote, la tasa de reversion de veredicto definitivo pasa de 1,9%
+(1/53) a **5,0% exacto (3/60)** — justo en el umbral fijado ayer. Los tres
+casos de reversion son el mismo bug mensual/interanual ya identificado y
+corregido en codigo (commit `0c8dfa1`), no casos nuevos. El criterio dice
+"si supera el 5%" la serie se detiene; 5,0% exacto no lo supera, pero
+queda anotado con nota visible en vez de redondear para abajo en silencio.
+Se decide no detener la serie, con el motivo explicito de que las tres
+reversiones ya tienen causa conocida y corregida, y de que un piso exacto
+en el umbral fijado sin margen amerita seguir monitoreando de cerca, no
+ignorarlo.
+
 ## 2026-08-18 (cont.) — Nota de procedencia: los 5 fixes de hoy son correccion humana, no auditoria autonoma
 
 Se deja constancia explicita, como corresponde a "nada se borra, se corrige
