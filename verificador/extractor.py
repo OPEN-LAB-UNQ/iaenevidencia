@@ -174,7 +174,25 @@ Texto:
                 )
             labor_period = self._quarter_period_in_text(lower) or period
             if labor_metric and labor_period:
-                for value in self._percentages(sentence):
+                # Cada valor usa su propia ventana acotada, no la oracion
+                # completa: una oracion compuesta como "...desocupacion de
+                # 6,9% y empleo no registrado de 31,4%..." hacia que el
+                # primer metrico encontrado en toda la oracion (informalidad,
+                # que tiene prioridad) se le aplicara tambien al valor de
+                # desocupacion. Mismo patron que el bug mensual/interanual de
+                # inflacion, corregido aca con el mismo mecanismo: ventana
+                # entre el valor anterior y el propio (bug encontrado en la
+                # primera corrida real de V5, 2026-08-18).
+                matches = list(re.finditer(r"\d{1,3}(?:[,.]\d+)?\s*%", sentence))
+                for idx, value_match in enumerate(matches):
+                    value = float(value_match.group(0).rstrip("%").strip().replace(",", "."))
+                    seg_start = matches[idx - 1].end() if idx > 0 else 0
+                    window = sentence[seg_start:value_match.end()]
+                    metric = self._labor_metric_for_window(window.lower())
+                    if metric is None and idx == len(matches) - 1:
+                        metric = self._labor_metric_for_window(
+                            sentence[value_match.end():].lower()
+                        )
                     claims.append(
                         Claim(
                             text=sentence.strip(),
@@ -182,7 +200,7 @@ Texto:
                             value=value,
                             unit="porcentaje",
                             period=labor_period,
-                            metric=labor_metric,
+                            metric=metric or labor_metric,
                         )
                     )
 

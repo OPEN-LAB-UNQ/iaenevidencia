@@ -153,6 +153,24 @@ def test_public_source_topic_no_confunde_iva_con_activa():
     assert ex._public_source_topic(fragmento.lower()) is None
 
 
+def test_extractor_no_confunde_desocupacion_con_informalidad_en_claim_compuesto():
+    # Bug encontrado en la primera corrida real de V5 (2026-08-18): igual que
+    # el cruce mensual/interanual de inflacion, _labor_metric_for_window()
+    # calculaba una sola metrica para toda la oracion y se la aplicaba a
+    # todos los valores encontrados. En "...desocupacion de 6,9% y empleo no
+    # registrado de 31,4%..." ambos valores salian con metric=tasa_informalidad
+    # porque "informalidad" tiene prioridad de busqueda y aparece en la misma
+    # oracion, aunque solo describe al segundo valor.
+    claims = ClaimExtractor(None)._extract_locally(
+        "el ultimo dato disponible corresponde al tercer trimestre de 2024, "
+        "con una tasa de desocupacion de 6,9% y empleo no registrado de "
+        "31,4% del total de asalariados"
+    )
+    by_metric = {c.metric: c.value for c in claims}
+    assert by_metric["tasa_desocupacion"] == 6.9
+    assert by_metric["tasa_informalidad"] == 31.4
+
+
 def test_public_source_topic_iva_como_palabra_sigue_funcionando():
     ex = ClaimExtractor(None)
     assert ex._public_source_topic("el iva se aplica sobre el consumo") == "tributario"
