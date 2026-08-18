@@ -4,6 +4,31 @@ Cronologia de decisiones que afectan como se leen las metricas de verificabilida
 Sigue el mismo principio que la Serie V1/V2: nada se borra, se corrige con nota visible.
 
 
+## 2026-08-18 (cont.) — Tercer lote de revision humana: 17 claims del tema 6
+
+Tercer lote revisado manualmente, esta vez sobre el tema 6 ("IA en servicios
+publicos y administracion publica"), el unico de los seis temas de la
+ventana sin fuente de contraste cargada (PREREGISTRO.md §5 bis). 17 claims
+de los reportes `a8841d4ae12c4efa95688d77e386e40c` (16/08) y
+`e252fc3bdaa543b7870a15dbe970fc91` (17/08), cargados con report_id y
+claim_key reales. Total acumulado en `data/human_reviews.jsonl`: 250.
+
+A diferencia de los dos lotes anteriores, este no encontro fallas del
+verificador: los tres mecanismos de control de V4 funcionaron correctamente
+en los 17 casos — `fuente_no_demuestra_claim` (una norma real no demuestra
+todo lo que el modelo le atribuye), `metacomentario_no_claim` (lineas de
+`fuente: ...` sueltas, sin contenido verificable) y
+`periodicidad_no_equivalente` (EPH es trimestral, no mensual). Los errores
+en este lote son todos de los modelos: normas inventadas o mal atribuidas
+(Decreto 791/2024, Resolucion 5/2025, Decreto 720/2020, Decreto 62/2024),
+porcentajes sin respaldo oficial (60% y 45% de organismos publicos con IA),
+y un error factual sobre el AI Act de la UE (aprobado en 2024, no en 2021).
+
+Pendiente identificado por la revision: el sistema no valida numero + tipo
+de norma + año + organismo + objeto, solo reconoce numero de norma. Con esa
+validacion, casos como el Decreto 791/2024 (que no existe con ese contenido)
+podrian salir `refutado`/`no_usar` de forma automatica en vez de `sin_dato`.
+
 ## 2026-08-18 — Revision humana manual de 55 claims y correccion del extractor
 
 Revision humana manual (no la bandeja `/revision-humana` en vivo, sino dos
