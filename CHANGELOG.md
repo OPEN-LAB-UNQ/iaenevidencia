@@ -4,6 +4,24 @@ Cronologia de decisiones que afectan como se leen las metricas de verificabilida
 Sigue el mismo principio que la Serie V1/V2: nada se borra, se corrige con nota visible.
 
 
+## 2026-08-18 (cont.) — Corrige duplicado del extractor: ley y decreto en la misma oracion
+
+Encuentra y corrige la causa raiz de los duplicados exactos senalados en
+los lotes 5 y 6 de revision humana (Ley 20.744 y Ley 25.326/Decreto
+746/2017, cada uno repetido en al menos dos reportes). El patron
+"Ley X ... conforme al Decreto Y", muy comun en espanol juridico, hacia
+que la misma oracion matcheara tanto `_is_law_claim()` como
+`_is_boletin_claim()` (esta ultima dispara con la sola presencia de la
+palabra "decreto", "resolucion" o "dnu"). El codigo generaba dos claims
+con texto identico bajo topics distintos ("ley" y "boletin"), que
+`_dedupe()` no colapsaba porque su clave incluye topic y metric.
+
+Fix en `verificador/extractor.py`: `is_boletin_claim` solo genera un claim
+si la oracion no matcheo ya como claim de ley — se prioriza la
+clasificacion mas especifica. Un Decreto/Resolucion sin mencion de ley
+en la misma oracion sigue clasificando como `boletin` sin cambios. Tests
+de regresion agregados en `tests/test_validators.py`.
+
 ## 2026-08-18 (cont.) — Corrige sin_dato_tipo=sin_fuente_integrada en verificados
 
 Corrige el bug de etiquetado senalado en el primer lote de revision humana
