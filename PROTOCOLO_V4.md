@@ -78,6 +78,57 @@ desvíos no documentados):
     riesgo — normas, boletín oficial, datos personales — cuando la fuente no
     alcanza a demostrar el claim completo.
 
+## 2 bis. Decisión 2026-08-18: la revisión humana corrige la tasa publicada
+
+**Decidido**, a mitad de ventana, con nota visible: los veredictos humanos
+cargados en `data/human_reviews.jsonl` a partir de ahora corrigen el
+`veredicto_v2` en la base Postgres (`ia_evidencia`), que es lo que la Serie
+V1/V2 ya usaba como capa de recomputo. No se toca el dato duro (texto del
+modelo, claim extraído) ni el `verdict` original (V1): se agrega la capa V2
+encima, igual que ya hacía el mecanismo existente para la Serie V1.
+
+**Mecanismo usado — ya existía, no se construyó de cero:**
+`scripts/human_review_claims.py` + la función Postgres
+`iae_apply_human_review()`, que ya tenían este propósito pero apuntaban a un
+flujo distinto (CSV + `claim_id` de Postgres). Lo que se agregó hoy fue el
+puente entre `data/human_reviews.jsonl` (el formato que usa la bandeja
+`/revision-humana` de la app, con `report_id` + `claim_key` +
+`veredicto_humano`) y ese mecanismo, matcheando por
+`(report_id, model_name, claim_text)` en vez de por `claim_id`, porque
+`iae_model_claims` no guarda un indice de posicion.
+
+**Regla de mapeo `veredicto_humano` → `veredicto_v2`:**
+
+| `veredicto_humano` | `veredicto_v2` | motivo |
+|---|---|---|
+| `evidencia` | `verificado` | el humano confirma que el claim es correcto |
+| `no_usar` (metacomentario/no es un claim) | `orientativo` | no es una afirmacion factual, se excluye de verificado/refutado |
+| `no_usar` (error factual) | `refutado` | el humano confirma que el dato es incorrecto |
+| `reformular` / `requiere_mas_fuente` | `sin_dato` | inconcluso, no se resuelve en ninguna direccion todavia |
+| `orientacion` | `orientativo` | no es un claim factual verificable |
+
+**Aplicado hoy:** 143 revisiones de los 6 lotes de esta sesion (report_id
+reales de reportes V4, 16-17/08), con resultado neto: 46 `sin_dato →
+verificado`, 64 `sin_dato → refutado`, 10 `verificado → refutado` (falsos
+positivos corregidos), 10 `verificado → sin_dato`, 3 `sin_dato →
+orientativo`, 2 `refutado → verificado`, 1 `refutado → sin_dato`.
+
+**Lo que falta, y por que no se hizo hoy:** `scripts/export_methodology_metrics.py`
+es especifico de la Serie V1 (`where r.created_at < '2026-08-04'`) — no
+toca V4 y no debia tocarlo. **No existe todavia un export de metricas
+equivalente para V4** que muestre `verified_claims_v2` corregido para la
+ventana 16-22/08. Construirlo es la pieza que falta para que estas 143
+correcciones sean visibles en un numero publicable, no solo consultable via
+`scripts/human_review_claims.py status`. Se deja para cuando cierre la
+ventana V4, junto con el criterio de deteccion (§3) y la cobertura del IPC
+(§6 bis, item 1).
+
+**Nota sobre las 178 revisiones previas al 15/08:** no se tocaron. Sus
+`report_id` no matchean contra la tabla `iae_model_claims` actual (68 de
+232 intentos de match fallaron antes de filtrar solo la sesion de hoy) —
+son de un corpus o momento distinto, fuera de alcance de esta correccion.
+Investigar esa discrepancia queda pendiente, sin prioridad asignada.
+
 ## 3. Criterio de detención
 
 **Sin fijar todavía.** El preregistro V3 (§8) paraba la serie si la precisión
@@ -134,8 +185,8 @@ ventana V4, para no tomarlas en caliente sobre datos ya corriendo:
    Pendiente: decidir si se amplia el alcance (¿hasta 2023? ¿hasta 2016?)
    y documentar el cambio como corresponde a una decision metodologica,
    no como un fix tecnico.
-2. **Si la revision humana corrige la tasa de verificabilidad publicada**
-   o queda como anotacion paralela (ver §2 de este documento).
+2. ~~Si la revision humana corrige la tasa de verificabilidad publicada~~
+   **Decidido el 2026-08-18: si, corrige.** Ver §2 bis mas abajo.
 3. **Criterio de detencion para V4**, equivalente al 0.80 de precision de
    extractor que regia la Serie V3 (§3 de este documento, sin fijar
    todavia).
