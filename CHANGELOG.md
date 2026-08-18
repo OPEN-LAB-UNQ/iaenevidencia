@@ -26,6 +26,40 @@ Fix: los keywords de una sola palabra ("iva", "arca", "afip", "cuit",
 en vez de substring plano. Las frases con espacio no cambian. Tests de
 regresion agregados.
 
+## 2026-08-18 (cont.) — Corrige el gap de InfolegValidator que motivo el cierre de V4
+
+Cierra el pendiente que quedo explicito al detener V4: `InfolegValidator`
+confirmaba un claim normativo por coincidencia del numero de ley
+unicamente, sin comprobar si la fecha de sancion que el claim afirmaba
+coincidia con el registro cargado. Asi salio `verificado` el claim
+"La Ley 25.326 fue sancionada en octubre de 1999" (fecha real: octubre de
+2000), uno de los casos que llevo la tasa de reversion al 7,19%.
+
+Causa tecnica adicional encontrada al investigar: `_period_in_text()` del
+extractor, usado para poblar `claim.period`, solo reconoce anios `20xx` —
+esta pensado para series economicas recientes (IPC, EPH). La fecha de
+sancion de una ley de los 90 (como la propia Ley 25.326, o la Ley 20.744
+de 1974) ni siquiera llegaba a `claim.period`, asi que el validador nunca
+tenia la oportunidad de compararla.
+
+Fix en `verificador/validators/official_sources.py`: se agrega un parser
+de fecha propio de `InfolegValidator` (`_sanction_date_in_text`), separado
+del mecanismo general de periodo, que acepta cualquier anio de 4 digitos
+razonable y se ancla a la palabra "sancion" para no confundir la fecha de
+sancion con la de vigencia, promulgacion o reglamentacion mencionadas en
+la misma oracion. Si el claim afirma una fecha de sancion que no coincide
+con el catalogo (anio, y mes cuando ambos estan disponibles), el veredicto
+pasa a `refutado` en vez de `verificado`. Sin fecha de sancion afirmada, el
+comportamiento no cambia respecto de antes del fix.
+
+5 tests de regresion en `tests/test_infoleg_validator.py`, incluido el
+caso exacto que motivo el cierre. 256/256 tests en verde, servicio
+reiniciado con el fix aplicado.
+
+**Este fix no reabre V4.** La ventana sigue cerrada (ver entrada anterior);
+esto corrige la causa identificada para que una fase futura no arranque
+con el mismo gap. `verificador-alerts.timer` sigue deshabilitado.
+
 ## 2026-08-18 (cont.) — Se detiene V4: cierre de ventana en el dia 3 de 7
 
 Decision tomada: se detiene la serie V4 hoy, con la ventana a mitad de
