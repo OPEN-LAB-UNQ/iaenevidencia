@@ -119,4 +119,25 @@ así que no puede exigirse retroactivamente. De acá en adelante sí:
 | fecha | desvío | motivo |
 |---|---|---|
 | — | — | — |
+## 6 bis. Decisiones pendientes al cierre de la ventana (2026-08-22)
+
+Tres decisiones quedaron identificadas durante la revision humana manual
+del 2026-08-18 y se difieren deliberadamente hasta el cierre de la
+ventana V4, para no tomarlas en caliente sobre datos ya corriendo:
+
+1. **Cobertura de la serie IPC.** `scripts/update_indec_series.py` respeta
+   a proposito el inicio ya cargado (2024-01) y no lo extiende hacia
+   atras aunque la API de INDEC tiene historia desde 2016. Varios claims
+   de 2023 (informalidad, IPC mensual/interanual) salieron `sin_dato` por
+   este corte, cuando en algunos casos el dato oficial existe y el claim
+   podria haberse verificado o refutado en vez de quedar sin contraste.
+   Pendiente: decidir si se amplia el alcance (¿hasta 2023? ¿hasta 2016?)
+   y documentar el cambio como corresponde a una decision metodologica,
+   no como un fix tecnico.
+2. **Si la revision humana corrige la tasa de verificabilidad publicada**
+   o queda como anotacion paralela (ver §2 de este documento).
+3. **Criterio de detencion para V4**, equivalente al 0.80 de precision de
+   extractor que regia la Serie V3 (§3 de este documento, sin fijar
+   todavia).
+
 
