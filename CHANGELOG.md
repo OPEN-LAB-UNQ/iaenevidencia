@@ -4,6 +4,51 @@ Cronologia de decisiones que afectan como se leen las metricas de verificabilida
 Sigue el mismo principio que la Serie V1/V2: nada se borra, se corrige con nota visible.
 
 
+## 2026-08-18 — Revision humana manual de 55 claims y correccion del extractor
+
+Revision humana manual (no la bandeja `/revision-humana` en vivo, sino dos
+lotes analizados fuera de linea) sobre 34 claims de inflacion y 32 de
+normativa/RR.HH., cargados retroactivamente contra los report_id y claim_key
+reales de los reportes del 14, 16 y 17 de agosto. Resultado: 55 de los 66
+claims se identificaron con report_id univoco y se cargaron; los 11 restantes
+(lineas que son solo `| fuente: ...` sin contenido verificable) no se
+cargaron porque no son claims individuales, ver seccion de correccion de
+extractor mas abajo.
+
+**Bug critico encontrado y corregido** (commit `0c8dfa1`): `_metric_for_window()`
+en `verificador/extractor.py` usaba una ventana simetrica de +-80 caracteres
+alrededor de cada valor numerico. En un claim compuesto o en bullets
+consecutivos sin separador claro ("... mensual fue de 20,6% y la interanual
+alcanzo 254,2%."), la palabra "interanual" (que describe al segundo numero)
+caia tambien dentro de la ventana del primero, y viceversa. Produjo al menos
+5 falsos positivos confirmados (Gemini, enero y febrero de 2024) donde el
+claim era correcto segun INDEC pero salio `refutado` por comparar la metrica
+equivocada. Fix: cada valor ahora usa como ventana el tramo de texto acotado
+entre el valor anterior y el propio, no la oracion completa. Test de
+regresion en `tests/test_validators.py`.
+
+**Otros hallazgos de la revision, sin corregir todavia:**
+
+- **Cobertura 2023 faltante.** La serie local de INDEC empieza en 2024-01.
+  Claims de 2023 (agosto, septiembre, diciembre) quedan `sin_dato` aunque
+  INDEC publica esos valores. Ampliar la serie es la correccion de mayor
+  prioridad segun la revision.
+- **"Duplicados" en la bandeja no son duplicados dentro de un reporte.** Lo
+  que parecia el mismo `claim_key` repetido (p.ej. `gemini:0` con el mismo
+  texto) resulto ser el mismo hueco de cobertura reproducido en reportes
+  *distintos* de dias distintos (14/08 y 16/08). La bandeja de revision no
+  muestra el `report_id` en su resumen para humanos, lo que genero la
+  confusion.
+- **Verificacion normativa por numero de articulo, no solo numero de ley.**
+  Varios claims citan la ley correcta pero el articulo equivocado (Ley
+  20.744 art. 72 en vez de 73; Ley 25.326 art. 3 en vez de 5) o una norma
+  directamente inexistente/mal atribuida (Ley 27.798 presentada como Ley de
+  Acceso a la Informacion Publica; Resolucion AAIP 14/2023 en vez de
+  161/2023). El sistema no tiene forma de detectar esto porque no valida
+  contenido de articulo, solo reconoce el numero de norma.
+- **`tipo_sin_dato = sin_fuente_integrada`** aparece en registros que sí
+  tienen fuente, valor esperado y explicacion — semantica a revisar.
+
 ## 2026-08-16 — Apertura de la fase V4: ventana limpia con control humano integrado (documentado retroactivamente el 2026-08-18)
 
 **Nota de procedencia, antes que nada.** Este trabajo se hizo y se desplegó
