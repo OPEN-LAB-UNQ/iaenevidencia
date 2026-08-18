@@ -4630,6 +4630,9 @@ def create_app() -> Flask:
             for claim_index, claim in enumerate(item.get("claims") or []):
                 verdict = claim.get("verdict") or "sin_dato"
                 pill = "ok" if verdict == "verificado" else "bad" if verdict == "refutado" else "warn"
+                verdict_label = verdict
+                if verdict == "verificado" and "coincidencia_dentro_tolerancia" in (claim.get("diagnostic_tags") or []):
+                    verdict_label = "verificado (aprox.)"
                 confidence = f"{round(float(claim.get('confidence') or 0) * 100)}%"
                 claim_key = f"{model_name}:{claim_index}"
                 saved_review = human_reviews.get(claim_key) or {}
@@ -4664,7 +4667,7 @@ def create_app() -> Flask:
                     f"<td>{escape(str(claim.get('claim') or '')[:180])}</td>"
                     f"<td>{escape(display_claim_value(claim))}</td>"
                     f"<td>{escape(display_expected_value(claim))}</td>"
-                    f"<td><span class='pill {pill}'>{escape(verdict)}</span></td>"
+                    f"<td><span class='pill {pill}'>{escape(verdict_label)}</span></td>"
                     f"<td>{escape(claim.get('source') or 'sin fuente')}<br><span class='model-meta'>{escape(confidence)} · {escape(claim.get('explanation') or '')}</span></td>"
                     f"<td>{review_html}</td>"
                     "</tr>"

@@ -121,6 +121,22 @@ def test_extractor_boletin_sin_mencion_de_ley_sigue_funcionando():
     assert len(claims) == 1
     assert claims[0].topic == "boletin"
 
+
+def test_verificado_exacto_lleva_tag_de_coincidencia_exacta():
+    result = IndecInflationValidator().validate(_claim("2024-05", 4.2))
+    assert result.verdict == "verificado"
+    assert "coincidencia_exacta" in result.diagnostic_tags
+    assert "coincidencia_dentro_tolerancia" not in result.diagnostic_tags
+
+
+def test_verificado_aproximado_lleva_tag_de_coincidencia_dentro_tolerancia():
+    # INDEC para 2024-05 es 4.2; 4.3 esta dentro de la tolerancia por defecto
+    # (0.15) pero no coincide exacto.
+    result = IndecInflationValidator().validate(_claim("2024-05", 4.3))
+    assert result.verdict == "verificado"
+    assert "coincidencia_dentro_tolerancia" in result.diagnostic_tags
+    assert "coincidencia_exacta" not in result.diagnostic_tags
+
 from verificador.extractor import ClaimExtractor
 from verificador.validators.eph import IndecEphLaborValidator
 

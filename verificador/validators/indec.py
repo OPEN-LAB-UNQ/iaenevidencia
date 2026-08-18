@@ -86,6 +86,7 @@ class IndecInflationValidator:
             verdict = "verificado"
             explanation = f"Coincide con INDEC para {claim.period}: {expected}%."
             tags = ["indicador_periodo_valor_equivalentes"]
+            tags.append("coincidencia_exacta" if delta == 0 else "coincidencia_dentro_tolerancia")
             priority = 0
         else:
             verdict = "refutado"

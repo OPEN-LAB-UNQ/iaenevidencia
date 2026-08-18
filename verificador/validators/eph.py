@@ -158,6 +158,8 @@ class IndecEphLaborValidator:
         expected = EPH_LABOR_MARKET[claim.metric][claim.period]
         diff = abs(float(claim.value) - expected)
         if diff <= self.tolerance:
+            tags = ["indicador_periodo_valor_equivalentes"]
+            tags.append("coincidencia_exacta" if diff == 0 else "coincidencia_dentro_tolerancia")
             return ValidationResult(
                 verdict="verificado",
                 explanation=(
@@ -171,7 +173,7 @@ class IndecEphLaborValidator:
                 tolerance=self.tolerance,
                 confidence=0.95,
                 source_type="verificado-contra-fuente",
-                diagnostic_tags=["indicador_periodo_valor_equivalentes"],
+                diagnostic_tags=tags,
                 review_priority=40 if claim.metric == "tasa_informalidad" else 0,
             )
 
