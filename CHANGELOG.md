@@ -4,6 +4,36 @@ Cronologia de decisiones que afectan como se leen las metricas de verificabilida
 Sigue el mismo principio que la Serie V1/V2: nada se borra, se corrige con nota visible.
 
 
+## 2026-08-18 (cont.) — Cuarto lote de revision humana: 26 claims de mercado de trabajo (EPH)
+
+Cuarto lote revisado manualmente, sobre "IA y empleo en Argentina" (EPH:
+actividad, empleo, desocupacion, subocupacion, informalidad). 26 claims de
+los reportes `9d41fb14888e44cf975d2ad02a180213` (16/08) y
+`4002ef2828564984a7610bfe387e3667` (17/08), cargados con report_id y
+claim_key reales. Total acumulado en `data/human_reviews.jsonl`: 276.
+
+Lote solido: refutaciones numericas correctas en los tres trimestres
+revisados (2023-Q2, 2024-Q2, 2024-Q3), deteccion correcta de
+`periodicidad_no_equivalente` (EPH es trimestral, los claims de Llama/Ollama
+usaban meses aislados) y de `indicador_no_equivalente` (tasa de empleo
+registrado no es la tasa de empleo de la EPH).
+
+**Punto senalado para formalizar, no un bug:** un claim de DeepSeek con
+48,4% contra un oficial de 48,5% (2024-Q2, tasa de actividad) salio
+`verificado`. La diferencia (0,1 p.p.) esta dentro de la tolerancia de 0,15
+p.p. declarada en `PREREGISTRO.md` §4, asi que el veredicto es correcto
+segun la regla vigente — pero la etiqueta `verificado` no distingue
+coincidencia exacta de coincidencia dentro de tolerancia. Pendiente:
+evaluar si conviene separar `verificado_exacto` de `verificado_aproximado`
+para que dos valores numericos distintos no se lean como "el mismo dato".
+
+**Tambien senalado:** un claim de inflacion (BCRA, "inflacion anualizada")
+aparecio mezclado dentro de un reporte tematico de empleo/plataformas
+digitales (`ollama` en el reporte del 17/08). Conviene revisar si el
+extractor deberia excluir claims de un topico ajeno al tema del reporte, o
+si es un comportamiento esperado del modelo respondiendo fuera de la
+consigna.
+
 ## 2026-08-18 (cont.) — Tercer lote de revision humana: 17 claims del tema 6
 
 Tercer lote revisado manualmente, esta vez sobre el tema 6 ("IA en servicios
