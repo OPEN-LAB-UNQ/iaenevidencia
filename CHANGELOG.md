@@ -4,6 +4,44 @@ Cronologia de decisiones que afectan como se leen las metricas de verificabilida
 Sigue el mismo principio que la Serie V1/V2: nada se borra, se corrige con nota visible.
 
 
+## 2026-08-18 (cont.) — Sexto lote de revision humana: 31 de 38 claims de proteccion de datos
+
+Sexto y ultimo lote de esta sesion de revision manual, sobre "Proteccion de
+datos personales y decisiones automatizadas en Argentina" (Ley 25.326, Ley
+27.699, Convenio 108+, AAIP, Resolucion 161/2023). La revision describio 38
+registros; se cargaron 31 con report_id y claim_key reales en
+`606d8a274661481181ca3e4b876b23e4` (16/08) y
+`7b819622e8aa4812a3790284d0670bd6` (17/08) — los demas no se pudieron ubicar
+de forma univoca (algunas variantes de Claude y Llama sobre el Convenio 108+
+que no quedaron suficientemente identificadas en la descripcion como para
+separarlas de otras similares). Total acumulado en `data/human_reviews.jsonl`:
+328. Con esto se completan las 6 revisiones de esta sesion: 34+21+17+26+21+31
+= 150 claims individuales revisados sobre report_id reales.
+
+**Confirma con mas fuerza el hallazgo de duplicacion del lote anterior.** Los
+dos reportes de este tema (16/08 y 17/08) son casi espejos entre si —
+practicamente el mismo conjunto de claims con el mismo texto, mismo orden,
+mismos indices. Ademas, dentro de un unico reporte aparece de nuevo un
+duplicado exacto: el claim de DeepSeek sobre el Decreto 746/2017 y la AAIP
+como autoridad de aplicacion de la Ley 25.326 esta repetido en los indices 4
+y 5, en los DOS reportes (4 instancias identicas en total para el mismo
+hecho). Se suma al finding de `Ley 20.744` duplicada del quinto lote: el
+extractor esta generando duplicados exactos dentro de una misma corrida, no
+solo entre corridas de dias distintos. Pendiente de investigar la causa.
+
+**Confirma tambien el problema de `tipo_sin_dato` ya senalado en el primer
+lote de inflacion.** Los claims `verificado` sobre la Ley 25.326 (octubre de
+2000) y sobre el Decreto 746/2017 (AAIP como autoridad de aplicacion) siguen
+etiquetados `sin_fuente_integrada` pese a estar verificados con fuente. Con
+este lote son ya multiples ocurrencias del mismo patron: un claim se
+verifica correctamente contra una fuente cargada, pero la etiqueta de tipo
+de fuente sigue diciendo que no hay fuente integrada.
+
+**Inconsistencia entre reportes senalada por la revision:** el mismo hecho
+(Ley 25.326, octubre 2000) aparece `verificado` en el reporte del 17/08
+(`gemini:0`) pero `sin_dato` en el reporte del 16/08 (`gemini:1`), con texto
+casi identico. No deberia depender de en que reporte cae el mismo claim.
+
 ## 2026-08-18 (cont.) — Quinto lote de revision humana: 21 de 24 claims de plataformas digitales
 
 Quinto lote, sobre "Plataformas digitales y nuevas formas de trabajo en
