@@ -14,6 +14,16 @@ Todo lo que sigue debajo es el protocolo tal como se fue escribiendo
 mientras V4 corria — se conserva sin editar, como corresponde a este
 proyecto, con esta nota de cierre agregada arriba.
 
+**Decision final sobre V4 (2026-08-18, con el usuario, despues de corregir
+el gap de InfolegValidator):** V4 queda cerrada tal como esta, no se
+reactiva el timer para sumarle mas dias. Motivo: V4 ya se preregistro a
+mitad de camino y corrio dos dias y medio con un gap real sin corregir;
+extenderla ahora, aunque sea con el codigo ya arreglado, repetiria el
+mismo patron de cambiar alcance o reglas sobre una serie en curso en vez
+de fijarlo antes de empezar. V4 queda como segundo registro de
+calibracion, igual que V3. La proxima fase (V5) se preregistra completa
+antes de la primera corrida — ver `PREREGISTRO_V5.md`.
+
 ---
 
 # Protocolo V4 — no es un preregistro
