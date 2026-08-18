@@ -4,6 +4,29 @@ Cronologia de decisiones que afectan como se leen las metricas de verificabilida
 Sigue el mismo principio que la Serie V1/V2: nada se borra, se corrige con nota visible.
 
 
+## 2026-08-18 (cont.) — Investigada la inconsistencia de verdict entre reportes: no es un bug
+
+Cierra el ultimo pendiente senalado en el sexto lote de revision humana:
+por que el mismo hecho (Ley 25.326, sancionada octubre de 2000) salia
+`verificado` en un reporte y `sin_dato` en otro con texto "casi identico".
+
+Investigado en `verificador/validators/official_sources.py`,
+`InfolegValidator._requires_normative_content_review()`. Los dos textos
+NO son equivalentes: uno dice solo "fue sancionada en octubre de 2000"
+(identidad, verificable contra el catalogo); el otro agrega "que regula el
+tratamiento de datos en archivos, registros o bancos de datos publicos y
+privados" antes de la fecha — un claim de CONTENIDO ademas de identidad,
+que el catalogo local no puede confirmar solo por tener registrada la
+identidad de la norma. La palabra "regula" esta deliberadamente en la
+lista de `content_terms` que dispara la revision humana obligatoria: es
+el mismo mecanismo que motivo el elogio explicito de la revision al
+sistema en el segundo y sexto lote ("una coincidencia de numero de ley no
+basta para verificar todo el contenido").
+
+Confirmado con un test directo reproduciendo ambos textos exactos: el
+comportamiento es correcto y consistente con el diseño, no un bug. No se
+aplica ningun cambio de codigo.
+
 ## 2026-08-18 (cont.) — Distingue verificado exacto de verificado dentro de tolerancia
 
 Implementa el pedido del cuarto lote de revision humana (mercado de
