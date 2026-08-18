@@ -26,6 +26,28 @@ Fix: los keywords de una sola palabra ("iva", "arca", "afip", "cuit",
 en vez de substring plano. Las frases con espacio no cambian. Tests de
 regresion agregados.
 
+## 2026-08-18 (cont.) — Actualiza el codigo de la app para que V5 sea la ventana activa
+
+Ultimo paso antes de reactivar el timer. `PREREGISTRO_V5.md` ya declaraba
+una fase nueva, pero el codigo de `verificador/web.py` seguia teniendo
+16/08/2026 hardcodeado como inicio de "la" ventana activa y devolvia
+`"V4-control-humano-integrado"` para cualquier fecha desde esa fecha en
+adelante. Reactivar el timer sin este cambio habria generado reportes de
+hoy en adelante seguidos etiquetando internamente como V4 — la misma
+desalineacion entre lo declarado y lo que corre que motivo el cierre de
+V4, esta vez al reves (documento nuevo, codigo viejo).
+
+Se actualizan las constantes de ventana (`v5_started_at` = 18/08/2026,
+`serie10_end` = 24/08/2026), se agrega una rama historica explicita en
+`active_method_version()` para el periodo de V4 (`"V4-cerrada-dia3"`, en
+vez de que cualquier fecha posterior al 16/08 cayera en la rama de la
+ventana activa), y se reemplazan los textos de interfaz hardcodeados
+("Ventana V4 limpia", eyebrows y kickers con "V4") por sus equivalentes
+V5 en todas las vistas publicas.
+
+Verificado en vivo contra `/serie10`: la pagina ya muestra "Ventana V5".
+256/256 tests, servicio reiniciado.
+
 ## 2026-08-18 (cont.) — Amplia la cobertura de IPC a 2017-2026, para V5
 
 Resuelve la decision que quedo diferida al abrir V4 (ver entrada
