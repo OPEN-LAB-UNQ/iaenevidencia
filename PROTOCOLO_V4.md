@@ -162,14 +162,33 @@ sobre 53 claims con verdict definitivo revisados = 1,9%. Por debajo del
 umbral.
 
 **Recalculado el 2026-08-18 tras el septimo lote (verificacion asistida
-por IA):** 3 reversiones sobre 60 claims con verdict definitivo = **5,0%
-exacto** — en el umbral, no por encima. Las tres reversiones son el mismo
-bug de cruce mensual/interanual ya corregido en codigo (commit `0c8dfa1`),
-no casos nuevos sin explicar. Decision: no se detiene la serie, porque la
-causa de las tres reversiones ya esta identificada y corregida — pero se
-deja nota explicita de que el numero esta exactamente en el limite fijado,
-sin margen, y que amerita seguir de cerca los proximos lotes en vez de
-asumir que el margen es comodo.
+por IA):** 3 reversiones sobre 60 claims con verdict definitivo = 5,0%
+exacto — en el umbral, no por encima todavia.
+
+**Recalculado de nuevo el 2026-08-18 tras la supervision completa de V4**
+(los 235 claims que faltaban, sobre 432 claims con revision humana en
+total): **11 reversiones sobre 153 claims con verdict definitivo = 7,19%,
+por encima del umbral del 5%.**
+
+**LA REGLA DE DETENCION QUEDA ACTIVADA.** Este documento establece que si
+la tasa supera el 5% "la serie V4 se detiene y se investiga la causa antes
+de seguir acumulando dias". Con el dato de hoy, esa condicion se cumple.
+
+De las 11 reversiones: 7 son el mismo bug de cruce mensual/interanual ya
+identificado y corregido en codigo (commit `0c8dfa1`) — casos con causa
+conocida. Las otras 4 (`verificado -> refutado`) son casos nuevos que la
+supervision completa encontro: fechas de sancion de leyes citadas mal
+(Ley 25.326, Ley 27.699) y un articulo de la LCT equivocado, confirmados
+como errores reales por busqueda externa, no fallas del propio
+verificador.
+
+**Decision pendiente, explicitamente no resuelta en este documento:** si
+detener la serie V4 ahora (dia 3 de 7, con dos dias de datos ya generados
+bajo un codigo que en el momento de correr tenia el bug mensual/interanual
+activo) o continuar con el motivo de que las causas ya estan identificadas
+y en su mayoria corregidas. El criterio se escribio para que activarse
+significara algo — evitar la decision porque incomoda seria vaciarlo de
+sentido.
 
 Este numero se recalcula cada vez que se cargue un nuevo lote de revision
 humana; ver `data/human_reviews.jsonl` y `scripts/human_review_claims.py
