@@ -4,6 +4,35 @@ Cronologia de decisiones que afectan como se leen las metricas de verificabilida
 Sigue el mismo principio que la Serie V1/V2: nada se borra, se corrige con nota visible.
 
 
+## 2026-08-18 (cont.) — Quinto lote de revision humana: 21 de 24 claims de plataformas digitales
+
+Quinto lote, sobre "Plataformas digitales y nuevas formas de trabajo en
+Argentina" (informalidad, LCT, monotributo, fallos judiciales). La revision
+describio 24 registros; se identificaron y cargaron 21 con report_id y
+claim_key reales en `efdfb5d050ce4db7bcb2913c3c645bd7` (16/08) y
+`189f0707a3b04872b771413e928c5fc1` (17/08). Los 3 restantes no se pudieron
+ubicar de forma univoca por busqueda de texto y no se cargaron para no
+adivinar procedencia. Total acumulado en `data/human_reviews.jsonl`: 297.
+
+**Hallazgo nuevo: duplicado del extractor dentro del mismo reporte.** El
+claim de DeepSeek sobre la Ley de Contrato de Trabajo N° 20.744 aparece dos
+veces, en los indices 2 y 3 del mismo reporte, con texto identico
+caracter por caracter. A diferencia de los "duplicados" del segundo lote
+(que resultaron ser el mismo claim en reportes de dias distintos), este es
+un duplicado real dentro de una sola corrida — pendiente de investigar en
+el extractor.
+
+**Problema de enrutamiento de fuente identificado:** un claim de DeepSeek
+sobre desocupacion (7,6%, 2024-Q2, dato correcto) fue derivado a
+ARCA/AFIP en vez de INDEC/EPH. El dato es correcto pero la clasificacion de
+que fuente lo respalda es la equivocada — problema de enrutamiento
+semantico, no del valor numerico.
+
+**Confirmacion positiva:** el claim de ChatGPT sobre 35,5% de informalidad
+(asalariados sin descuento jubilatorio, 2023-Q1) es numericamente correcto,
+pero el sistema no lo equipara automaticamente con "empleo informal" en
+sentido amplio — indicador_no_equivalente funcionando como debe.
+
 ## 2026-08-18 (cont.) — Cuarto lote de revision humana: 26 claims de mercado de trabajo (EPH)
 
 Cuarto lote revisado manualmente, sobre "IA y empleo en Argentina" (EPH:
