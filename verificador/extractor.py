@@ -156,7 +156,12 @@ Texto:
                         metric="monetaria",
                     )
                 )
-            if is_boletin_claim:
+            if is_boletin_claim and not is_law_claim:
+                # Si la oracion ya se clasifico como claim de ley (ej: "Ley X ...
+                # conforme al Decreto Y"), no se genera ademas un claim de
+                # boletin con el mismo texto: producia dos claims identicos
+                # con topic distinto para una sola afirmacion (bug encontrado
+                # en revision humana manual, 2026-08-18).
                 claims.append(
                     Claim(
                         text=sentence.strip(),

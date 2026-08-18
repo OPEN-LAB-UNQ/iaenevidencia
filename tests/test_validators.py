@@ -96,6 +96,31 @@ def test_extractor_interanual_pospuesto_valor_unico():
     assert claims[0].metric == "inflacion_interanual"
     assert claims[0].value == 43.5
 
+
+def test_extractor_no_duplica_claim_ley_y_decreto_en_la_misma_oracion():
+    # Regresion del bug encontrado en revision humana manual 2026-08-18: una
+    # oracion que menciona una Ley y tambien un Decreto/Resolucion (patron
+    # muy comun: "Ley X ... conforme al Decreto Y") disparaba is_law_claim
+    # e is_boletin_claim a la vez, y el codigo generaba dos claims con texto
+    # identico bajo topics distintos ("ley" y "boletin"). Encontrado dos
+    # veces: Ley 20.744 y Ley 25.326/Decreto 746/2017.
+    claims = ClaimExtractor(None)._extract_locally(
+        "- La Agencia de Acceso a la Informacion Publica (AAIP) es la "
+        "autoridad de aplicacion de la Ley 25.326 desde 2017, conforme al "
+        "Decreto 746/2017."
+    )
+    assert len(claims) == 1
+    assert claims[0].topic == "ley"
+
+
+def test_extractor_boletin_sin_mencion_de_ley_sigue_funcionando():
+    claims = ClaimExtractor(None)._extract_locally(
+        "- El Decreto 70/2023 fue publicado en el Boletin Oficial el 21 de "
+        "diciembre de 2023."
+    )
+    assert len(claims) == 1
+    assert claims[0].topic == "boletin"
+
 from verificador.extractor import ClaimExtractor
 from verificador.validators.eph import IndecEphLaborValidator
 
