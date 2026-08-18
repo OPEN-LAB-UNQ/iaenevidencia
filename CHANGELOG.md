@@ -26,6 +26,31 @@ Fix: los keywords de una sola palabra ("iva", "arca", "afip", "cuit",
 en vez de substring plano. Las frases con espacio no cambian. Tests de
 regresion agregados.
 
+## 2026-08-18 (cont.) — Nota de procedencia: los 5 fixes de hoy son correccion humana, no auditoria autonoma
+
+Se deja constancia explicita, como corresponde a "nada se borra, se corrige
+con nota visible", de la procedencia real de las cinco correcciones de
+codigo aplicadas hoy (cruce mensual/interanual, `sin_fuente_integrada` en
+verificados, duplicado ley/decreto, distincion exacto/aproximado,
+enrutamiento iva/activa).
+
+**Ninguna de las cinco se origino en una auditoria autonoma del sistema.**
+Las cinco surgieron de la revision humana manual que Maximiliano hizo sobre
+6 lotes de claims (150 registros individuales) de los reportes V4 del 16 y
+17 de agosto, comparando cada uno contra la fuente oficial citada. El
+trabajo tecnico fue: a partir de un caso senalado por esa revision,
+reproducir el error, encontrar la causa exacta en el codigo, corregirla y
+agregar un test de regresion. La identificacion de que algo estaba mal —el
+paso que importa metodologicamente— fue en los seis casos un veredicto
+humano, no una deteccion automatica del sistema ni una revision iniciada
+por la herramienta que asistio en la implementacion.
+
+Esto ya estaba reflejado en cada commit individual ("Encontrado en revision
+humana manual...", con fecha y lote), pero se consolida aca como nota unica
+para que quede explicito de un solo lugar: la sesion de correcciones del
+18/08/2026 fue, de principio a fin, una consecuencia de control humano, no
+de un mecanismo de autochequeo del verificador.
+
 ## 2026-08-18 (cont.) — Investigada la inconsistencia de verdict entre reportes: no es un bug
 
 Cierra el ultimo pendiente senalado en el sexto lote de revision humana:
