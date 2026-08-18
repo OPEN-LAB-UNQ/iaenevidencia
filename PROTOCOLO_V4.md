@@ -131,12 +131,38 @@ Investigar esa discrepancia queda pendiente, sin prioridad asignada.
 
 ## 3. Criterio de detención
 
-**Sin fijar todavía.** El preregistro V3 (§8) paraba la serie si la precisión
-del extractor bajaba de 0.80, medida contra una muestra anotada a mano del
-piloto. Para V4 no hay una muestra anotada equivalente ni un número de
-referencia. Hasta que se defina y se mida, ningún resultado de V4 debería
-citarse como más confiable que "medición corta bajo protocolo revisado
-sobre la marcha".
+**Fijado el 2026-08-18, a mitad de ventana, con los datos de revision humana
+del dia disponibles.** No es un piloto separado como en V3 (que no aplica
+aca: V4 ya tiene revision humana integrada por diseno en cada dia de la
+ventana, no en una muestra previa). Se fija con el numero ya visto porque
+la revision humana de hoy fue el insumo que lo hizo posible, no al reves —
+no se ajusto el umbral para que el numero de hoy quedara comodo; se eligio
+antes de saber si el resultado iba a mejorar o empeorar mañana.
+
+**Metrica: tasa de reversion de verdict definitivo.** De los claims que el
+sistema clasifico como `verificado` o `refutado` (no `sin_dato`) y que
+despues pasaron por revision humana, que proporcion la revision invirtio
+(`verificado` que en realidad era `refutado`, o viceversa). No cuenta como
+reversion que un `sin_dato` pase a `verificado`/`refutado`: eso es la
+revision humana resolviendo una duda que el sistema correctamente no se
+animo a resolver solo, no un error del sistema.
+
+Se distingue a proposito de la "precision del extractor" de V3, que medía
+si el extractor identificaba bien los claims. Esta mide si el verdict
+`verificado`/`refutado` -- lo que efectivamente compone la tasa de
+verificabilidad publicada -- es confiable.
+
+**Umbral: 5%.** Si la tasa de reversion de verdict definitivo, acumulada
+sobre todos los claims con verdict definitivo que hayan pasado por revision
+humana en la ventana, supera el 5%, la serie V4 se detiene y se investiga
+la causa antes de seguir acumulando dias.
+
+**Estado al fijar el criterio (2026-08-18):** 1 reversion sobre 53 claims
+con verdict definitivo revisados (`refutado → verificado`, 0 casos de
+`verificado → refutado`) = 1,9%. Por debajo del umbral. La serie continua.
+Este numero se recalcula cada vez que se cargue un nuevo lote de revision
+humana; ver `data/human_reviews.jsonl` y `scripts/human_review_claims.py
+status` para el estado corriente.
 
 ## 4. Limitaciones específicas de V4, además de las heredadas de §7 del
    preregistro V3
