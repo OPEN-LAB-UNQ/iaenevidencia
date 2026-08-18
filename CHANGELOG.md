@@ -4,6 +4,21 @@ Cronologia de decisiones que afectan como se leen las metricas de verificabilida
 Sigue el mismo principio que la Serie V1/V2: nada se borra, se corrige con nota visible.
 
 
+## 2026-08-18 (cont.) — Distingue verificado exacto de verificado dentro de tolerancia
+
+Implementa el pedido del cuarto lote de revision humana (mercado de
+trabajo): un claim con 48,4% contra un oficial de 48,5% salia
+`verificado` sin distinguir que la coincidencia es aproximada, dentro de
+la tolerancia de 0,15 p.p. de `PREREGISTRO.md` §4, no exacta.
+
+Fix no invasivo en `IndecInflationValidator` y `IndecEphLaborValidator`:
+se agrega el `diagnostic_tag` `coincidencia_exacta` o
+`coincidencia_dentro_tolerancia` segun corresponda. El `verdict` en si no
+cambia — no rompe agregados, conteos ni la Serie V1/V2/V3 ya publicadas.
+La UI del reporte (`/reportes/<id>`) muestra "verificado (aprox.)" en el
+pill cuando la coincidencia es dentro de tolerancia, en vez de
+"verificado" sin mas.
+
 ## 2026-08-18 (cont.) — Corrige duplicado del extractor: ley y decreto en la misma oracion
 
 Encuentra y corrige la causa raiz de los duplicados exactos senalados en
