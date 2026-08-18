@@ -4,6 +4,28 @@ Cronologia de decisiones que afectan como se leen las metricas de verificabilida
 Sigue el mismo principio que la Serie V1/V2: nada se borra, se corrige con nota visible.
 
 
+## 2026-08-18 (cont.) — Corrige enrutamiento de fuente: "iva" matcheaba dentro de "activa"
+
+Encuentra y corrige la causa del enrutamiento erroneo senalado en el
+quinto lote de revision humana: un claim de DeepSeek sobre desocupacion
+(7,6%, 2024-Q2, dato correcto) terminaba enrutado a ARCA/AFIP en vez de
+quedar sin clasificar o ir a INDEC/EPH.
+
+Causa: `_public_source_topic()` en `verificador/extractor.py` matcheaba
+todos sus keywords por substring plano (`keyword in lower`), incluidos
+los de una sola palabra. El fragmento "poblacion economicamente activa"
+contiene el keyword tributario "iva" como substring de "activa". El
+fragmento en cuestion tambien perdio su contexto original (mencionaba
+"EPH" e "INDEC" en la oracion anterior, separada por un punto y coma que
+`_sentences()` corta en dos) — mismo patron de fragmentacion por `;` que
+ya causo el duplicado ley/decreto de una entrada anterior de este mismo
+dia.
+
+Fix: los keywords de una sola palabra ("iva", "arca", "afip", "cuit",
+"auh", "srt", "oit", etc.) ahora usan limite de palabra (`_has_word()`)
+en vez de substring plano. Las frases con espacio no cambian. Tests de
+regresion agregados.
+
 ## 2026-08-18 (cont.) — Investigada la inconsistencia de verdict entre reportes: no es un bug
 
 Cierra el ultimo pendiente senalado en el sexto lote de revision humana:
