@@ -4,6 +4,23 @@ Cronologia de decisiones que afectan como se leen las metricas de verificabilida
 Sigue el mismo principio que la Serie V1/V2: nada se borra, se corrige con nota visible.
 
 
+## 2026-08-18 (cont.) — Corrige sin_dato_tipo=sin_fuente_integrada en verificados
+
+Corrige el bug de etiquetado senalado en el primer lote de revision humana
+(inflacion) y confirmado despues en el sexto lote (proteccion de datos):
+`classified_sin_dato_tipo()` se llamaba sin mirar el verdict, asi que un
+claim `verificado` o `refutado` por un validador quedaba con
+`sin_dato_tipo="sin_fuente_integrada"` (u otro valor de la clasificacion)
+pese a haber sido efectivamente contrastado contra una fuente. Fix en
+`verificador/web.py`: `sin_dato_tipo` ahora solo se calcula cuando
+`verdict == "sin_dato"`; para `verificado`/`refutado` queda `None`.
+
+Aplica desde ahora. Los reportes ya guardados en `data/reports/*.json`
+quedan como estan — no se reescriben retroactivamente, en linea con el
+principio de este changelog. Las correcciones puntuales sobre esos casos
+(Ley 25.326, Decreto 746/2017) quedan documentadas en
+`data/human_reviews.jsonl`.
+
 ## 2026-08-18 (cont.) — Sexto lote de revision humana: 31 de 38 claims de proteccion de datos
 
 Sexto y ultimo lote de esta sesion de revision manual, sobre "Proteccion de
