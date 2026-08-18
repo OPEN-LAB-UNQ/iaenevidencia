@@ -26,6 +26,30 @@ Fix: los keywords de una sola palabra ("iva", "arca", "afip", "cuit",
 en vez de substring plano. Las frases con espacio no cambian. Tests de
 regresion agregados.
 
+## 2026-08-18 (cont.) — Amplia la cobertura de IPC a 2017-2026, para V5
+
+Resuelve la decision que quedo diferida al abrir V4 (ver entrada
+"Investigada la inconsistencia..." y `PROTOCOLO_V4.md` §6 bis, item 1):
+si ampliar la serie local de IPC mas alla de 2024-01. Decidido con el
+usuario: ampliar al maximo que la API de INDEC permite calcular (el
+indice tiene base diciembre 2016; la primera variacion mensual posible es
+2017-01).
+
+115 periodos cargados (`scripts/update_indec_series.py --extend-start
+2016-01`), verificados contra los valores confirmados hoy por busqueda
+externa independiente: julio 2023 6,3% mensual / 113,4% interanual,
+agosto 2023 12,4% / 124,4%, septiembre 2023 12,7% / 138,3% — coinciden
+exactos con lo ya establecido en las revisiones de hoy.
+
+El script gana un flag `--extend-start` explicito: sin el, sigue
+respetando el inicio ya cargado por diseno (no se puede ampliar el
+alcance de la serie por accidente en una corrida de rutina de las 15:00).
+
+**No reabre V4.** La ventana sigue cerrada; esta ampliacion queda cargada
+en el sistema para cuando se abra la proxima fase, preregistrada desde el
+dia uno con esta cobertura ya declarada de antemano, no descubierta a
+mitad de camino como paso con IPC 2024-01 en V3/V4.
+
 ## 2026-08-18 (cont.) — Corrige el gap de InfolegValidator que motivo el cierre de V4
 
 Cierra el pendiente que quedo explicito al detener V4: `InfolegValidator`
