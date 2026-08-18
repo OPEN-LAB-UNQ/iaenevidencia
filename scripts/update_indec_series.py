@@ -75,6 +75,16 @@ def render(records: dict[str, tuple[float, float | None]], first: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--extend-start",
+        metavar="YYYY-MM",
+        help=(
+            "Amplia el alcance de la serie hacia atras hasta este periodo, en vez de "
+            "respetar el inicio ya cargado. Es una decision metodologica deliberada, no "
+            "un ajuste de rutina: documentar el motivo y la fecha en CHANGELOG.md / "
+            "PREREGISTRO.md al usarlo, igual que cualquier otro cambio de alcance."
+        ),
+    )
     args = parser.parse_args()
 
     source = TARGET.read_text(encoding="utf-8")
@@ -88,7 +98,7 @@ def main() -> int:
     if not current:
         print("No se encontro ningun InflationRecord en data_sources.py", file=sys.stderr)
         return 1
-    first = min(current)
+    first = args.extend_start if args.extend_start else min(current)
 
     records = build_records(fetch_index())
 

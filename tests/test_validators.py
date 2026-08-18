@@ -22,7 +22,9 @@ def test_refutado():
 
 
 def test_sin_dato_periodo_desconocido():
-    result = IndecInflationValidator().validate(_claim("2020-01", 4.2))
+    # 2016-06 es anterior al inicio computable de la serie (el indice base es
+    # dic-2016, la primera variacion mensual posible es 2017-01).
+    result = IndecInflationValidator().validate(_claim("2016-06", 4.2))
     assert result.verdict == "sin_dato"
     assert result.confidence == 0.0
 
