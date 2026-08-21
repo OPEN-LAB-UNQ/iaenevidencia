@@ -1,3 +1,7 @@
+## 2026-08-21 (cont.) — Aclara revisión humana asistida por IA
+
+La interfaz y el preregistro V6 explicitan que las marcas llamadas “humanas” corresponden a control humano asistido por IA: la IA ayuda a ordenar, resumir y sistematizar, pero la aprobación final queda bajo criterio humano. No cambia rutas, datos históricos ni claves técnicas (`human_review`); corrige la presentación metodológica visible.
+
 # Changelog metodologico y tecnico — IA en Evidencia
 
 Cronologia de decisiones que afectan como se leen las metricas de verificabilidad.

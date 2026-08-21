@@ -130,40 +130,39 @@ Sin cambios: `sin_encuadre`, `justicia_social`, `libertaria`,
   mas defectos no descubiertos — el criterio de deteccion (§8) es
   precisamente el mecanismo para seguir encontrandolos si aparecen,
   no una certificacion de que ya no hay ninguno.
-- **Revision humana con un solo revisor.** A diferencia del piloto de V3
-  (§8 del preregistro original, doble anotador), la revision humana de V4
+- **Revision humana asistida por IA con un solo revisor.** A diferencia del piloto de V3
+  (§8 del preregistro original, doble anotador), la revision humana asistida por IA de V4
   se hizo con un revisor humano y, en la supervision final, asistencia de
   IA bajo direccion y aprobacion humana explicita para cada carga. V6
   mantiene ese mismo esquema — un revisor humano, asistido por IA,
   registrado con distincion de procedencia en cada caso — no doble
   anotador independiente.
 
-## 8. Revision humana y criterio de detencion
+## 8. Revision humana asistida por IA y criterio de detencion
 
-**La revision humana es parte constitutiva del metodo desde el dia uno**,
+**La revision humana asistida por IA es parte constitutiva del metodo desde el dia uno**,
 no un agregado posterior como paso en V3/V4.
 
 - **Alcance diario:** todo claim con veredicto automatico `verificado` o
-  `refutado` de la corrida del dia pasa por revision humana (asistida por
-  IA cuando el volumen lo justifique, con aprobacion humana explicita
-  antes de cargar cualquier veredicto) dentro de las 48 horas de generado
-  el reporte. Los `sin_dato` se revisan por muestreo salvo que el volumen
+  `refutado` de la corrida del dia pasa por revision humana asistida por IA,
+  con aprobacion humana explicita antes de cargar cualquier veredicto, dentro
+  de las 48 horas de generado el reporte. Los `sin_dato` se revisan por muestreo salvo que el volumen
   total de la ventana permita cubrirlos todos, como paso en la supervision
   final de V4.
-- **La revision humana corrige la tasa de verificabilidad publicada**,
+- **La revision humana asistida por IA corrige la tasa de verificabilidad publicada**,
   mediante el mecanismo ya existente (`iae_apply_human_review`,
   `veredicto_v2`), conservando siempre el veredicto automatico original
   sin sobrescribirlo. Esto ya estaba decidido para V4 desde el
   2026-08-18; en V6 es preregistrado, no decidido a mitad de ventana.
 - **Criterio de detencion:** tasa de reversion de veredicto definitivo
-  (`verificado` <-> `refutado` invertido por revision humana) sobre el
+  (`verificado` <-> `refutado` invertido por revision humana asistida por IA) sobre el
   total de claims con veredicto definitivo revisados en la ventana,
   acumulada dia a dia. **Umbral: 5%.** Si se supera, la serie se detiene
   y se investiga la causa antes de seguir acumulando dias — sin
   excepciones por comodidad, que es exactamente lo que se aplico al
   cerrar V4 hoy.
 - No cuenta como reversion que un `sin_dato` se resuelva a `verificado` o
-  `refutado`: eso es la revision humana funcionando como esta disenada,
+  `refutado`: eso es la revision humana asistida por IA funcionando como esta disenada,
   no un error del sistema.
 
 ## 9. Qué no se va a hacer
@@ -197,4 +196,4 @@ El 2026-08-21 se decide abrir V6 como ventana limpia y tratable como serie publi
 - V4: control humano integrado y deteccion de reversiones por encima del umbral.
 - V5: preregistro temprano, pero con problemas de arranque, reportes extra y una incidencia documentada de proveedor externo.
 
-La V6 no borra esas series ni sus datos. Las excluye del relato de resultados de la ventana actual para no mezclar aprendizaje del instrumento con medicion prolija. La ventana V6 corre del 21/08/2026 al 27/08/2026, con seis alertas activas, cinco modelos por tema, timer diario a las 15:00 -03 y revision humana integrada.
+La V6 no borra esas series ni sus datos. Las excluye del relato de resultados de la ventana actual para no mezclar aprendizaje del instrumento con medicion prolija. La ventana V6 corre del 21/08/2026 al 27/08/2026, con seis alertas activas, cinco modelos por tema, timer diario a las 15:00 -03 y revision humana asistida por IA integrada.

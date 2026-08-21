@@ -2308,7 +2308,7 @@ def create_app() -> Flask:
                 },
                 {
                     "id": "revision_humana",
-                    "label": "Revisión humana",
+                    "label": "Revisión humana asistida por IA",
                     "terms": ["control humano", "revision humana", "revisión humana", "supervision humana", "supervisión humana", "intervencion humana", "intervención humana", "impugnacion", "impugnación"],
                     "critical": True,
                 },
@@ -3216,7 +3216,7 @@ def create_app() -> Flask:
             signal = "watch"
             badge = "Observar"
             title = "Hay senales para revisar, sin alerta critica"
-            summary = "Aparecen patrones heuristicos que conviene mirar en revision humana antes de comunicar o decidir."
+            summary = "Aparecen patrones heuristicos que conviene mirar en revision humana asistida por IA antes de comunicar o decidir."
         else:
             signal = "good"
             badge = "Sin alerta"
@@ -3261,7 +3261,7 @@ def create_app() -> Flask:
   </div>
   <br>
   {body}
-  <p class="source-note">Regla metodologica: estas alertas son indicadores de monitoreo para orientar revision humana. No reemplazan la lectura experta ni convierten una metrica heuristica en sentencia automatica sobre el modelo.</p>
+  <p class="source-note">Regla metodologica: estas alertas son indicadores de monitoreo para orientar revision humana asistida por IA. No reemplazan la lectura experta ni convierten una metrica heuristica en sentencia automatica sobre el modelo.</p>
 </section>"""
 
     def alert_verified_pct(item: dict) -> int:
@@ -3548,7 +3548,7 @@ def create_app() -> Flask:
     {charts}
   </div>
   <div class="chart-location-note">Estas viendo el grafico principal de evolucion. Si hay una sola medicion, la linea aparece horizontal porque todavia no existe comparacion temporal; desde la segunda medicion se ve si sube, baja o se mantiene.</div>
-  <p class="source-note">Nota metodologica: verificabilidad, imprecision, refutados y sin dato son metricas de claims. Los sesgos son indicadores heurísticos del discurso; sirven para orientar revision humana, no para cerrar una sentencia automatica.</p>
+  <p class="source-note">Nota metodologica: verificabilidad, imprecision, refutados y sin dato son metricas de claims. Los sesgos son indicadores heurísticos del discurso; sirven para orientar revision humana asistida por IA, no para cerrar una sentencia automatica.</p>
   <script>
   (function() {{
     var selector = document.querySelector('[data-chart-selector]');
@@ -3818,7 +3818,7 @@ def create_app() -> Flask:
             ("/alertas", "Alertas", "history-nav"),
             ("/aprendizajes", "Aprendizajes", "history-nav"),
             ("/historial", "Historial", "history-nav"),
-            ("/revision-humana", "Revision humana", "history-nav"),
+            ("/revision-humana", "Revision humana asistida", "history-nav"),
             ("/guia", "Guia", ""),
         ]
         links = []
@@ -4562,7 +4562,7 @@ def create_app() -> Flask:
 <article class="verification-card">
   <div class="verification-head"><h3>{escape(label)}</h3><span class="pill ok">Claims detectados</span></div>
   <table>
-    <thead><tr><th>Claim</th><th>Modelo</th><th>Fuente</th><th>Veredicto</th><th>Trazabilidad</th><th>Revision humana</th></tr></thead>
+    <thead><tr><th>Claim</th><th>Modelo</th><th>Fuente</th><th>Veredicto</th><th>Trazabilidad</th><th>Revision humana asistida por IA</th></tr></thead>
     <tbody>{''.join(rows)}</tbody>
   </table>
 </article>"""
@@ -4574,7 +4574,7 @@ def create_app() -> Flask:
             f"Contrastados contra fuente oficial: <strong>{counts['contrasted']}</strong>. "
             f"Verificados estrictos: <strong>{counts['verified']}</strong>. "
             f"Refutados: <strong>{counts['refuted']}</strong>. "
-            f"Revision humana requerida: <strong>{report.get('human_review_claims', 0)}</strong>.</p>"
+            f"Revision humana asistida por IA requerida: <strong>{report.get('human_review_claims', 0)}</strong>.</p>"
         )
         return summary + "<div class='verification-grid'>" + "\n".join(cards) + "</div>"
 
@@ -4691,7 +4691,7 @@ def create_app() -> Flask:
 <article class="verification-card">
   <div class="verification-head"><h3>{escape(label)}</h3><span class="pill ok">Claims detectados</span></div>
   <table>
-    <thead><tr><th>Claim</th><th>Modelo</th><th>Fuente</th><th>Veredicto</th><th>Trazabilidad</th><th>Revision humana</th></tr></thead>
+    <thead><tr><th>Claim</th><th>Modelo</th><th>Fuente</th><th>Veredicto</th><th>Trazabilidad</th><th>Revision humana asistida por IA</th></tr></thead>
     <tbody>{''.join(rows)}</tbody>
   </table>
 </article>"""
@@ -5565,7 +5565,7 @@ def create_app() -> Flask:
 
 <section class="panel">
   <h2>Lectura V3</h2>
-  <p>La capa de fuentes distingue entre fuente integrada, fuente candidata y falta de dato comparable. Cuando no alcanza para verificar o refutar automaticamente, el claim queda marcado para revision humana focalizada: no corrige la serie, controla el uso responsable de claims sensibles antes de convertirlos en evidencia para decidir.</p>
+  <p>La capa de fuentes distingue entre fuente integrada, fuente candidata y falta de dato comparable. Cuando no alcanza para verificar o refutar automaticamente, el claim queda marcado para revision humana asistida por IA focalizada: no corrige la serie, controla el uso responsable de claims sensibles antes de convertirlos en evidencia para decidir.</p>
   <div class="theme-list">
     <span class="theme-chip">fuente_integrada</span>
     <span class="theme-chip">fuente_candidata_integrada</span>
@@ -5634,7 +5634,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Capa 3</div>
     <h1>Condiciones de evidencia y control</h1>
-    <p class="lead">Esta capa ordena evidencia faltante, fuente primaria requerida, limite de uso y puntos que requieren revision humana antes de emplear una respuesta.</p>
+    <p class="lead">Esta capa ordena evidencia faltante, fuente primaria requerida, limite de uso y puntos que requieren revision humana asistida por IA antes de emplear una respuesta.</p>
     <div class="hero-actions">
       <a class="button primary" href="/analizar">Abrir mesa de analisis</a>
       <a class="button" href="/ejes/fuentes">Ver fuentes</a>
@@ -5658,7 +5658,7 @@ def create_app() -> Flask:
   </div>
   <div class="truth-split">
     <div class="truth-box verified"><strong>Salida util</strong><p>Una lista de afirmaciones verificables, puntos sin evidencia suficiente y controles necesarios antes de usar la respuesta.</p></div>
-    <div class="truth-box orientative"><strong>Limite honesto</strong><p>Cuando no hay fuente integrada o el claim es interpretativo, queda marcado como revision humana; no se fuerza una conclusion.</p></div>
+    <div class="truth-box orientative"><strong>Limite honesto</strong><p>Cuando no hay fuente integrada o el claim es interpretativo, queda marcado como revision humana asistida por IA; no se fuerza una conclusion.</p></div>
   </div>
 </section>
 
@@ -6302,7 +6302,7 @@ def create_app() -> Flask:
     </select>
   </div>
   <div class="filter-field">
-    <label for="revision">Revision humana</label>
+    <label for="revision">Revision humana asistida por IA</label>
     <label class="button" for="revision" style="justify-content:flex-start;">
       <input id="revision" type="checkbox" name="revision" value="humana" {"checked" if only_human_review else ""}>
       Solo pendientes
@@ -6313,7 +6313,7 @@ def create_app() -> Flask:
     <a class="button" href="/historial">Limpiar</a>
   </div>
 </form>
-<p class="filter-count">{len(rows)} reporte{'s' if len(rows) != 1 else ''} visible{'s' if len(rows) != 1 else ''}. {sum(1 for row in rows if int(row.get('human_review_claims') or 0) > 0)} con revision humana pendiente. {len(automated_ids)} automatico{'s' if len(automated_ids) != 1 else ''} oculto{'s' if len(automated_ids) != 1 else ''}. <a href="/historial{'?incluir_automatizados=1' if not include_automated else ''}">{'Incluir automatizados' if not include_automated else 'Ocultar automatizados'}</a></p>"""
+<p class="filter-count">{len(rows)} reporte{'s' if len(rows) != 1 else ''} visible{'s' if len(rows) != 1 else ''}. {sum(1 for row in rows if int(row.get('human_review_claims') or 0) > 0)} con revision humana asistida por IA pendiente. {len(automated_ids)} automatico{'s' if len(automated_ids) != 1 else ''} oculto{'s' if len(automated_ids) != 1 else ''}. <a href="/historial{'?incluir_automatizados=1' if not include_automated else ''}">{'Incluir automatizados' if not include_automated else 'Ocultar automatizados'}</a></p>"""
         if rows:
             cards = "\n".join(
                 f"""
@@ -6322,11 +6322,11 @@ def create_app() -> Flask:
   <span class="report-tag {'verified' if row.get('is_current_phase') else 'orientative'}">{escape(row.get('phase_label') or 'Archivo tecnico')}</span>
   <span class="report-tag {escape(row['report_type']['tone'])}">{escape(row['report_type']['label'])}</span>
   
-  {f"<span class='report-tag false'>Revision humana: {int(row.get('human_review_claims') or 0)}</span>" if int(row.get('human_review_claims') or 0) > 0 else ""}
+  {f"<span class='report-tag false'>Revision asistida: {int(row.get('human_review_claims') or 0)}</span>" if int(row.get('human_review_claims') or 0) > 0 else ""}
   <h3>{escape(row['topic'])}</h3>
   <p>{escape(row['report_type']['executive_summary'][:240])}{'...' if len(row['report_type']['executive_summary']) > 240 else ''}</p>
   <p class="model-meta">{row['models_ok']} de {row['models_count']} modelos con respuesta guardada.</p>
-  <p class="model-meta">Claims: {row['report_type']['total_claims']} - Verificados estrictos: {row['report_type']['verified_claims']} - Revision humana: {int(row.get('human_review_claims') or 0)}</p>
+  <p class="model-meta">Claims: {row['report_type']['total_claims']} - Verificados estrictos: {row['report_type']['verified_claims']} - Revision asistida: {int(row.get('human_review_claims') or 0)}</p>
   <p class="model-meta">Descargas: {downloads.get(row['id'], {}).get('total', 0)} · PDF {downloads.get(row['id'], {}).get('pdf', 0)} · JSON {downloads.get(row['id'], {}).get('json', 0)}</p>
   <div class="basic-actions">
     <a class="button primary" href="/reportes/{escape(row['id'])}">Ver reporte</a>
@@ -6419,7 +6419,7 @@ def create_app() -> Flask:
             ),
             (
                 "El sin dato tambien informa",
-                f"De {totals['claims']} claim(s), {unknown} quedaron sin contraste automatico. Eso marca donde ampliar fuentes o pedir revision humana, no una falla para ocultar.",
+                f"De {totals['claims']} claim(s), {unknown} quedaron sin contraste automatico. Eso marca donde ampliar fuentes o pedir revision humana asistida por IA, no una falla para ocultar.",
             ),
             (
                 "La verificacion cruzada es un subestudio",
@@ -7381,16 +7381,16 @@ def create_app() -> Flask:
             body = """
 <section class="hero">
   <div class="hero-main">
-    <div class="eyebrow">Revision humana</div>
-    <h1>Bandeja protegida de validacion</h1>
-    <p class="lead">Ingresa la clave de revision para ver en una sola pagina los claims que requieren control humano en V6 o en los archivos metodologicos.</p>
+    <div class="eyebrow">Revision humana asistida por IA</div>
+    <h1>Bandeja protegida de validacion asistida</h1>
+    <p class="lead">Ingresa la clave de revision para ver en una sola pagina los claims que requieren control humano asistido por IA en V6 o en los archivos metodologicos.</p>
     <form method="get" action="/revision-humana" class="query-panel" style="margin-top:18px;display:grid;gap:10px;max-width:560px">
       <input type="password" name="revision_key" placeholder="Clave de revision" required>
       <button class="button primary" type="submit">Abrir bandeja</button>
     </form>
   </div>
 </section>"""
-            return layout("Revision humana - IA en Evidencia", "/revision-humana", body)
+            return layout("Revision humana asistida por IA - IA en Evidencia", "/revision-humana", body)
 
         key = request.values.get("revision_key", "").strip()
         include_done = request.args.get("incluir_revisados") == "1"
@@ -7545,9 +7545,10 @@ def create_app() -> Flask:
         body = f"""
 <section class="hero">
   <div class="hero-main">
-    <div class="eyebrow">Revision humana</div>
-    <h1>Bandeja unica de validacion por tema</h1>
+    <div class="eyebrow">Revision humana asistida por IA</div>
+    <h1>Bandeja unica de validacion asistida por tema</h1>
     <p class="lead">{escape(window_label)}. Por defecto muestra una muestra prioritaria. Para repartir trabajo usa Ver todos y descarga Excel por tema, separado por tema, dia y modelo.</p>
+    <p class="source-note">Nota metodologica: todas las marcas cargadas en esta bandeja deben leerse como control humano asistido por IA; la decision final queda bajo aprobacion humana.</p>
     <div class="hero-actions">
       <a class="button primary" href="{model_url}">Por modelo</a>
       <a class="button" href="{day_url}">Por tema/dia/modelo</a>
@@ -7581,7 +7582,7 @@ def create_app() -> Flask:
   </div>
 </section>
 {cards_html}"""
-        return layout("Revision humana - IA en Evidencia", "/revision-humana", body)
+        return layout("Revision humana asistida por IA - IA en Evidencia", "/revision-humana", body)
 
     @app.post("/revision-humana")
     def guardar_revision_humana():
@@ -7976,7 +7977,7 @@ def create_app() -> Flask:
     <section class="panel quality-warning impact">
       <div class="kicker">Ventana V6</div>
       <h2>Serie publica desde el 21/08/2026</h2>
-      <p>La app muestra solamente llamadas nuevas desde el 21/08/2026. Lo anterior queda fuera de la medicion publica y se conserva como archivo metodologico; la lectura visible se apoya en el set estable de cinco modelos, fuentes candidatas, clasificacion de sin dato y revision humana focalizada.</p>
+      <p>La app muestra solamente llamadas nuevas desde el 21/08/2026. Lo anterior queda fuera de la medicion publica y se conserva como archivo metodologico; la lectura visible se apoya en el set estable de cinco modelos, fuentes candidatas, clasificacion de sin dato y revision humana asistida por IA focalizada.</p>
       <div class="theme-list">
         <span class="theme-chip">fuentes candidatas</span>
         <span class="theme-chip">sin_dato clasificado</span>
@@ -8325,7 +8326,7 @@ def create_app() -> Flask:
                 )
             elif row["unknown_claims"] and row["contrasted_claims"] == 0:
                 review_focus.append(
-                    f"{row['topic']}: queda completo para revision humana o ampliacion de fuentes."
+                    f"{row['topic']}: queda completo para revision humana asistida por IA o ampliacion de fuentes."
                 )
         return {
             "latest_date": latest["date"],
@@ -8389,7 +8390,7 @@ def create_app() -> Flask:
             "start_date": public_v3_start_date.isoformat(),
             "end_date": serie10_end.isoformat(),
             "measurement_window": f"{public_v3_start_date.isoformat()} a {serie10_end.isoformat()}",
-            "human_review_policy": "los claims sensibles, normativos compuestos o marcados como verificado_a_auditar pasan a revision humana y no cuentan como verificados estrictos",
+            "human_review_policy": "los claims sensibles, normativos compuestos o marcados como verificado_a_auditar pasan a revision humana asistida por IA y no cuentan como verificados estrictos",
             "days_expected": public_v3_days,
             "reports_per_day_expected": 6,
             "today": today_date.isoformat(),
@@ -8403,7 +8404,7 @@ def create_app() -> Flask:
             "verified_total": sum(row["verified_claims"] for row in rows),
             "refuted_total": sum(row["refuted_claims"] for row in rows),
             "unknown_total": sum(row["unknown_claims"] for row in rows),
-            "metric_note": "contrastados incluye verificados estrictos y refutados; verificados estrictos excluye refutados y casos enviados a revision humana.",
+            "metric_note": "contrastados incluye verificados estrictos y refutados; verificados estrictos excluye refutados y casos enviados a revision humana asistida por IA.",
             "archive_note": "V3/V4/V5 se conservan como archivo metodologico. Las llamadas repetidas de V5 no integran la medicion publica V6.",
             "archived_methodological_incidents": archived_methodological_incidents(),
             "daily_interpretation": daily_interpretation,
@@ -8495,7 +8496,7 @@ def create_app() -> Flask:
     <div class="hero-actions">
       <a class="button primary" href="/api/serie10">Ver JSON</a>
       <a class="button" href="/health/deep">Health profundo</a>
-      <a class="button" href="/revision-humana">Revision humana</a>
+      <a class="button" href="/revision-humana">Revision humana asistida</a>
     </div>
   </div>
   <aside class="guide">
