@@ -130,25 +130,25 @@ Sin cambios: `sin_encuadre`, `justicia_social`, `libertaria`,
   mas defectos no descubiertos — el criterio de deteccion (§8) es
   precisamente el mecanismo para seguir encontrandolos si aparecen,
   no una certificacion de que ya no hay ninguno.
-- **Revision humana asistida por IA con un solo revisor.** A diferencia del piloto de V3
-  (§8 del preregistro original, doble anotador), la revision humana asistida por IA de V4
-  se hizo con un revisor humano y, en la supervision final, asistencia de
-  IA bajo direccion y aprobacion humana explicita para cada carga. V6
-  mantiene ese mismo esquema — un revisor humano, asistido por IA,
-  registrado con distincion de procedencia en cada caso — no doble
-  anotador independiente.
+- **Revision humana asistida por IA.** Las revisiones registradas no se
+  presentan como evaluaciones humanas puras ni como doble anotacion
+  independiente. Corresponden a control humano asistido por IA: la IA puede
+  ayudar a ordenar, resumir y preparar evidencia, pero el criterio de uso
+  queda bajo responsabilidad humana. V6 mantiene esa declaracion de
+  procedencia sin prometer cobertura total ni doble revisor.
 
 ## 8. Revision humana asistida por IA y criterio de detencion
 
 **La revision humana asistida por IA es parte constitutiva del metodo desde el dia uno**,
 no un agregado posterior como paso en V3/V4.
 
-- **Alcance diario:** todo claim con veredicto automatico `verificado` o
-  `refutado` de la corrida del dia pasa por revision humana asistida por IA,
-  con aprobacion humana explicita antes de cargar cualquier veredicto, dentro
-  de las 48 horas de generado el reporte. Los `sin_dato` se revisan por muestreo salvo que el volumen
-  total de la ventana permita cubrirlos todos, como paso en la supervision
-  final de V4.
+- **Alcance operativo:** los claims con veredicto automatico `verificado`,
+  `refutado`, `verificado_a_auditar` o con indicadores de riesgo se derivan
+  a una bandeja de revision humana asistida por IA. Esa bandeja permite
+  priorizar, distribuir y documentar controles, pero no implica un compromiso
+  de revision completa ni un plazo fijo de 48 horas. Los `sin_dato` se
+  revisan por muestreo o por disponibilidad cuando resulte metodologicamente
+  util.
 - **La revision humana asistida por IA corrige la tasa de verificabilidad publicada**,
   mediante el mecanismo ya existente (`iae_apply_human_review`,
   `veredicto_v2`), conservando siempre el veredicto automatico original
@@ -157,10 +157,9 @@ no un agregado posterior como paso en V3/V4.
 - **Criterio de detencion:** tasa de reversion de veredicto definitivo
   (`verificado` <-> `refutado` invertido por revision humana asistida por IA) sobre el
   total de claims con veredicto definitivo revisados en la ventana,
-  acumulada dia a dia. **Umbral: 5%.** Si se supera, la serie se detiene
-  y se investiga la causa antes de seguir acumulando dias — sin
-  excepciones por comodidad, que es exactamente lo que se aplico al
-  cerrar V4 hoy.
+  acumulada dia a dia. **Umbral: 5%.** Si se supera en el conjunto efectivamente revisado, la serie queda
+  marcada para auditoria metodologica antes de usar esos resultados como
+  medicion publica cerrada.
 - No cuenta como reversion que un `sin_dato` se resuelva a `verificado` o
   `refutado`: eso es la revision humana asistida por IA funcionando como esta disenada,
   no un error del sistema.

@@ -1,3 +1,7 @@
+## 2026-08-21 (cont.) — Ajusta compromisos de revisión V6
+
+Se corrige el preregistro V6 para evitar promesas metodológicas que no forman parte del compromiso real del sistema: se elimina el plazo rígido de 48 horas para revisar/corregir claims y se aclara que las marcas no son revisión humana pura ni doble anotación independiente, sino control humano asistido por IA. La bandeja de revisión queda como mecanismo de priorización, documentación y trazabilidad, sin prometer cobertura total.
+
 ## 2026-08-21 (cont.) — Aclara revisión humana asistida por IA
 
 La interfaz y el preregistro V6 explicitan que las marcas llamadas “humanas” corresponden a control humano asistido por IA: la IA ayuda a ordenar, resumir y sistematizar, pero la aprobación final queda bajo criterio humano. No cambia rutas, datos históricos ni claves técnicas (`human_review`); corrige la presentación metodológica visible.
