@@ -3818,6 +3818,7 @@ def create_app() -> Flask:
             ("/alertas", "Alertas", "history-nav"),
             ("/aprendizajes", "Aprendizajes", "history-nav"),
             ("/historial", "Historial", "history-nav"),
+            ("/revision-humana", "Revision humana", "history-nav"),
             ("/guia", "Guia", ""),
         ]
         links = []
@@ -6414,7 +6415,7 @@ def create_app() -> Flask:
             ),
             (
                 "La medicion seria exige estabilidad",
-                f"La ventana V3 suma {totals['current']} reporte(s). Conviene no cambiar definicion de claim, fuentes ni reglas de conteo durante esta etapa.",
+                f"La ventana V6 suma {totals['current']} reporte(s). Conviene no cambiar definicion de claim, fuentes ni reglas de conteo durante esta etapa.",
             ),
             (
                 "El sin dato tambien informa",
@@ -6448,7 +6449,7 @@ def create_app() -> Flask:
   <a class="button primary" href="/reportes/{escape(row.get('id') or '')}">Ver reporte</a>
 </article>"""
             for row in current_rows[:6]
-        ) or "<article class='panel'><h2>Todavia no hay V3 visible</h2><p>Cuando haya reportes dentro de la ventana limpia, apareceran aca.</p></article>"
+        ) or "<article class='panel'><h2>Todavia no hay V6 visible</h2><p>Cuando haya reportes dentro de la ventana limpia, apareceran aca.</p></article>"
         body = f"""
 <section class="hero quick-hero">
   <div class="hero-main">
@@ -6473,7 +6474,7 @@ def create_app() -> Flask:
 
 <section class="panel">
   <h2>Aprendizajes metodologicos</h2>
-  <p>Esta seccion trabaja sobre la ventana V3 visible. Las corridas previas quedan fuera de la lectura publica para no contaminar la evidencia.</p>
+  <p>Esta seccion trabaja sobre la ventana V6 visible. V3, V4 y V5 quedan como archivo metodologico para explicar aprendizajes, sin contaminar la medicion publica.</p>
   <br>
   <div class="learning-list">{learning_html}</div>
 </section>
@@ -6493,8 +6494,8 @@ def create_app() -> Flask:
 </section>
 
 <div class="section-head">
-  <h2>Reportes de la ventana V3</h2>
-  <p>Estos son los que pueden alimentar la medicion estable si no se cambia el protocolo durante la ventana.</p>
+  <h2>Reportes de la ventana V6</h2>
+  <p>Estos son los que alimentan la medicion estable mientras se mantiene fijo el protocolo V6.</p>
 </div>
 <section class="cards">{current_cards}</section>
 """
@@ -7382,7 +7383,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Revision humana</div>
     <h1>Bandeja protegida de validacion</h1>
-    <p class="lead">Ingresa la clave de revision para ver en una sola pagina todos los claims que requieren control humano dentro de la ventana V3.</p>
+    <p class="lead">Ingresa la clave de revision para ver en una sola pagina los claims que requieren control humano en V6 o en los archivos metodologicos.</p>
     <form method="get" action="/revision-humana" class="query-panel" style="margin-top:18px;display:grid;gap:10px;max-width:560px">
       <input type="password" name="revision_key" placeholder="Clave de revision" required>
       <button class="button primary" type="submit">Abrir bandeja</button>
@@ -7546,7 +7547,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Revision humana</div>
     <h1>Bandeja unica de validacion por tema</h1>
-    <p class="lead">{escape(window_label)}. Por defecto muestra una muestra prioritaria; para repartir trabajo usa Archivo V5 + Ver todos, separado por tema, dia y modelo.</p>
+    <p class="lead">{escape(window_label)}. Por defecto muestra una muestra prioritaria. Para repartir trabajo usa Ver todos y descarga Excel por tema, separado por tema, dia y modelo.</p>
     <div class="hero-actions">
       <a class="button primary" href="{model_url}">Por modelo</a>
       <a class="button" href="{day_url}">Por tema/dia/modelo</a>
@@ -7975,12 +7976,12 @@ def create_app() -> Flask:
     <section class="panel quality-warning impact">
       <div class="kicker">Ventana V6</div>
       <h2>Serie publica desde el 21/08/2026</h2>
-      <p>La app muestra solamente llamadas nuevas desde el 21/08/2026. Lo anterior queda fuera de la navegacion publica y se conserva solo como respaldo tecnico; la lectura visible se apoya en el set estable de cinco modelos, fuentes candidatas, clasificacion de sin dato y revision humana focalizada.</p>
+      <p>La app muestra solamente llamadas nuevas desde el 21/08/2026. Lo anterior queda fuera de la medicion publica y se conserva como archivo metodologico; la lectura visible se apoya en el set estable de cinco modelos, fuentes candidatas, clasificacion de sin dato y revision humana focalizada.</p>
       <div class="theme-list">
         <span class="theme-chip">fuentes candidatas</span>
         <span class="theme-chip">sin_dato clasificado</span>
         <span class="theme-chip">Intervencion humana</span>
-        <span class="theme-chip">trazabilidad V3</span>
+        <span class="theme-chip">archivo metodologico</span>
         <span class="theme-chip">condiciones de evidencia</span>
       </div>
     </section>

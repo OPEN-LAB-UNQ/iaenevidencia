@@ -185,7 +185,7 @@ class InfolegValidator:
                         explanation=(
                             f"La norma citada existe en el catalogo local ({fact['expected']}), "
                             "pero el claim le atribuye contenido, efecto o fecha juridica especifica. "
-                            "V4 no marca verificado por mera proximidad normativa; requiere control humano."
+                            "V6 no marca verificado por mera proximidad normativa; requiere control humano."
                         ),
                         source_name=INFOLEG_SOURCE_NAME,
                         source_url=fact["source_url"],
@@ -194,7 +194,7 @@ class InfolegValidator:
                         source_type="fuente-integrada-identidad-sin-contenido",
                         sin_dato_tipo="fuente_no_demuestra_claim",
                         requires_human_review=True,
-                        diagnostic_tags=["fuente_no_demuestra_claim", "verificacion_normativa_por_campos"],
+                        diagnostic_tags=["fuente_no_demuestra_claim", "verificado_a_auditar", "verificacion_normativa_por_campos"],
                         review_priority=95,
                     )
                 claimed = _sanction_date_in_text(lower)
@@ -279,6 +279,24 @@ class InfolegValidator:
                         confidence=0.85,
                         source_type="verificado-contra-fuente",
                     )
+                if _requires_normative_content_review(lower):
+                    return ValidationResult(
+                        verdict="sin_dato",
+                        explanation=(
+                            f"La fuente integrada esta relacionada con {fact['expected']}, pero el claim "
+                            "atribuye contenido, efecto, programa o alcance especifico. V6 exige coincidencia "
+                            "por campos y control humano antes de tratarlo como evidencia."
+                        ),
+                        source_name=INFOLEG_SOURCE_NAME,
+                        source_url=fact["source_url"],
+                        observed_value=claim.value,
+                        confidence=0.45,
+                        source_type="fuente-integrada-identidad-sin-contenido",
+                        sin_dato_tipo="fuente_no_demuestra_claim",
+                        requires_human_review=True,
+                        diagnostic_tags=["fuente_no_demuestra_claim", "verificado_a_auditar", "verificacion_normativa_por_campos"],
+                        review_priority=95,
+                    )
                 if not observed_law and not _looks_normative(lower):
                     return ValidationResult(
                         verdict="sin_dato",
@@ -302,6 +320,7 @@ class InfolegValidator:
                     observed_value=claim.value,
                     confidence=0.82,
                     source_type="verificado-contra-fuente",
+                    diagnostic_tags=["identidad_normativa_verificada"],
                 )
 
         return ValidationResult(
