@@ -7140,18 +7140,24 @@ def create_app() -> Flask:
 </section>"""
         return layout("Reporte - IA en Evidencia", "/historial", body)
 
-    def human_review_queue_rows(include_done: bool = False) -> list[dict]:
+    def human_review_window_bounds(window: str = "v6") -> tuple[date, date, str]:
+        if window == "archivo-v5":
+            return date(2026, 8, 18), date(2026, 8, 20), "Archivo V5: ultimos 3 dias de aprendizaje"
+        return public_v3_start_date, serie10_end, "Ventana V6 activa"
+
+    def human_review_queue_rows(include_done: bool = False, window: str = "v6") -> list[dict]:
         saved = load_all_human_reviews()
         rows: list[dict] = []
+        window_start, window_end, _window_label = human_review_window_bounds(window)
         for path in sorted(reports_dir.glob("*.json")):
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
             created = report_datetime(payload)
-            if not created or not (public_v3_start_date <= created.date() <= serie10_end):
+            if not created or not (window_start <= created.date() <= window_end):
                 continue
-            if not report_is_public_visible(payload):
+            if window == "v6" and not report_is_public_visible(payload):
                 continue
             report_id = path.stem
             topic = payload.get("topic") or ""
@@ -7213,8 +7219,8 @@ def create_app() -> Flask:
                 selected.append(row)
         return selected
 
-    def human_review_scoped_rows(include_done: bool = False, scope: str = "prioritario") -> list[dict]:
-        rows = human_review_queue_rows(include_done=include_done)
+    def human_review_scoped_rows(include_done: bool = False, scope: str = "prioritario", window: str = "v6") -> list[dict]:
+        rows = human_review_queue_rows(include_done=include_done, window=window)
         return rows if scope == "todo" else human_review_priority_rows(rows)
 
     def slug_for_filename(text: str) -> str:
@@ -7347,12 +7353,16 @@ def create_app() -> Flask:
         if scope not in {"prioritario", "todo"}:
             scope = "prioritario"
         topic = request.args.get("tema", "").strip()
-        rows = human_review_scoped_rows(include_done=include_done, scope=scope)
+        window = request.args.get("ventana", "v6").strip()
+        if window not in {"v6", "archivo-v5"}:
+            window = "v6"
+        rows = human_review_scoped_rows(include_done=include_done, scope=scope, window=window)
         if topic:
             rows = [row for row in rows if row.get("topic") == topic]
-        title = f"Revision humana IA en Evidencia - {topic or 'todos los temas'} - {scope}"
+        _window_start, _window_end, window_label = human_review_window_bounds(window)
+        title = f"Revision humana IA en Evidencia - {window_label} - {topic or 'todos los temas'} - {scope}"
         out = build_human_review_xlsx(rows, title)
-        filename = f"revision_humana_{scope}_{slug_for_filename(topic or 'todos_los_temas')}.xlsx"
+        filename = f"revision_humana_{window}_{scope}_{slug_for_filename(topic or 'todos_los_temas')}.xlsx"
         return send_file(
             out,
             mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -7381,17 +7391,23 @@ def create_app() -> Flask:
         include_done = request.args.get("incluir_revisados") == "1"
         done_param = "&incluir_revisados=1" if include_done else ""
         group_mode = request.args.get("agrupar", "modelo").strip()
-        if group_mode not in {"modelo", "dia"}:
+        if group_mode not in {"modelo", "dia", "tema"}:
             group_mode = "modelo"
+        if group_mode == "tema":
+            group_mode = "dia"
         scope = request.args.get("alcance", "prioritario").strip()
         if scope not in {"prioritario", "todo"}:
             scope = "prioritario"
+        window = request.args.get("ventana", "v6").strip()
+        if window not in {"v6", "archivo-v5"}:
+            window = "v6"
+        _window_start, _window_end, window_label = human_review_window_bounds(window)
 
-        all_rows = human_review_queue_rows(include_done=include_done)
-        rows = human_review_scoped_rows(include_done=include_done, scope=scope)
-        all_pending_count = len(human_review_queue_rows(include_done=False))
-        pending_count = len(human_review_scoped_rows(include_done=False, scope=scope))
-        done_count = max(0, len(human_review_queue_rows(include_done=True)) - all_pending_count)
+        all_rows = human_review_queue_rows(include_done=include_done, window=window)
+        rows = human_review_scoped_rows(include_done=include_done, scope=scope, window=window)
+        all_pending_count = len(human_review_queue_rows(include_done=False, window=window))
+        pending_count = len(human_review_scoped_rows(include_done=False, scope=scope, window=window))
+        done_count = max(0, len(human_review_queue_rows(include_done=True, window=window)) - all_pending_count)
         def render_review_item(row: dict, idx: int) -> str:
             verdict = row["verdict"]
             pill = "bad" if verdict == "refutado" else "warn"
@@ -7407,7 +7423,7 @@ def create_app() -> Flask:
 <form method="post" action="/revision-humana" class="query-panel" style="display:grid;gap:8px">
   <input type="hidden" name="report_id" value="{escape(row['report_id'])}">
   <input type="hidden" name="revision_key" value="{escape(key)}">
-  <input type="hidden" name="return_to" value="/revision-humana?revision_key={escape(key)}&agrupar={escape(group_mode)}&alcance={escape(scope)}">
+  <input type="hidden" name="return_to" value="/revision-humana?revision_key={escape(key)}&ventana={escape(window)}&agrupar={escape(group_mode)}&alcance={escape(scope)}">
   <input type="hidden" name="claim_key" value="{escape(row['claim_key'])}">
   <input type="hidden" name="model_name" value="{escape(str(row['model_name']))}">
   <input type="hidden" name="claim_text" value="{escape(row['claim'])}">
@@ -7461,7 +7477,7 @@ def create_app() -> Flask:
   <summary style="cursor:pointer;font-weight:900">Dia {escape(day)} · {day_count} claim{'s' if day_count != 1 else ''}</summary>
   {''.join(model_blocks)}
 </details>""")
-                topic_excel_url = f"/revision-humana.xlsx?revision_key={escape(key)}&alcance={escape(scope)}&tema={quote(topic)}" + done_param
+                topic_excel_url = f"/revision-humana.xlsx?revision_key={escape(key)}&ventana={escape(window)}&alcance={escape(scope)}&tema={quote(topic)}" + done_param
                 sections.append(f"""
 <section class="panel">
   <div class="section-head">
@@ -7497,7 +7513,7 @@ def create_app() -> Flask:
   <summary style="cursor:pointer;font-weight:900">{escape(model_label)} · {model_count} claim{'s' if model_count != 1 else ''}</summary>
   {''.join(day_blocks)}
 </details>""")
-                topic_excel_url = f"/revision-humana.xlsx?revision_key={escape(key)}&alcance={escape(scope)}&tema={quote(topic)}" + done_param
+                topic_excel_url = f"/revision-humana.xlsx?revision_key={escape(key)}&ventana={escape(window)}&alcance={escape(scope)}&tema={quote(topic)}" + done_param
                 sections.append(f"""
 <section class="panel">
   <div class="section-head">
@@ -7507,29 +7523,33 @@ def create_app() -> Flask:
   </div>
   {''.join(model_blocks)}
 </section>""")
-        cards_html = "".join(sections) or "<p class='help'>No quedan claims pendientes para revision humana en la ventana V3.</p>"
-        base_params = f"revision_key={escape(key)}&agrupar={escape(group_mode)}&alcance={escape(scope)}"
+        cards_html = "".join(sections) or "<p class='help'>No quedan claims pendientes para revision humana en la ventana seleccionada.</p>"
+        base_params = f"revision_key={escape(key)}&ventana={escape(window)}&agrupar={escape(group_mode)}&alcance={escape(scope)}"
         toggle_url = f"/revision-humana?{base_params}" + ("" if include_done else "&incluir_revisados=1")
         toggle_label = "Ver solo pendientes" if include_done else "Incluir revisados"
-        model_url = f"/revision-humana?revision_key={escape(key)}&agrupar=modelo&alcance={escape(scope)}" + done_param
-        day_url = f"/revision-humana?revision_key={escape(key)}&agrupar=dia&alcance={escape(scope)}" + done_param
-        priority_url = f"/revision-humana?revision_key={escape(key)}&agrupar={escape(group_mode)}&alcance=prioritario" + done_param
-        all_url = f"/revision-humana?revision_key={escape(key)}&agrupar={escape(group_mode)}&alcance=todo" + done_param
-        excel_all_url = f"/revision-humana.xlsx?revision_key={escape(key)}&alcance={escape(scope)}" + done_param
+        model_url = f"/revision-humana?revision_key={escape(key)}&ventana={escape(window)}&agrupar=modelo&alcance={escape(scope)}" + done_param
+        day_url = f"/revision-humana?revision_key={escape(key)}&ventana={escape(window)}&agrupar=dia&alcance={escape(scope)}" + done_param
+        priority_url = f"/revision-humana?revision_key={escape(key)}&ventana={escape(window)}&agrupar={escape(group_mode)}&alcance=prioritario" + done_param
+        all_url = f"/revision-humana?revision_key={escape(key)}&ventana={escape(window)}&agrupar={escape(group_mode)}&alcance=todo" + done_param
+        v6_url = f"/revision-humana?revision_key={escape(key)}&ventana=v6&agrupar={escape(group_mode)}&alcance={escape(scope)}" + done_param
+        archive_v5_url = f"/revision-humana?revision_key={escape(key)}&ventana=archivo-v5&agrupar=dia&alcance=todo" + done_param
+        excel_all_url = f"/revision-humana.xlsx?revision_key={escape(key)}&ventana={escape(window)}&alcance={escape(scope)}" + done_param
         body = f"""
 <section class="hero">
   <div class="hero-main">
-    <div class="eyebrow">Revision humana V3</div>
+    <div class="eyebrow">Revision humana</div>
     <h1>Bandeja unica de validacion por tema</h1>
-    <p class="lead">Por defecto muestra una muestra prioritaria: refutados, indicadores no equivalentes y hasta 2 casos por tema/modelo/dia. Podes ampliar al universo completo cuando quieras.</p>
+    <p class="lead">{escape(window_label)}. Por defecto muestra una muestra prioritaria; para repartir trabajo usa Archivo V5 + Ver todos, separado por tema, dia y modelo.</p>
     <div class="hero-actions">
       <a class="button primary" href="{model_url}">Por modelo</a>
-      <a class="button" href="{day_url}">Por dia</a>
+      <a class="button" href="{day_url}">Por tema/dia/modelo</a>
       <a class="button" href="{priority_url}">Prioritarios</a>
       <a class="button" href="{all_url}">Ver todos</a>
+      <a class="button" href="{v6_url}">V6</a>
+      <a class="button" href="{archive_v5_url}">Archivo V5</a>
       <a class="button" href="{toggle_url}">{toggle_label}</a>
       <a class="button" href="{excel_all_url}">Excel todos</a>
-      <a class="button" href="/serie10">Volver a V3</a>
+      <a class="button" href="/serie10">Volver a V6</a>
     </div>
   </div>
   <aside class="guide">
