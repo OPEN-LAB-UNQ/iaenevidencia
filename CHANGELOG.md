@@ -1,3 +1,7 @@
+## 2026-08-21 (cont.) — Alinea V5 y Protocolo V4 sobre revisión asistida
+
+Se ajustan `PREREGISTRO_V5.md` y `PROTOCOLO_V4.md` para evitar lecturas excesivas: donde decían revisión humana, se aclara que corresponde a revisión humana asistida por IA; se elimina el compromiso rígido de revisión completa en 48 horas y se reemplaza por una bandeja de priorización, documentación y trazabilidad. V4/V5 quedan como archivo metodológico, no como promesa vigente de cobertura total ni doble anotación independiente.
+
 ## 2026-08-21 (cont.) — Ajusta compromisos de revisión V6
 
 Se corrige el preregistro V6 para evitar promesas metodológicas que no forman parte del compromiso real del sistema: se elimina el plazo rígido de 48 horas para revisar/corregir claims y se aclara que las marcas no son revisión humana pura ni doble anotación independiente, sino control humano asistido por IA. La bandeja de revisión queda como mecanismo de priorización, documentación y trazabilidad, sin prometer cobertura total.

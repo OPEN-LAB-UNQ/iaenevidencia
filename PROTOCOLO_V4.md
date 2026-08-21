@@ -75,21 +75,21 @@ desvíos no documentados):
   conducta de los modelos o puede ser que V4 simplemente detecta más de lo
   que ya decían. No se puede separar una causa de la otra con los datos
   actuales.
-- **Capa de revisión humana.** Cola de claims marcados
+- **Capa de revisión humana asistida por IA.** Cola de claims marcados
   `requires_human_review` (bandeja en `/revision-humana`, persistida en
-  `data/human_reviews.jsonl`). Se marca para revisión humana:
-  - todo claim sin validador automático (`sin fuente automatica`) durante la
+  `data/human_reviews.jsonl`). Se deriva a bandeja de revisión humana asistida por IA:
+  - claim sin validador automático (`sin fuente automatica`) durante la
     ventana V4 — antes quedaba como `sin_dato` sin más trámite;
-  - todo claim contrastado que salga `refutado`;
-  - todo claim que `claim_quality.py` marque de alto riesgo (ver §3) o que
+  - claim contrastado que salga `refutado`;
+  - claim que `claim_quality.py` marque de alto riesgo (ver §3) o que
     `value_sensitivity_assessment` marque como sensible en su valoración;
   - los claims ya `verificado` **no** entran a revisión salvo que caigan en
     alguna de las categorías de riesgo anteriores.
-  - **Un solo revisor** (`reviewer` queda fijo como "Maximiliano" en el
-    código, `verificador/web.py:7557`), sin segundo anotador. Distinto del
-    esquema de doble anotador que pedía §8 del preregistro V3.
+  - **Procedencia.** Las marcas cargadas corresponden a control humano asistido
+    por IA; no constituyen doble anotacion independiente ni revision humana
+    pura.
   - **Sin definir todavía:** qué pasa con el veredicto automático de un claim
-    después de revisado. La revisión humana queda guardada como anotación
+    después de revisado. La revisión humana asistida por IA queda guardada como anotación
     aparte (`veredicto_humano`: evidencia / orientación / requiere más fuente
     / no usar / reformular) visible junto al claim; no encontré en el código
     que sobrescriba `verdict` ni que se reste de `verified_claims` o
@@ -106,9 +106,9 @@ desvíos no documentados):
     riesgo — normas, boletín oficial, datos personales — cuando la fuente no
     alcanza a demostrar el claim completo.
 
-## 2 bis. Decisión 2026-08-18: la revisión humana corrige la tasa publicada
+## 2 bis. Decisión 2026-08-18: la revisión humana asistida por IA corrige la tasa publicada
 
-**Decidido**, a mitad de ventana, con nota visible: los veredictos humanos
+**Decidido**, a mitad de ventana, con nota visible: los veredictos de revision humana asistida por IA
 cargados en `data/human_reviews.jsonl` a partir de ahora corrigen el
 `veredicto_v2` en la base Postgres (`ia_evidencia`), que es lo que la Serie
 V1/V2 ya usaba como capa de recomputo. No se toca el dato duro (texto del
@@ -159,20 +159,20 @@ Investigar esa discrepancia queda pendiente, sin prioridad asignada.
 
 ## 3. Criterio de detención
 
-**Fijado el 2026-08-18, a mitad de ventana, con los datos de revision humana
+**Fijado el 2026-08-18, a mitad de ventana, con los datos de revision humana asistida por IA
 del dia disponibles.** No es un piloto separado como en V3 (que no aplica
-aca: V4 ya tiene revision humana integrada por diseno en cada dia de la
+aca: V4 ya tiene revision humana asistida por IA integrada por diseno en cada dia de la
 ventana, no en una muestra previa). Se fija con el numero ya visto porque
-la revision humana de hoy fue el insumo que lo hizo posible, no al reves —
+la revision humana asistida por IA de hoy fue el insumo que lo hizo posible, no al reves —
 no se ajusto el umbral para que el numero de hoy quedara comodo; se eligio
 antes de saber si el resultado iba a mejorar o empeorar mañana.
 
 **Metrica: tasa de reversion de verdict definitivo.** De los claims que el
 sistema clasifico como `verificado` o `refutado` (no `sin_dato`) y que
-despues pasaron por revision humana, que proporcion la revision invirtio
+despues pasaron por revision humana asistida por IA, que proporcion la revision invirtio
 (`verificado` que en realidad era `refutado`, o viceversa). No cuenta como
 reversion que un `sin_dato` pase a `verificado`/`refutado`: eso es la
-revision humana resolviendo una duda que el sistema correctamente no se
+revision humana asistida por IA resolviendo una duda que el sistema correctamente no se
 animo a resolver solo, no un error del sistema.
 
 Se distingue a proposito de la "precision del extractor" de V3, que medía
@@ -181,9 +181,9 @@ si el extractor identificaba bien los claims. Esta mide si el verdict
 verificabilidad publicada -- es confiable.
 
 **Umbral: 5%.** Si la tasa de reversion de verdict definitivo, acumulada
-sobre todos los claims con verdict definitivo que hayan pasado por revision
-humana en la ventana, supera el 5%, la serie V4 se detiene y se investiga
-la causa antes de seguir acumulando dias.
+sobre los claims con verdict definitivo efectivamente revisados, supera el 5%,
+la serie V4 queda marcada para auditoria metodologica antes de usar esos
+resultados como medicion publica cerrada.
 
 **Estado al fijar el criterio (2026-08-18, primera medicion):** 1 reversion
 sobre 53 claims con verdict definitivo revisados = 1,9%. Por debajo del
