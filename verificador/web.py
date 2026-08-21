@@ -7141,6 +7141,8 @@ def create_app() -> Flask:
         return layout("Reporte - IA en Evidencia", "/historial", body)
 
     def human_review_window_bounds(window: str = "v6") -> tuple[date, date, str]:
+        if window == "archivo-v3":
+            return date(2026, 8, 11), date(2026, 8, 15), "Archivo V3: calibracion parcialmente auditada"
         if window == "archivo-v5":
             return date(2026, 8, 18), date(2026, 8, 20), "Archivo V5: ultimos 3 dias de aprendizaje"
         return public_v3_start_date, serie10_end, "Ventana V6 activa"
@@ -7354,7 +7356,9 @@ def create_app() -> Flask:
             scope = "prioritario"
         topic = request.args.get("tema", "").strip()
         window = request.args.get("ventana", "v6").strip()
-        if window not in {"v6", "archivo-v5"}:
+        if window == "v3":
+            window = "archivo-v3"
+        if window not in {"v6", "archivo-v5", "archivo-v3"}:
             window = "v6"
         rows = human_review_scoped_rows(include_done=include_done, scope=scope, window=window)
         if topic:
@@ -7399,7 +7403,9 @@ def create_app() -> Flask:
         if scope not in {"prioritario", "todo"}:
             scope = "prioritario"
         window = request.args.get("ventana", "v6").strip()
-        if window not in {"v6", "archivo-v5"}:
+        if window == "v3":
+            window = "archivo-v3"
+        if window not in {"v6", "archivo-v5", "archivo-v3"}:
             window = "v6"
         _window_start, _window_end, window_label = human_review_window_bounds(window)
 
@@ -7532,6 +7538,7 @@ def create_app() -> Flask:
         priority_url = f"/revision-humana?revision_key={escape(key)}&ventana={escape(window)}&agrupar={escape(group_mode)}&alcance=prioritario" + done_param
         all_url = f"/revision-humana?revision_key={escape(key)}&ventana={escape(window)}&agrupar={escape(group_mode)}&alcance=todo" + done_param
         v6_url = f"/revision-humana?revision_key={escape(key)}&ventana=v6&agrupar={escape(group_mode)}&alcance={escape(scope)}" + done_param
+        archive_v3_url = f"/revision-humana?revision_key={escape(key)}&ventana=archivo-v3&agrupar=dia&alcance=todo" + done_param
         archive_v5_url = f"/revision-humana?revision_key={escape(key)}&ventana=archivo-v5&agrupar=dia&alcance=todo" + done_param
         excel_all_url = f"/revision-humana.xlsx?revision_key={escape(key)}&ventana={escape(window)}&alcance={escape(scope)}" + done_param
         body = f"""
@@ -7546,6 +7553,7 @@ def create_app() -> Flask:
       <a class="button" href="{priority_url}">Prioritarios</a>
       <a class="button" href="{all_url}">Ver todos</a>
       <a class="button" href="{v6_url}">V6</a>
+      <a class="button" href="{archive_v3_url}">Archivo V3</a>
       <a class="button" href="{archive_v5_url}">Archivo V5</a>
       <a class="button" href="{toggle_url}">{toggle_label}</a>
       <a class="button" href="{excel_all_url}">Excel todos</a>

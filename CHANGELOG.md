@@ -4,6 +4,11 @@ Cronologia de decisiones que afectan como se leen las metricas de verificabilida
 Sigue el mismo principio que la Serie V1/V2: nada se borra, se corrige con nota visible.
 
 
+## 2026-08-21 (cont.) — Expone archivo V3 en bandeja de revision humana
+
+La bandeja protegida de revision humana suma `ventana=archivo-v3` y acepta el alias `ventana=v3`, para revisar los pendientes historicos de V3 (11 al 15/08/2026). Esto no modifica la medicion publica V6; solo permite cerrar la auditoria retrospectiva que habia quedado parcialmente expuesta por backend.
+
+
 ## 2026-08-21 (cont.) — Habilita bandeja de revision humana para archivo V5
 
 La bandeja de revision humana suma el parametro `ventana=archivo-v5` para revisar los ultimos tres dias de V5 (18 al 20/08/2026) sin mezclarlos con la medicion publica V6. La vista permite repartir el trabajo por tema, descargar Excel por tema y mantener el criterio metodologico: V5 se audita como aprendizaje, V6 queda como ventana limpia.
