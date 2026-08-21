@@ -1679,13 +1679,13 @@ def create_app() -> Flask:
 
     reports_dir = Path(settings.db_path).resolve().parent / "reports"
     current_phase_started_at = datetime.strptime(
-        os.getenv("IAEV_PUBLIC_BASELINE_AT", "18/08/2026 00:00"),
+        os.getenv("IAEV_PUBLIC_BASELINE_AT", "21/08/2026 00:00"),
         "%d/%m/%Y %H:%M",
     )
-    current_phase_label = os.getenv("IAEV_PUBLIC_PHASE_LABEL", "Ventana V5")
+    current_phase_label = os.getenv("IAEV_PUBLIC_PHASE_LABEL", "Ventana V6")
     current_phase_reason = (
-        "La app publica queda concentrada en la ventana V5 iniciada el 18/08/2026, "
-        "preregistrada completa antes de la primera corrida (ver PREREGISTRO_V5.md). "
+        "La app publica queda concentrada en la ventana V6 iniciada el 21/08/2026, "
+        "preregistrada completa antes de la primera corrida (ver PREREGISTRO_V6.md). "
         "La ventana V4 (16 al 18 de agosto) se cerro en su dia 3 de 7 al superar el "
         "criterio de deteccion preregistrado (tasa de reversion de veredicto definitivo "
         "por encima del 5%) y queda archivada como registro de calibracion, igual que V3. "
@@ -1699,12 +1699,13 @@ def create_app() -> Flask:
     v4_started_at = datetime(2026, 8, 16, 0, 0)
     v4_closed_date = date(2026, 8, 18)
     v5_started_at = datetime(2026, 8, 18, 0, 0)
+    v6_started_at = datetime(2026, 8, 21, 0, 0)
     serie10_days = 7
-    serie10_end = date(2026, 8, 24)
-    public_v3_started_at = v5_started_at
+    serie10_end = date(2026, 8, 27)
+    public_v3_started_at = v6_started_at
     public_v3_start_date = public_v3_started_at.date()
     public_v3_days = (serie10_end - public_v3_start_date).days + 1
-    public_v3_label = "Ventana V5"
+    public_v3_label = "Ventana V6"
 
     def serie10_is_active(at: datetime | None = None) -> bool:
         reference = at or datetime.now()
@@ -1713,8 +1714,10 @@ def create_app() -> Flask:
     def active_method_version(at: datetime | None = None) -> str:
         reference = at or datetime.now()
         ref_date = reference.date()
+        if ref_date >= v6_started_at.date():
+            return "V6-preregistrada" if ref_date <= serie10_end else "V6-post-ventana"
         if ref_date >= v5_started_at.date():
-            return "V5-preregistrada" if ref_date <= serie10_end else "V5-post-ventana"
+            return "V5-aprendizaje-metodologico"
         if ref_date >= v4_started_at.date():
             return "V4-cerrada-dia3"
         if serie_v2_calibration_start <= ref_date <= serie_v2_calibration_end:
@@ -2919,7 +2922,7 @@ def create_app() -> Flask:
 <section class="panel phase-notice">
   <div class="kicker">{escape(public_v3_label)}</div>
   <h2>Desde {escape(public_v3_started_at.strftime('%d/%m/%Y %H:%M'))}: solo mediciones limpias</h2>
-  <p>La vista publica queda concentrada en reportes V5 generados desde el 18/08/2026. Lo anterior (incluida la ventana V4, cerrada en su dia 3) permanece disponible como archivo tecnico, pero no alimenta el historial ni las alertas visibles.</p>
+  <p>La vista publica queda concentrada en reportes V6 generados desde el 21/08/2026. Lo anterior (incluidas las ventanas V3, V4 y V5, cerrada en su dia 3) permanece disponible como archivo tecnico, pero no alimenta el historial ni las alertas visibles.</p>
 </section>"""
 
     def alert_started_at(alert: dict) -> datetime | None:
@@ -6407,7 +6410,7 @@ def create_app() -> Flask:
         learning_items = [
             (
                 "Piloto y dato no son lo mismo",
-                "La vista publica toma como base solo la ventana V5 iniciada el 18/08/2026; las corridas anteriores (incluida V4) quedan fuera del relato de resultados.",
+                "La vista publica toma como base solo la ventana V6 iniciada el 21/08/2026; las corridas anteriores (incluidas V3, V4 y V5) quedan fuera del relato de resultados.",
             ),
             (
                 "La medicion seria exige estabilidad",
@@ -6449,20 +6452,20 @@ def create_app() -> Flask:
         body = f"""
 <section class="hero quick-hero">
   <div class="hero-main">
-    <div class="eyebrow">Ventana V5</div>
+    <div class="eyebrow">Ventana V6</div>
     <h1>Que muestra la serie limpia</h1>
-    <p class="lead">Una lectura metodologica del instrumento a partir de la corrida defendible desde el 16/08/2026.</p>
+    <p class="lead">Una lectura metodologica del instrumento a partir de la corrida defendible desde el 21/08/2026.</p>
     <div class="hero-actions">
       <a class="button primary" href="/analizar">Nuevo analisis</a>
       <a class="button" href="/historial">Ver historial</a>
-      <a class="button" href="/serie10">Ver V5</a>
+      <a class="button" href="/serie10">Ver V6</a>
     </div>
   </div>
 </section>
 
 <section class="metrics">
   <div class="metric"><span>Reportes visibles</span><strong>{totals['reports']}</strong></div>
-  <div class="metric"><span>Ventana V5</span><strong>{totals['current']}</strong></div>
+  <div class="metric"><span>Ventana V6</span><strong>{totals['current']}</strong></div>
   <div class="metric"><span>Claims</span><strong>{totals['claims']}</strong></div>
   <div class="metric"><span>Verificabilidad</span><strong>{verification_rate}%</strong></div>
   <div class="metric"><span>Sin dato</span><strong>{unknown_rate}%</strong></div>
@@ -7942,9 +7945,9 @@ def create_app() -> Flask:
     {scope_notice()}
 
     <section class="panel quality-warning impact">
-      <div class="kicker">Ventana V5</div>
-      <h2>Serie publica desde el 16/08/2026</h2>
-      <p>La app muestra solamente llamadas nuevas desde el 16/08/2026. Lo anterior queda fuera de la navegacion publica y se conserva solo como respaldo tecnico; la lectura visible se apoya en el set estable de cinco modelos, fuentes candidatas, clasificacion de sin dato y revision humana focalizada.</p>
+      <div class="kicker">Ventana V6</div>
+      <h2>Serie publica desde el 21/08/2026</h2>
+      <p>La app muestra solamente llamadas nuevas desde el 21/08/2026. Lo anterior queda fuera de la navegacion publica y se conserva solo como respaldo tecnico; la lectura visible se apoya en el set estable de cinco modelos, fuentes candidatas, clasificacion de sin dato y revision humana focalizada.</p>
       <div class="theme-list">
         <span class="theme-chip">fuentes candidatas</span>
         <span class="theme-chip">sin_dato clasificado</span>
@@ -8233,7 +8236,7 @@ def create_app() -> Flask:
         if not active_days:
             return {
                 "latest_date": "",
-                "headline": "Todavia no hay una corrida V5 para interpretar.",
+                "headline": "Todavia no hay una corrida V6 para interpretar.",
                 "summary": "La ventana esta preparada, pero aun no registro reportes.",
                 "trend": "Sin comparacion disponible.",
                 "method_takeaway": "La lectura metodologica aparece cuando exista al menos un dia completo.",
@@ -8244,7 +8247,7 @@ def create_app() -> Flask:
         latest_reports = [row for row in rows if row["date"] == latest["date"]]
         current_index = (date.fromisoformat(latest["date"]) - public_v3_start_date).days + 1
         summary = (
-            f"Dia {current_index} de V5: {latest['reports']}/6 reportes, "
+            f"Dia {current_index} de V6: {latest['reports']}/6 reportes, "
             f"{latest['models_ok']}/30 modelos OK, {latest['claims']} claims, "
             f"{latest['contrasted']} contrastados, {latest['verified']} verificados estrictos, "
             f"{latest['refuted']} refutados y {latest['unknown']} sin dato o revision."
@@ -8269,21 +8272,21 @@ def create_app() -> Flask:
             parts.append(f"sin dato/revision {previous['unknown']} -> {latest['unknown']}")
             trend = "Respecto del dia anterior, " + "; ".join(parts) + "."
         else:
-            trend = "Es la primera medicion de la ventana V5; todavia no hay comparacion temporal."
+            trend = "Es la primera medicion de la ventana V6; todavia no hay comparacion temporal."
             refuted_delta = 0
         if previous and refuted_delta < 0:
             method_takeaway = (
-                "La V5 esta mostrando una lectura mas prudente: reduce refutaciones visibles y evita convertir "
+                "La V6 esta mostrando una lectura mas prudente: reduce refutaciones visibles y evita convertir "
                 "proximidad tematica o equivalencias dudosas en evidencia positiva."
             )
         elif latest["unknown"] > latest["contrasted"]:
             method_takeaway = (
-                "La V5 esta operando en modo conservador: cuando no hay fuente comparable clara, deja el claim "
+                "La V6 esta operando en modo conservador: cuando no hay fuente comparable clara, deja el claim "
                 "como sin dato o revision humana en vez de forzar una verificacion."
             )
         else:
             method_takeaway = (
-                "La V5 mantiene la distincion metodologica central: contrastar no equivale a verificar estrictamente."
+                "La V6 mantiene la distincion metodologica central: contrastar no equivale a verificar estrictamente."
             )
         review_focus = []
         for row in latest_reports:
@@ -8330,7 +8333,7 @@ def create_app() -> Flask:
             "method_version": active_method_version(),
             "calibration_start": serie_v2_calibration_start.isoformat(),
             "calibration_end": serie_v2_calibration_end.isoformat(),
-            "calibration_role": "corridas previas archivadas; no integran la ventana publica V5",
+            "calibration_role": "corridas previas archivadas; no integran la ventana publica V6",
             "start_date": public_v3_start_date.isoformat(),
             "end_date": serie10_end.isoformat(),
             "measurement_window": f"{public_v3_start_date.isoformat()} a {serie10_end.isoformat()}",
@@ -8417,13 +8420,13 @@ def create_app() -> Flask:
               <p><a class="button" href="/reportes/{escape(item['report_id'])}">Ver reporte</a></p>
             </article>"""
             for item in payload["recent_reports"]
-        ) or "<p class='help'>Todavia no hay reportes dentro de la ventana V5.</p>"
+        ) or "<p class='help'>Todavia no hay reportes dentro de la ventana V6.</p>"
         current = payload.get("current_day_index") or 0
         body = f"""
 <section class="hero">
   <div class="hero-main">
-    <div class="eyebrow">Ventana V5</div>
-    <h1>Medicion publica desde el 16/08/2026</h1>
+    <div class="eyebrow">Ventana V6</div>
+    <h1>Medicion publica desde el 21/08/2026</h1>
     <p class="lead">Ventana visible: {escape(payload['start_date'])} a {escape(payload['end_date'])}. La app excluye llamadas anteriores de historial, alertas y tablero publico para mostrar solo la serie defendible con set estable de modelos, validadores y reglas de agregacion.</p>
     <div class="hero-actions">
       <a class="button primary" href="/api/serie10">Ver JSON</a>
@@ -8461,10 +8464,10 @@ def create_app() -> Flask:
   <br>
   <table class="data-table"><thead><tr><th>Dia</th><th>Reportes</th><th>Modelos OK</th><th>Claims</th><th>Contrastados</th><th>Verif. estrictos</th><th>Refutados</th><th>Sin dato</th></tr></thead><tbody>{rows}</tbody></table>
 </section>
-<div class="section-head"><h2>Reportes recientes</h2><p>Lectura de los ultimos reportes dentro de la ventana V5.</p></div>
+<div class="section-head"><h2>Reportes recientes</h2><p>Lectura de los ultimos reportes dentro de la ventana V6.</p></div>
 <section class="cards">{recent}</section>
 """
-        return layout("Ventana V5 - IA en Evidencia", "/serie10", body)
+        return layout("Ventana V6 - IA en Evidencia", "/serie10", body)
 
     @app.get("/api/serie10")
     def api_serie10():

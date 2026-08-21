@@ -20,9 +20,9 @@ def _extract_date_constants(source: str) -> dict[str, tuple[int, int, int]]:
 
 
 def test_serie10_window_length_matches_serie10_days():
-    """serie10_end - v5_started_at + 1 dia debe coincidir con serie10_days.
+    """serie10_end - v6_started_at + 1 dia debe coincidir con serie10_days.
 
-    v5_started_at es el inicio de la ventana publica activa (antes era
+    v6_started_at es el inicio de la ventana publica activa (antes era
     serie_v2_start, cuando V4 era la ventana vigente; se actualiza cada vez
     que arranca una fase nueva). Si alguien mueve el inicio o el fin de la
     ventana activa sin actualizar el otro extremo, este test debe fallar.
@@ -32,8 +32,8 @@ def test_serie10_window_length_matches_serie10_days():
     source = WEB_PY.read_text(encoding="utf-8")
     constants = _extract_date_constants(source)
 
-    match = re.search(r"v5_started_at\s*=\s*datetime\((\d+),\s*(\d+),\s*(\d+)", source)
-    assert match, "no se encontro v5_started_at en web.py"
+    match = re.search(r"v6_started_at\s*=\s*datetime\((\d+),\s*(\d+),\s*(\d+)", source)
+    assert match, "no se encontro v6_started_at en web.py"
     start = date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
 
     assert "serie10_end" in constants, "no se encontro serie10_end en web.py"
@@ -46,7 +46,7 @@ def test_serie10_window_length_matches_serie10_days():
     actual_days = (end - start).days + 1
 
     assert actual_days == serie10_days, (
-        f"v5_started_at={start} a serie10_end={end} son {actual_days} dias, "
+        f"v6_started_at={start} a serie10_end={end} son {actual_days} dias, "
         f"pero serie10_days={serie10_days}. Las tres constantes deben quedar consistentes."
     )
 

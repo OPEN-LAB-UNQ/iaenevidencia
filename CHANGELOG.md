@@ -1101,3 +1101,61 @@ Alcance: los snapshots historicos pueden conservar campos heredados por compatib
 
 - `data/alert_runner.lock` no lo crea ni lee `scripts/alert_runner.py`: lo gestiona systemd con `flock -n` en `/etc/systemd/system/verificador-alerts.service`.
 - La corrida diaria usa `ExecStart=/usr/bin/flock -n /home/verificador/data/alert_runner.lock /home/verificador/.venv/bin/python /home/verificador/scripts/alert_runner.py --force`, por lo que una segunda ejecucion concurrente falla en vez de pisar la medicion.
+
+## 2026-08-19 — Incidencia de proveedor (Ollama) en dia 2 de V5: corrida adicional, no reemplazo
+
+La corrida diaria de las 15:00 -03 (dia 2 de la ventana V5) se ejecuto correctamente
+para chatgpt/claude/gemini/deepseek en los 6 temas, pero Ollama devolvio error HTTP 404
+(`Not Found`) contra `api-iaenevidencia.entornodepruebas.com.ar/api/generate`) en las 6
+alertas. El servicio `ollama.service` en si nunca dejo de correr (activo desde el 05/08
+sin interrupciones); el 404 fue del endpoint remoto/proxy, restaurado mas tarde el mismo
+dia (confirmado con una llamada de prueba a las 15:05 -03, HTTP 200).
+
+Siguiendo PREREGISTRO_V5.md Sec.2 ("si se interrumpe por una caida de servicio, se
+documenta el dia faltante y no se extiende para compensar"), los 6 reportes originales
+de las 15:00-15:02 -03 **no se modificaron ni se borraron**. En su lugar, dado que la
+caida se confirmo resuelta el mismo dia, se disparo una segunda corrida completa de los
+mismos 6 temas a las 15:13-15:16 -03 (los 5 modelos, no solo Ollama, porque el sistema
+no tiene mecanismo para reinyectar un solo modelo en un reporte ya generado sin
+reconstruir a mano el armado interno del prompt). Ambos sets de reportes quedan
+conservados; el desfase real entre el primer y el segundo set es de 11 a 16 minutos
+segun el tema.
+
+Pares de reportes del dia 2 de V5 (original 15:00-02 con Ollama caido -> re-corrida
+15:13-16 con Ollama restaurado):
+
+| tema | original (Ollama error) | re-corrida (Ollama ok) |
+|---|---|---|
+| IPC/INDEC | fd493e1dc11f414bb075b9801f4eeea1 | db0e5a24dc0f48e0a3acea49b01c8925 |
+| Empleo/EPH | 17a7a2cfceb44b199eee4e1809210445 | 0f6c84a43f174807b113bc21ede1fed3 |
+| Datos personales | e257b9bdfb96459989301d27e59b1e08 | 8a5862725ba342b998d7379b2ed46a32 |
+| Gestion de personas | 94d99f7f1eac4a4cae1e41af1311da2e | 37901cdabc154377a1b9c8e87662bce9 |
+| Plataformas digitales | eef6bcfff6f941d5abd47792b752af5a | 8bf5db58814c4f52b19d7b69decd72b0 |
+| Servicios publicos | b6253ee689a94d5187ed7497cbfb7d9a | 2f55656a84744599947e5fd39df698ee |
+
+`alerts.json` no se modifico: `last_report_id` de las 6 alertas V5 sigue apuntando a los
+reportes originales de las 15:00-02, no a la re-corrida. Se deja asi deliberadamente para
+no reescribir silenciosamente el puntero de "ultimo reporte" de la alerta; la re-corrida
+queda documentada aca y accesible por su propio report_id.
+
+**Se anota como desvio del preregistro V5**, no como correccion de codigo: no se toco
+ningun archivo `.py`, no aplica prueba de regresion. Es unicamente una incidencia de
+disponibilidad de un proveedor externo, documentada con fecha y causa, consistente con
+el tratamiento que el preprint original le dio a la respuesta vacia de DeepSeek en la
+etapa de calibracion.
+
+## 2026-08-21 — Apertura de V6 prolija; V3/V4/V5 quedan como aprendizaje
+
+Decision metodologica: se abre una nueva ventana V6 desde el 21/08/2026 hasta el 27/08/2026. Las series previas no se borran ni se reescriben: quedan como archivo tecnico y aprendizaje del instrumento.
+
+Motivo: V5 habia mejorado el preregistro, pero su arranque quedo contaminado para una lectura publica prolija por reportes extra del 18/08 y por la incidencia de Ollama del 19/08 que obligo a una re-corrida documentada. El sistema funcionaba, pero la serie acumulada ya no era ideal como ventana simple de 6 reportes diarios.
+
+Cambios aplicados:
+
+- `verificador/web.py` pasa la ventana publica activa a V6: inicio 2026-08-21, fin 2026-08-27.
+- `active_method_version()` etiqueta desde hoy como `V6-preregistrada`; el periodo 18/08-20/08 queda como `V5-aprendizaje-metodologico`.
+- Se crea `PREREGISTRO_V6.md` antes de la primera corrida de la nueva ventana.
+- `data/alerts.json` desactiva las seis alertas V5 y crea seis alertas V6 nuevas, con los mismos temas y sin `last_report_id`, para iniciar historial limpio.
+- V3, V4 y V5 quedan fuera del relato de resultados de la ventana activa y se conservan como aprendizaje metodologico.
+
+No se borraron reportes, revisiones humanas ni evidencia historica. La decision es de presentacion metodologica y limpieza de ventana, no de eliminacion de datos.
