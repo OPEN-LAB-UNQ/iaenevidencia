@@ -4,6 +4,13 @@ Cronologia de decisiones que afectan como se leen las metricas de verificabilida
 Sigue el mismo principio que la Serie V1/V2: nada se borra, se corrige con nota visible.
 
 
+## 2026-08-21 (cont.) — Tratamiento explicito de llamadas repetidas en V5
+
+Se registra en la app y en el JSON publico que las llamadas repetidas de V5 quedan como archivo metodologico, no como observaciones independientes. En particular: el 18/08 hubo llamados extra sobre IPC antes de consolidar la corrida diaria y el 19/08 hubo re-corrida completa de los seis temas por incidencia de proveedor/modelo.
+
+Decision metodologica: no se borran reportes historicos, porque muestran el aprendizaje del instrumento; pero tampoco se los mezcla con la ventana publica V6. Si V5 se analiza como archivo, se debe elegir una sola corrida canonica por tema/dia y tratar la otra como repeticion tecnica.
+
+
 ## 2026-08-18 (cont.) — Corrige enrutamiento de fuente: "iva" matcheaba dentro de "activa"
 
 Encuentra y corrige la causa del enrutamiento erroneo senalado en el

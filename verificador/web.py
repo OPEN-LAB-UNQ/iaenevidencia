@@ -8307,6 +8307,29 @@ def create_app() -> Flask:
             "review_focus": review_focus[:6],
         }
 
+
+    def archived_methodological_incidents() -> list[dict]:
+        return [
+            {
+                "date": "2026-08-18",
+                "series": "V5-aprendizaje-metodologico",
+                "kind": "llamados_extra_pre_corrida",
+                "scope": "inflacion",
+                "public_metric_treatment": "excluido_de_V6",
+                "archive_treatment": "se conserva como aprendizaje; no se cuenta como observacion independiente",
+                "note": "Hubo llamados manuales/pruebas sobre IPC antes de consolidar la corrida diaria; por eso V5 no se usa como ventana publica limpia.",
+            },
+            {
+                "date": "2026-08-19",
+                "series": "V5-aprendizaje-metodologico",
+                "kind": "re_corrida_completa",
+                "scope": "seis_temas",
+                "public_metric_treatment": "excluido_de_V6",
+                "archive_treatment": "si se analiza V5 historica, usar una sola corrida canonica por tema/dia y tratar la otra como repeticion tecnica",
+                "note": "La repeticion respondio a una incidencia de proveedor/modelo y a la necesidad de estabilizar la serie antes de abrir V6.",
+            },
+        ]
+
     def serie10_status_payload() -> dict:
         rows = serie10_reports()
         by_day: dict[str, dict] = {}
@@ -8352,6 +8375,8 @@ def create_app() -> Flask:
             "refuted_total": sum(row["refuted_claims"] for row in rows),
             "unknown_total": sum(row["unknown_claims"] for row in rows),
             "metric_note": "contrastados incluye verificados estrictos y refutados; verificados estrictos excluye refutados y casos enviados a revision humana.",
+            "archive_note": "V3/V4/V5 se conservan como archivo metodologico. Las llamadas repetidas de V5 no integran la medicion publica V6.",
+            "archived_methodological_incidents": archived_methodological_incidents(),
             "daily_interpretation": daily_interpretation,
             "days": day_rows,
             "recent_reports": list(reversed(rows[-12:])),
@@ -8421,6 +8446,16 @@ def create_app() -> Flask:
             </article>"""
             for item in payload["recent_reports"]
         ) or "<p class='help'>Todavia no hay reportes dentro de la ventana V6.</p>"
+        archived_incidents = "".join(
+            f"""
+            <article class="card">
+              <div class="kicker">{escape(item['date'])} · {escape(item['series'])}</div>
+              <h3>{escape(item['kind'])}</h3>
+              <p>{escape(item['note'])}</p>
+              <p><strong>Tratamiento:</strong> {escape(item['archive_treatment'])}</p>
+            </article>"""
+            for item in payload.get("archived_methodological_incidents", [])
+        )
         current = payload.get("current_day_index") or 0
         body = f"""
 <section class="hero">
@@ -8466,6 +8501,13 @@ def create_app() -> Flask:
 </section>
 <div class="section-head"><h2>Reportes recientes</h2><p>Lectura de los ultimos reportes dentro de la ventana V6.</p></div>
 <section class="cards">{recent}</section>
+<section class="panel">
+  <div class="section-head" style="margin-top:0;">
+    <h2>Archivo metodologico</h2>
+    <p>{escape(payload.get('archive_note') or '')}</p>
+  </div>
+  <section class="cards">{archived_incidents}</section>
+</section>
 """
         return layout("Ventana V6 - IA en Evidencia", "/serie10", body)
 
