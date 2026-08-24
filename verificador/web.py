@@ -1688,7 +1688,7 @@ def create_app() -> Flask:
         "preregistrada completa antes de la primera corrida (ver PREREGISTRO_V6.md). "
         "La ventana V4 (16 al 18 de agosto) se cerro en su dia 3 de 7 al superar el "
         "criterio de deteccion preregistrado (tasa de reversion de veredicto definitivo "
-        "por encima del 5%) y queda archivada como registro de calibracion, igual que V3. "
+        "por encima del 5%) y queda archivada como registro de calibracion. V3 y V5 tambien quedan como archivo metodologico y aprendizaje del instrumento. "
         "Las corridas anteriores permanecen como archivo tecnico y no alimentan la vista "
         "publica, el historial ni las alertas visibles."
     )
@@ -2922,7 +2922,7 @@ def create_app() -> Flask:
 <section class="panel phase-notice">
   <div class="kicker">{escape(public_v3_label)}</div>
   <h2>Desde {escape(public_v3_started_at.strftime('%d/%m/%Y %H:%M'))}: solo mediciones limpias</h2>
-  <p>La vista publica queda concentrada en reportes V6 generados desde el 21/08/2026. Lo anterior (incluidas las ventanas V3, V4 y V5, cerrada en su dia 3) permanece disponible como archivo tecnico, pero no alimenta el historial ni las alertas visibles.</p>
+  <p>La vista publica queda concentrada en reportes V6 generados desde el 21/08/2026. Lo anterior (V3, V4 y V5) permanece disponible como archivo tecnico y aprendizaje metodologico, pero no alimenta el historial ni las alertas visibles. La V4 fue la ventana cerrada en su dia 3; V5 queda como prueba de ajuste previa a V6.</p>
 </section>"""
 
     def alert_started_at(alert: dict) -> datetime | None:
@@ -5564,7 +5564,7 @@ def create_app() -> Flask:
 </section>
 
 <section class="panel">
-  <h2>Lectura V3</h2>
+  <h2>Lectura V6</h2>
   <p>La capa de fuentes distingue entre fuente integrada, fuente candidata y falta de dato comparable. Cuando no alcanza para verificar o refutar automaticamente, el claim queda marcado para revision humana asistida por IA focalizada: no corrige la serie, controla el uso responsable de claims sensibles antes de convertirlos en evidencia para decidir.</p>
   <div class="theme-list">
     <span class="theme-chip">fuente_integrada</span>
@@ -6096,7 +6096,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Alertas</div>
     <h1>Segui como evoluciona la mirada de las IA</h1>
-    <p class="lead">Las alertas convierten una consulta aislada en una archivo tecnico: permiten volver a medir un tema y detectar si los modelos corrigen errores, incorporan fuentes, incorporan evidencia o mantienen omisiones sobre Argentina.</p>
+    <p class="lead">Las alertas convierten una consulta aislada en un archivo tecnico: permiten volver a medir un tema y detectar si los modelos corrigen errores, incorporan fuentes, incorporan evidencia o mantienen omisiones sobre Argentina.</p>
     <div class="hero-actions">
       <a class="button primary" href="#crear-alerta">Crear alerta</a>
       <a class="button" href="/historial">Ver historial</a>
@@ -6109,7 +6109,7 @@ def create_app() -> Flask:
       <div class="guide-step"><span class="num">1</span><div><strong>Persistencias</strong><span>Errores u omisiones que siguen apareciendo.</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Correcciones</strong><span>Fuentes o normas que los modelos empiezan a mencionar.</span></div></div>
       <div class="guide-step"><span class="num">3</span><div><strong>Cambios</strong><span>Nuevos riesgos, contradicciones o faltantes de evidencia.</span></div></div>
-      <div class="guide-step"><span class="num">4</span><div><strong>Ritmo</strong><span>48 horas para agenda caliente; semanal o mensual para temas mas estables.</span></div></div>
+      <div class="guide-step"><span class="num">4</span><div><strong>Ritmo</strong><span>V6 corre diariamente durante la ventana limpia; fuera de esa ventana, el ritmo puede ajustarse segun estabilidad del tema y costo de revision.</span></div></div>
     </div>
   </aside>
 </section>
@@ -6684,7 +6684,7 @@ def create_app() -> Flask:
                 "text": (
                     "Desde esta fecha IA en Evidencia inicia una nueva linea de medicion con cinco modelos: "
                     "ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek. "
-                    "La archivo tecnico anterior se conserva como evidencia de tres modelos: ChatGPT, Claude y Gemini. "
+                    "El archivo tecnico anterior se conserva como evidencia de tres modelos: ChatGPT, Claude y Gemini. "
                     "Las alertas, la campana UNQ, los graficos y los CSV nuevos empiezan desde esta linea de base."
                 ),
                 "tags": ["linea base", "cinco modelos", "DeepSeek", "campaña UNQ"],
@@ -8476,16 +8476,7 @@ def create_app() -> Flask:
             </article>"""
             for item in payload["recent_reports"]
         ) or "<p class='help'>Todavia no hay reportes dentro de la ventana V6.</p>"
-        archived_incidents = "".join(
-            f"""
-            <article class="card">
-              <div class="kicker">{escape(item['date'])} · {escape(item['series'])}</div>
-              <h3>{escape(item['kind'])}</h3>
-              <p>{escape(item['note'])}</p>
-              <p><strong>Tratamiento:</strong> {escape(item['archive_treatment'])}</p>
-            </article>"""
-            for item in payload.get("archived_methodological_incidents", [])
-        )
+        archive_summary = escape(payload.get("archive_note") or "")
         current = payload.get("current_day_index") or 0
         body = f"""
 <section class="hero">
@@ -8534,9 +8525,9 @@ def create_app() -> Flask:
 <section class="panel">
   <div class="section-head" style="margin-top:0;">
     <h2>Archivo metodologico</h2>
-    <p>{escape(payload.get('archive_note') or '')}</p>
+    <p>{archive_summary} Para ver la bitacora de calibraciones y errores corregidos, usar la seccion Aprendizajes.</p>
   </div>
-  <section class="cards">{archived_incidents}</section>
+  <a class="button" href="/aprendizajes">Ver aprendizajes</a>
 </section>
 """
         return layout("Ventana V6 - IA en Evidencia", "/serie10", body)
