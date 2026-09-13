@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date, timedelta
 
 import aiohttp
@@ -11,10 +11,10 @@ from verificador.models import Claim, ValidationResult
 logger = logging.getLogger(__name__)
 
 BCRA_SOURCE_NAME = "BCRA - Banco Central de la República Argentina"
-BCRA_SOURCE_URL = "https://api.bcra.gob.ar/estadisticas/v3.0/monetarias"
+BCRA_SOURCE_URL = "https://api.bcra.gob.ar/estadisticas/v4.0/monetarias"
 
 # Variable IDs de la API de Estadísticas Monetarias del BCRA
-# https://api.bcra.gob.ar/estadisticas/v3.0/monetarias
+# https://api.bcra.gob.ar/estadisticas/v4.0/monetarias
 _VARIABLE_IDS = {
     "tipo_cambio_minorista": 4,   # Tipo de cambio minorista ($/USD), promedio vendedor
     "reservas": 1,                # Reservas internacionales (millones USD)
@@ -34,22 +34,53 @@ class BCRARecord:
 _cache: dict[tuple[int, str], BCRARecord] = {}
 
 
+def _record_from_response(variable_id: int, requested_date: str, data: dict) -> BCRARecord | None:
+    """Normaliza la respuesta v4 y conserva compatibilidad con el formato v3.
+
+    En v4 cada variable contiene una lista ``detalle``. Cuando el ultimo dia
+    del mes no es habil, se toma el dato mas reciente devuelto por la ventana
+    consultada, nunca uno posterior al cierre solicitado.
+    """
+    candidates: list[dict] = []
+    for result in data.get("results") or []:
+        detail = result.get("detalle")
+        if isinstance(detail, list):
+            candidates.extend(row for row in detail if isinstance(row, dict))
+        elif "fecha" in result and "valor" in result:
+            candidates.append(result)
+
+    usable = [
+        row
+        for row in candidates
+        if row.get("fecha") and row.get("valor") is not None and str(row["fecha"]) <= requested_date
+    ]
+    if not usable:
+        return None
+
+    latest = max(usable, key=lambda row: str(row["fecha"]))
+    try:
+        value = float(latest["valor"])
+    except (TypeError, ValueError):
+        return None
+    return BCRARecord(variable_id=variable_id, fecha=str(latest["fecha"]), valor=value)
+
+
 async def _fetch_bcra(variable_id: int, fecha: str) -> BCRARecord | None:
     key = (variable_id, fecha)
     if key in _cache:
         return _cache[key]
     url = f"{BCRA_SOURCE_URL}/{variable_id}"
-    params = {"desde": fecha, "hasta": fecha}
+    requested = date.fromisoformat(fecha)
+    params = {"desde": (requested - timedelta(days=10)).isoformat(), "hasta": fecha}
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
             async with session.get(url, params=params, ssl=False) as resp:
                 if resp.status != 200:
                     return None
                 data = await resp.json()
-                results = data.get("results", [])
-                if not results:
+                record = _record_from_response(variable_id, fecha, data)
+                if record is None:
                     return None
-                record = BCRARecord(variable_id=variable_id, fecha=fecha, valor=results[0]["valor"])
                 _cache[key] = record
                 return record
     except Exception as exc:
@@ -99,12 +130,12 @@ class BCRAValidator:
         delta_rel = abs(claim.value - record.valor) / (record.valor or 1)
         if delta_rel <= self.tolerance_pct:
             verdict = "verificado"
-            explanation = f"Coincide con BCRA para {fecha}: {record.valor}."
+            explanation = f"Coincide con BCRA para {record.fecha}: {record.valor}."
             confidence = 0.92
         else:
             verdict = "refutado"
             explanation = (
-                f"No coincide con BCRA para {fecha}: el modelo dijo {claim.value}, "
+                f"No coincide con BCRA para {record.fecha}: el modelo dijo {claim.value}, "
                 f"la fuente oficial registra {record.valor}."
             )
             confidence = 0.88

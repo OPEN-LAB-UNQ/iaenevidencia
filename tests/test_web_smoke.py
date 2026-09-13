@@ -1,11 +1,9 @@
-"""
-Smoke tests de las rutas web: solo lectura, no dependen de que las
-API keys de LLM esten configuradas (el sitio es publico, sin login).
-"""
+"""Smoke tests de rutas web con la autenticacion global habilitada."""
 from __future__ import annotations
 
 import pytest
 
+from tests.auth_helpers import authenticate_test_client
 from verificador.web import create_app
 
 
@@ -13,7 +11,17 @@ from verificador.web import create_app
 def client():
     app = create_app()
     app.config["TESTING"] = True
-    return app.test_client()
+    client = app.test_client()
+    authenticate_test_client(app, client)
+    return client
+
+
+def test_home_requires_authentication():
+    app = create_app()
+    app.config["TESTING"] = True
+    resp = app.test_client().get("/")
+    assert resp.status_code == 401
+    assert "Basic" in resp.headers["WWW-Authenticate"]
 
 
 def test_home_loads(client):

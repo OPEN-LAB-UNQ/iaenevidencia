@@ -10,8 +10,16 @@ from verificador.models import Claim, ValidationResult
 logger = logging.getLogger(__name__)
 
 INFOLEG_SOURCE_NAME = "InfoLEG - Información Legislativa y Documental"
-INFOLEG_SOURCE_URL = "http://servicios.infoleg.gob.ar/infolegInternet/verNorma.do"
-INFOLEG_SEARCH_URL = "http://servicios.infoleg.gob.ar/infolegInternet/buscar.do"
+INFOLEG_SOURCE_URL = "https://servicios.infoleg.gob.ar/infolegInternet/verNorma.do"
+INFOLEG_SEARCH_URL = "https://servicios.infoleg.gob.ar/infolegInternet/buscar.do"
+INFOLEG_USER_AGENT = "IAEnEvidencia/1.0 (+https://iaenevidencia.entornodepruebas.com.ar)"
+
+
+def infoleg_request_headers() -> dict[str, str]:
+    return {
+        "User-Agent": INFOLEG_USER_AGENT,
+        "Accept": "text/html,application/xhtml+xml",
+    }
 
 # Leyes con número de normativa InfoLEG conocido para búsqueda directa
 _KNOWN_LAWS: dict[str, dict] = {
@@ -27,9 +35,14 @@ _KNOWN_LAWS: dict[str, dict] = {
 
 
 def _normalize_law_ref(text: str) -> str | None:
-    m = re.search(r"ley\s+(\d{4,6})", text.lower())
+    m = re.search(
+        r"\bley\s+(?:n(?:ro)?[°.ºo]?\s*)?(\d{1,3}(?:\.\d{3})?|\d{4,6})\b",
+        text.lower(),
+    )
     if m:
-        return f"ley {m.group(1)}"
+        digits = m.group(1).replace(".", "")
+        if 4 <= len(digits) <= 6:
+            return f"ley {digits}"
     return None
 
 
@@ -47,7 +60,7 @@ class InfoLEGValidator:
             url = f"{INFOLEG_SOURCE_URL}?id={known['id']}"
             try:
                 async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as session:
-                    async with session.get(url, ssl=False) as resp:
+                    async with session.get(url, headers=infoleg_request_headers()) as resp:
                         exists = resp.status == 200
             except Exception:
                 exists = False
