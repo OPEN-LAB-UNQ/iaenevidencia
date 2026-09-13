@@ -8400,6 +8400,51 @@ def create_app() -> Flask:
             },
         ]
 
+    def human_review_v6_summary() -> dict:
+        v6_report_ids = {row["report_id"] for row in serie10_reports()}
+        by_auto: dict[str, dict[str, int]] = {}
+        tipo_error_counts: dict[str, int] = {}
+        total = 0
+        if human_reviews_path.exists():
+            claims_by_key: dict[tuple[str, str], str] = {}
+            for path_report in reports_dir.glob("*.json"):
+                try:
+                    payload = json.loads(path_report.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    continue
+                rid = payload.get("id")
+                if rid not in v6_report_ids:
+                    continue
+                for model in (payload.get("verification") or {}).get("models", []):
+                    mname = model.get("name")
+                    for idx, claim in enumerate(model.get("claims", [])):
+                        claims_by_key[(rid, f"{mname}:{idx}")] = claim.get("verdict")
+            for line in human_reviews_path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                key = (entry.get("report_id"), entry.get("claim_key"))
+                auto_verdict = claims_by_key.get(key)
+                if auto_verdict is None:
+                    continue
+                human_verdict = entry.get("veredicto_humano") or "sin_clasificar"
+                bucket = by_auto.setdefault(auto_verdict, {})
+                bucket[human_verdict] = bucket.get(human_verdict, 0) + 1
+                total += 1
+                tipo_error = entry.get("tipo_error")
+                if tipo_error:
+                    tipo_error_counts[tipo_error] = tipo_error_counts.get(tipo_error, 0) + 1
+        return {
+            "total_revisado": total,
+            "por_veredicto_automatico": by_auto,
+            "tipo_error_counts": dict(sorted(tipo_error_counts.items(), key=lambda kv: -kv[1])),
+            "revisor": "Maximiliano Ariel Perez - supervisado por humano asistido por IA",
+            "metodo_nota": "Revision realizada por un unico revisor humano asistido por IA, sin doble anotacion independiente.",
+        }
+
     def serie10_status_payload() -> dict:
         rows = serie10_reports()
         by_day: dict[str, dict] = {}
@@ -8446,6 +8491,7 @@ def create_app() -> Flask:
             "unknown_total": sum(row["unknown_claims"] for row in rows),
             "metric_note": "contrastados incluye verificados estrictos y refutados; verificados estrictos excluye refutados y casos enviados a revision humana asistida por IA.",
             "archive_note": "V3/V4/V5 se conservan como archivo metodologico. Las llamadas repetidas de V5 no integran la medicion publica V6.",
+            "human_review_v6": human_review_v6_summary(),
             "archived_methodological_incidents": archived_methodological_incidents(),
             "daily_interpretation": daily_interpretation,
             "days": day_rows,
@@ -8545,6 +8591,21 @@ def create_app() -> Flask:
         ) or "<p class='help'>Todavia no hay reportes dentro de la ventana V6.</p>"
         archive_summary = escape(payload.get("archive_note") or "")
         current = payload.get("current_day_index") or 0
+        hr = payload.get("human_review_v6") or {}
+        hr_total = hr.get("total_revisado") or 0
+        hr_by_auto = hr.get("por_veredicto_automatico") or {}
+        hr_rows = ""
+        for auto_label, key in [("Verificado (automatico)", "verificado"), ("Refutado (automatico)", "refutado"), ("Sin dato (automatico)", "sin_dato")]:
+            bucket = hr_by_auto.get(key) or {}
+            n = sum(bucket.values())
+            if not n:
+                continue
+            detalle = ", ".join(f"{v}: {c}" for v, c in sorted(bucket.items(), key=lambda kv: -kv[1]))
+            hr_rows += f"<tr><td>{escape(auto_label)}</td><td>{n}</td><td>{escape(detalle)}</td></tr>"
+        hr_tipos = "".join(
+            f"<li>{escape(tipo)}: {count}</li>"
+            for tipo, count in list((hr.get("tipo_error_counts") or {}).items())[:12]
+        )
         body = f"""
 <section class="hero">
   <div class="hero-main">
@@ -8589,6 +8650,18 @@ def create_app() -> Flask:
 </section>
 <div class="section-head"><h2>Reportes recientes</h2><p>Lectura de los ultimos reportes dentro de la ventana V6.</p></div>
 <section class="cards">{recent}</section>
+<section class="panel">
+  <div class="section-head" style="margin-top:0;">
+    <h2>Revision humana asistida por IA - resultados</h2>
+    <p>Se registraron {hr_total} revisiones humanas asistidas por IA sobre claims de la ventana V6, realizadas por un unico revisor (sin doble anotacion independiente). La tabla compara el veredicto automatico original contra el veredicto humano final.</p>
+  </div>
+  <table class="data-table"><thead><tr><th>Veredicto automatico</th><th>n</th><th>Veredicto humano (desglose)</th></tr></thead><tbody>{hr_rows}</tbody></table>
+  <br>
+  <div class="verification-card">
+    <strong>Tipos de error del verificador mas frecuentes</strong>
+    <ul class="clean">{hr_tipos}</ul>
+  </div>
+</section>
 <section class="panel">
   <div class="section-head" style="margin-top:0;">
     <h2>Archivo metodologico</h2>
