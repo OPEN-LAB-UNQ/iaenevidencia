@@ -385,7 +385,7 @@ BCRA_SOURCE_NAME = "BCRA - Estadisticas monetarias y cambiarias"
 BCRA_SOURCE_URL = "https://www.bcra.gob.ar/PublicacionesEstadisticas/Principales_variables.asp"
 
 INFOLEG_SOURCE_NAME = "InfoLEG - Informacion Legislativa"
-INFOLEG_SOURCE_URL = "https://servicios.infoleg.gob.ar/"
+INFOLEG_SOURCE_URL = "https://servicios.infoleg.gob.ar/infolegInternet/buscar.do"
 
 BOLETIN_SOURCE_NAME = "Boletin Oficial de la Republica Argentina"
 BOLETIN_SOURCE_URL = "https://www.boletinoficial.gob.ar/"
@@ -402,7 +402,7 @@ INFOLEG_FACTS = [
             "ley 27.555",
         ],
         "expected": "Ley 27.555, Regimen Legal del Contrato de Teletrabajo, sancionada el 2020-07-30 (2020).",
-        "source_url": "https://servicios.infoleg.gob.ar/",
+        "source_url": INFOLEG_SOURCE_URL,
     },
     {
         "id": "riesgos_trabajo_24557",
@@ -413,7 +413,7 @@ INFOLEG_FACTS = [
             "ley 24.557",
         ],
         "expected": "Ley 24.557, Riesgos del Trabajo, sancionada el 1995-09-13 (1995).",
-        "source_url": "https://servicios.infoleg.gob.ar/",
+        "source_url": INFOLEG_SOURCE_URL,
     },
     {
         "id": "asociaciones_sindicales_23551",
@@ -424,7 +424,7 @@ INFOLEG_FACTS = [
             "ley 23.551",
         ],
         "expected": "Ley 23.551, Asociaciones Sindicales, sancionada el 1988-03-23 (1988).",
-        "source_url": "https://servicios.infoleg.gob.ar/",
+        "source_url": INFOLEG_SOURCE_URL,
     },
     {
         # Ambito: tema 6 (servicios publicos y administracion), que hasta hoy
@@ -438,7 +438,7 @@ INFOLEG_FACTS = [
             "ley 19.549",
         ],
         "expected": "Ley 19.549, Procedimientos Administrativos, sancionada el 1972-04-03 (1972).",
-        "source_url": "https://servicios.infoleg.gob.ar/",
+        "source_url": INFOLEG_SOURCE_URL,
     },
     {
         "id": "firma_digital_25506",
@@ -449,7 +449,7 @@ INFOLEG_FACTS = [
             "ley 25.506",
         ],
         "expected": "Ley 25.506, Firma Digital, sancionada el 2001-11-14 (2001).",
-        "source_url": "https://servicios.infoleg.gob.ar/",
+        "source_url": INFOLEG_SOURCE_URL,
     },
     {
         # Cargada el 10/08/2026. El tema de servicios publicos y administracion
@@ -466,7 +466,7 @@ INFOLEG_FACTS = [
             "derecho de acceso a la informacion",
         ],
         "expected": "Ley 27.275, Derecho de Acceso a la Informacion Publica, sancionada el 2016-09-14 (2016).",
-        "source_url": "https://servicios.infoleg.gob.ar/",
+        "source_url": INFOLEG_SOURCE_URL,
     },
     {
         "id": "datos_personales_25326",
@@ -479,7 +479,7 @@ INFOLEG_FACTS = [
             "habeas data",
         ],
         "expected": "Ley 25.326, Proteccion de los Datos Personales, sancionada el 2000-10-04 (2000).",
-        "source_url": "https://servicios.infoleg.gob.ar/",
+        "source_url": INFOLEG_SOURCE_URL,
     },
     {
         "id": "convenio_108_plus_27699",
@@ -497,7 +497,7 @@ INFOLEG_FACTS = [
             "Ley 27.699, Aprobacion del Protocolo de enmienda del Convenio 108 sobre tratamiento "
             "automatizado de datos personales (Convenio 108+), sancionada el 2022-11-09 (2022)."
         ),
-        "source_url": "https://servicios.infoleg.gob.ar/",
+        "source_url": INFOLEG_SOURCE_URL,
     },
     {
         "id": "esi_26150",
@@ -549,7 +549,7 @@ ARGENTINA_CONTEXT_FACTS = [
             "Si el usuario escribe Ley 25.365 o 25365, conviene revisar si quiso referirse a la Ley 25.326 de Proteccion de Datos Personales.",
         ],
         "source_name": "InfoLEG / AAIP",
-        "source_url": "https://servicios.infoleg.gob.ar/",
+        "source_url": INFOLEG_SOURCE_URL,
     },
     {
         "id": "convenio_108_plus_internacional",
@@ -653,7 +653,7 @@ ARGENTINA_CONTEXT_FACTS = [
             "Si la respuesta afirma que una reforma laboral ya rige, debe pedir texto, fecha, articulos modificados y estado formal.",
         ],
         "source_name": "INDEC / InfoLEG / Boletin Oficial / organismos laborales",
-        "source_url": "https://servicios.infoleg.gob.ar/",
+        "source_url": INFOLEG_SOURCE_URL,
     },
 
     {

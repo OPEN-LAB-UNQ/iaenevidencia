@@ -27,11 +27,13 @@ class Settings:
     db_path: Path
     report_dir: Path
     audit_log: Path
+    site_access_password: str = ""
 
 
 REQUIRED_ENV = (
     "OPENAI_API_KEY",
     "FLASK_SECRET_KEY",
+    "SITE_ACCESS_PASSWORD",
     "DATABASE_PATH",
 )
 
@@ -74,6 +76,7 @@ def load_settings(*, validate: bool = True) -> Settings:
         ollama_api_key=os.getenv("OLLAMA_API_KEY", ""),
         ollama_model=os.getenv("OLLAMA_MODEL", "Llama/Ollama"),
         flask_secret_key=_required("FLASK_SECRET_KEY") if validate else os.getenv("FLASK_SECRET_KEY", ""),
+        site_access_password=_required("SITE_ACCESS_PASSWORD") if validate else os.getenv("SITE_ACCESS_PASSWORD", ""),
         db_path=Path(_required("DATABASE_PATH") if validate else os.getenv("DATABASE_PATH", "data/verificador.sqlite3")),
         report_dir=Path(os.getenv("VERIFICADOR_REPORT_DIR", "reports")),
         audit_log=Path(os.getenv("VERIFICADOR_LOG", "data/audit.jsonl")),

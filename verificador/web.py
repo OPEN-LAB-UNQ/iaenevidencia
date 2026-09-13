@@ -53,6 +53,29 @@ MODEL_COLORS = {
 MODEL_LIST_TEXT = "ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek"
 
 
+def alert_schedule_is_healthy(
+    *,
+    active_alerts: int,
+    required_alerts: int,
+    today: date,
+    window_start: date,
+    window_end: date,
+    completed_days: int,
+    expected_days: int,
+    partial_days: int,
+) -> bool:
+    """Evalua alertas segun la fase real de la ventana metodologica."""
+    if window_start <= today <= window_end:
+        return active_alerts >= required_alerts
+    if today > window_end:
+        return (
+            active_alerts == 0
+            and completed_days == expected_days
+            and partial_days == 0
+        )
+    return active_alerts >= required_alerts
+
+
 CSS = """
 :root {
   --bg: #eef6fc;
@@ -1658,6 +1681,23 @@ def create_app() -> Flask:
     settings = load_settings(validate=True)
     app = Flask(__name__)
     app.secret_key = settings.flask_secret_key
+
+    SITE_ACCESS_PASSWORD = settings.site_access_password
+    SITE_ACCESS_EXEMPT_PATHS = {"/health"}
+
+    @app.before_request
+    def require_site_access():
+        if request.path in SITE_ACCESS_EXEMPT_PATHS:
+            return None
+        auth = request.authorization
+        supplied = (auth.password if auth else "") or ""
+        if not hmac.compare_digest(supplied, SITE_ACCESS_PASSWORD):
+            return Response(
+                "Acceso restringido. Ingresa la clave para continuar.",
+                401,
+                {"WWW-Authenticate": 'Basic realm="IA en Evidencia"'},
+            )
+        return None
 
     @app.after_request
     def no_store_html(response):
@@ -8432,16 +8472,43 @@ def create_app() -> Flask:
         alerts = read_alerts()
         serie = serie10_status_payload()
         runner = last_runner_event()
+        active_alerts = sum(1 for item in alerts if item.get("active") is not False)
+        required_alerts = serie["reports_per_day_expected"]
+        alerts_state_ok = alert_schedule_is_healthy(
+            active_alerts=active_alerts,
+            required_alerts=required_alerts,
+            today=date.fromisoformat(serie["today"]),
+            window_start=date.fromisoformat(serie["start_date"]),
+            window_end=date.fromisoformat(serie["end_date"]),
+            completed_days=serie["completed_days"],
+            expected_days=serie["days_expected"],
+            partial_days=serie["partial_days"],
+        )
         checks = {
             "service": True,
             "alerts_file": isinstance(alerts, list),
-            "active_alerts": sum(1 for item in alerts if item.get("active") is not False) >= 6,
+            "alerts_state": alerts_state_ok,
             "reports_dir": reports_dir.exists(),
             "method_locked": serie["method_locked"],
             "runner_seen": bool(runner),
         }
         ok = all(checks.values())
-        return {"ok": ok, "checks": checks, "serie10": serie, "last_runner_event": runner}, (200 if ok else 503)
+        alert_schedule = {
+            "active": active_alerts,
+            "required_during_window": required_alerts,
+            "window_active": serie10_is_active(),
+            "window_complete": (
+                serie["completed_days"] == serie["days_expected"]
+                and serie["partial_days"] == 0
+            ),
+        }
+        return {
+            "ok": ok,
+            "checks": checks,
+            "alert_schedule": alert_schedule,
+            "serie10": serie,
+            "last_runner_event": runner,
+        }, (200 if ok else 503)
 
 
     @app.get("/serie10")

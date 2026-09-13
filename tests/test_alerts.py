@@ -9,6 +9,7 @@ import json
 
 import pytest
 
+from tests.auth_helpers import authenticate_test_client
 from verificador.web import create_app
 
 
@@ -18,7 +19,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("VERIFICADOR_LOG", str(tmp_path / "audit.jsonl"))
     app = create_app()
     app.config["TESTING"] = True
-    return app.test_client()
+    client = app.test_client()
+    authenticate_test_client(app, client)
+    return client
 
 
 def _alerts_data(tmp_path):
