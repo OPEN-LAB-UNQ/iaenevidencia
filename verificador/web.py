@@ -8622,6 +8622,25 @@ def create_app() -> Flask:
                 continue
             detalle = ", ".join(f"{v}: {c}" for v, c in sorted(bucket.items(), key=lambda kv: -kv[1]))
             hr_rows += f"<tr><td>{escape(auto_label)}</td><td>{n}</td><td>{escape(detalle)}</td></tr>"
+        def _hr_share(bucket_key: str, confirmed_labels: tuple[str, ...]) -> tuple[int, int, int]:
+            bucket = hr_by_auto.get(bucket_key) or {}
+            n = sum(bucket.values())
+            ok = sum(bucket.get(label, 0) for label in confirmed_labels)
+            return ok, n, (round(100 * ok / n) if n else 0)
+
+        hr_errata = ""
+        abst_ok, abst_n, abst_pct = _hr_share("sin_dato", ("sin_evidencia_suficiente", "sin_dato_confirmado"))
+        _, _, ver_pct = _hr_share("verificado", ("evidencia", "evidencia_tolerancia"))
+        _, _, ref_pct = _hr_share("refutado", ("no_usar",))
+        abst_confirmadas = (hr_by_auto.get("sin_dato") or {}).get("sin_dato_confirmado", 0)
+        if abst_n and abst_confirmadas:
+            hr_errata = f"""
+  <br>
+  <div class="verification-card">
+    <strong>Fe de erratas de la ponencia (20/09/2026)</strong>
+    <p>La ponencia presentada a las Jornadas el 28/08/2026 informa que, de los {abst_n} claims que el verificador dejo "sin dato", {abst_ok - abst_confirmadas} (10%) eran abstenciones justificadas. Una relectura de esta misma revision muestra que otras {abst_confirmadas}, etiquetadas <code>sin_dato_confirmado</code>, tambien lo eran: el revisor anoto que el sistema habia hecho bien en no comparar un indicador o un periodo que no equivalia al de la fuente (por ejemplo, una tasa trimestral de la EPH contra un mes puntual). El valor correcto es <strong>{abst_ok} de {abst_n} ({abst_pct}%)</strong>. Las demas cifras de la ponencia coinciden con los datos de esta pagina.</p>
+    <p>La conclusion no cambia: la abstencion sigue siendo la categoria menos confiable del verificador ({ver_pct}% de acierto cuando afirma, {ref_pct}% cuando refuta, {abst_pct}% cuando se abstiene). El documento entregado no se modifica; se corrige aca, con nota visible.</p>
+  </div>"""
         hr_tipos = "".join(
             f"<li>{escape(tipo)}: {count}</li>"
             for tipo, count in list((hr.get("tipo_error_counts") or {}).items())[:12]
@@ -8676,6 +8695,7 @@ def create_app() -> Flask:
     <p>Se registraron {hr_total} revisiones humanas asistidas por IA sobre claims de la ventana V6, realizadas por un unico revisor (sin doble anotacion independiente). La tabla compara el veredicto automatico original contra el veredicto humano final.</p>
   </div>
   <table class="data-table"><thead><tr><th>Veredicto automatico</th><th>n</th><th>Veredicto humano (desglose)</th></tr></thead><tbody>{hr_rows}</tbody></table>
+  {hr_errata}
   <br>
   <div class="verification-card">
     <strong>Tipos de error del verificador mas frecuentes</strong>

@@ -59,3 +59,11 @@ def test_sobre_loads(client):
 def test_unknown_route_is_404(client):
     resp = client.get("/esto-no-existe-123")
     assert resp.status_code == 404
+
+
+def test_serie10_muestra_fe_de_erratas_si_hay_revision_v6(client):
+    html = client.get("/serie10").get_data(as_text=True)
+    if "sin_dato_confirmado" not in html:
+        pytest.skip("sin revision humana V6 cargada en este entorno")
+    assert "Fe de erratas de la ponencia" in html
+    assert "77 de 403 (19%)" in html

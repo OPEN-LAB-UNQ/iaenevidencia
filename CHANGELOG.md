@@ -1,3 +1,44 @@
+## 2026-09-20 (cont.) — Fe de erratas de la ponencia de las Jornadas: abstenciones justificadas 77/403 (19%), no 39/403 (10%)
+
+Al cotejar la ponencia entregada a las Jornadas el 28/08/2026
+(`IA_en_Evidencia_Jornadas_final.docx` y su resumen) contra
+`data/reports/` y `data/human_reviews.jsonl`, todas las cifras de sus Tablas
+2 y 3 coinciden con los datos **salvo una**.
+
+- **Lo que dice la ponencia:** de los 403 claims que el verificador dejó
+  `sin_dato`, 39 (10%) eran abstenciones justificadas y 364 (90%) fueron
+  corregidas por la revisión humana, de las cuales 88 caen en "otras
+  categorías". De ahí salen las frases "solo el 10%", "nueve de cada diez" y
+  "se abstiene con apenas 10%".
+- **Lo que dicen los datos:** dentro de esas 88 hay 38 revisiones con
+  `veredicto_humano = sin_dato_confirmado` (24 `periodicidad_no_equivalente`,
+  14 `indicador_no_equivalente`) cuyo comentario dice que el sistema hizo
+  bien en abstenerse ("Bien clasificado por el sistema: una EPH trimestral no
+  debe traducirse automáticamente a 'abril 2022'"). Son abstenciones
+  justificadas, no correcciones.
+- **Valor correcto:** 77 de 403 (19,1%) justificadas —39
+  `sin_evidencia_suficiente` + 38 `sin_dato_confirmado`—; 326 (80,9%)
+  corregidas; "otras categorías" 50.
+- **La conclusión no cambia:** la confiabilidad del verificador sigue siendo
+  desigual entre veredictos (88% cuando afirma, 84% cuando refuta, 19% cuando
+  se abstiene) y la abstención sigue siendo la categoría menos confiable. Las
+  38 abstenciones correctas respaldan además lo que la ponencia sostiene en
+  6.1 y 6.5 sobre variables no equivalentes.
+
+Qué se hizo:
+
+- Los documentos entregados **no se modifican**. Las versiones corregidas
+  quedaron aparte, en poder del responsable, para actas o versión final.
+- `/serie10` muestra una "Fe de erratas de la ponencia" debajo de la matriz de
+  revisión humana, con los valores calculados desde los datos. Test en
+  `tests/test_web_smoke.py`. Desplegado con reinicio del servicio.
+- La exposición oral, todavía pendiente, usará 19% / "ocho de cada diez".
+
+No es consecuencia de los arreglos de PostgreSQL de hoy: esas cifras nunca
+salieron de PostgreSQL. Se detectó al verificar si esos arreglos afectaban el
+documento.
+
+
 ## 2026-09-20 (cont.) — Métricas de la Serie V1 regeneradas conservando los valores publicados; precisión sobre los 565 revisados
 
 **Métricas V1.** Decisión del responsable: regenerar `data/methodology_metrics.json`
