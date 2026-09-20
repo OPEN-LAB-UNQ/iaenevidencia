@@ -1,3 +1,26 @@
+## 2026-09-20 (cont.) — Respaldo diario automático y permisos de una copia de `.env`
+
+Cambios operativos; no tocan datos, código de la app ni veredictos.
+
+- **Respaldo diario.** Nuevo `verificador-backup.timer` (04:30, systemd) que
+  ejecuta `/usr/local/sbin/verificador-backup`: `tar.gz` validado de `data/`
+  (verifica que estén todos los reportes y que `human_reviews.jsonl` sea JSON
+  legible) más `pg_dump` validado de `ia_evidencia`. Destino:
+  `/home/verificador-backups/` (0700, root), retención 14 días. Excluye
+  `.env`, `secrets/` y `data/human_review.key`. Primera corrida y prueba de
+  restauración hechas hoy: 213 reportes, contenido restaurado idéntico al
+  original. Complementa, no reemplaza, el backup diario del VPS que hace el
+  proveedor (Donweb): sirve para recuperar un archivo puntual sin restaurar
+  el servidor entero.
+- **Copia única de `backups/`** (copias manuales históricas) en
+  `/home/verificador-backups/copias-manuales-backups-dir-20260920.tar.gz`.
+- **Permisos.** `backups/env.api_update_20260726_181524` contenía 6 claves
+  de API y era legible por cualquier usuario del servidor (modo 644 en una
+  ruta 755). Se pasó a 600. El resto de las copias de `.env` ya estaba en
+  600. No hay evidencia de acceso indebido, pero en un servidor compartido
+  con ~40 servicios conviene rotar esas claves si siguen vigentes.
+
+
 ## 2026-09-20 — Documentación retroactiva: cierre de V6, incidente del 27/08, cambio de modelo DeepSeek, reset de V4 y commits sin nota
 
 **Nota de procedencia, antes que nada.** Una revisión completa del proyecto
