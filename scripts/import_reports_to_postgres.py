@@ -122,6 +122,31 @@ def historical_alerts_from_runner(root: Path) -> dict[str, dict[str, Any]]:
     return historical
 
 
+def claim_insert_statement(report_id: str, model_name: str, claim_index: int, claim: dict) -> str:
+    """Insert idempotente de un claim, identificado por su posicion en el reporte."""
+    return (
+        "insert into iae_model_claims(report_id, model_name, claim_index, claim_text, verdict, explanation, source_name, source_url, source_type, verificacion_tipo, raw) values ("
+        + ", ".join(
+            [
+                sql_literal(report_id),
+                sql_literal(model_name),
+                str(int(claim_index)),
+                sql_literal(claim.get("claim") or claim.get("text") or ""),
+                sql_literal(claim.get("verdict") or "sin_dato"),
+                sql_literal(claim.get("explanation")),
+                # El payload usa la clave "source"; "source_name"
+                # nunca existio y dejaba la columna vacia.
+                sql_literal(claim.get("source_name") or claim.get("source")),
+                sql_literal(claim.get("source_url")),
+                sql_literal(claim.get("source_type")),
+                sql_literal(claim_verification_kind(claim)),
+                json_literal(claim),
+            ]
+        )
+        + ") on conflict (report_id, model_name, claim_index) do nothing;"
+    )
+
+
 def build_sql(root: Path) -> str:
     alerts_path = root / "data" / "alerts.json"
     reports_dir = root / "data" / "reports"
@@ -130,7 +155,11 @@ def build_sql(root: Path) -> str:
     existing_report_ids = {path.stem for path in reports_dir.glob("*.json")} if reports_dir.exists() else set()
     statements: list[str] = [
         "begin;",
-        "create unique index if not exists idx_iae_model_claims_unique_v1 on iae_model_claims(report_id, model_name, md5(claim_text));",
+        # Unicidad por posicion del claim, no por texto: una oracion con dos
+        # metricas produce dos claims con el mismo texto y el indice v1
+        # (md5(claim_text)) descartaba el segundo. Ver CHANGELOG 2026-09-20.
+        "drop index if exists idx_iae_model_claims_unique_v1;",
+        "create unique index if not exists idx_iae_model_claims_unique_v2 on iae_model_claims(report_id, model_name, claim_index);",
         "create unique index if not exists idx_iae_context_references_unique_v1 on iae_context_references(report_id, coalesce(reference_id, ''), coalesce(title, '')) ;",
         "create unique index if not exists idx_iae_context_omissions_unique_v1 on iae_context_omissions(report_id, coalesce(topic, ''), coalesce(model_label, ''), md5(coalesce(message, '')));",
     ]
@@ -267,27 +296,8 @@ def build_sql(root: Path) -> str:
 
         for vm in verification.get("models") or []:
             model_name = vm.get("name") or vm.get("model") or "unknown"
-            for claim in vm.get("claims") or []:
-                statements.append(
-                    "insert into iae_model_claims(report_id, model_name, claim_text, verdict, explanation, source_name, source_url, source_type, verificacion_tipo, raw) values ("
-                    + ", ".join(
-                        [
-                            sql_literal(report_id),
-                            sql_literal(model_name),
-                            sql_literal(claim.get("claim") or claim.get("text") or ""),
-                            sql_literal(claim.get("verdict") or "sin_dato"),
-                            sql_literal(claim.get("explanation")),
-                            # El payload usa la clave "source"; "source_name"
-                            # nunca existio y dejaba la columna vacia.
-                            sql_literal(claim.get("source_name") or claim.get("source")),
-                            sql_literal(claim.get("source_url")),
-                            sql_literal(claim.get("source_type")),
-                            sql_literal(claim_verification_kind(claim)),
-                            json_literal(claim),
-                        ]
-                    )
-                    + ") on conflict do nothing;"
-                )
+            for claim_index, claim in enumerate(vm.get("claims") or []):
+                statements.append(claim_insert_statement(report_id, model_name, claim_index, claim))
 
         for ref in report.get("context_references") or []:
             statements.append(

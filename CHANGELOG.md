@@ -1,3 +1,85 @@
+## 2026-09-20 (cont.) — PostgreSQL: recupera 367 claims perdidos y marca los 18 reportes del reset de V4
+
+Corrige los puntos 1 y 2 del aviso de hoy sobre PostgreSQL (§6). Los puntos
+3 y 4 siguen abiertos (ver al final). **No se tocó ningún reporte JSON, ni
+`human_reviews.jsonl`, ni `data/methodology_metrics.json`.**
+
+### El defecto
+
+`idx_iae_model_claims_unique_v1` definía la unicidad de un claim como
+`(report_id, model_name, md5(claim_text))`. Cuando una oración trae dos
+métricas ("la tasa de actividad fue del 48,4% y la de empleo del 45,3%"), el
+extractor produce correctamente dos claims con el mismo texto y distinto
+valor; el importador insertaba el primero y descartaba el segundo en
+silencio (`on conflict do nothing`). Medido hoy contra los JSON: **3.232
+claims en los reportes, 2.865 en PostgreSQL; faltaban 367, todos por esta
+causa y ninguno por otra.** Por serie: calibración/V1 9, V2-serie10 252, V3
+74, V4 18, V5 4, V6 10.
+
+### La corrección
+
+- Nueva columna `iae_model_claims.claim_index` (posición del claim dentro de
+  reporte y modelo, la misma que usa `claim_key` en `human_reviews.jsonl`) y
+  nuevo índice único `idx_iae_model_claims_unique_v2` sobre
+  `(report_id, model_name, claim_index)`. El índice v1 se eliminó.
+- Migración única `scripts/migrate_claim_index.py` (corre en seco por
+  defecto; aborta si alguna fila no tiene correspondencia en los JSON). A las
+  2.865 filas existentes les asignó `claim_index` emparejando texto + métrica
+  + valor; **no cambió ningún `id`**, porque `iae_human_claim_reviews` los
+  referencia. Después insertó los 367 faltantes con ids nuevos.
+- Verificación: checksum de id, texto, veredicto, `veredicto_v2` y `cambio`
+  de las 2.865 filas previas idéntico antes y después; 0 revisiones humanas
+  huérfanas; una segunda corrida del importador no agrega nada (3.232).
+- `scripts/import_reports_to_postgres.py` y `db/postgres_schema.sql`
+  actualizados; test nuevo `tests/test_import_claim_index.py`. Suite: 280 en
+  verde. Dump previo: `/home/verificador-backups/pre-migracion-claim-index-20260920.dump`.
+- Los 367 claims recuperados (184 `verificado`, 160 `sin_dato`, 23
+  `refutado`) entran con su veredicto automático. **Nunca pasaron por la
+  revisión humana hecha sobre PostgreSQL en las series anteriores**, porque
+  no estaban en la base cuando se revisó.
+
+### Reportes del reset de V4
+
+Los 18 reportes apartados el 16/08 (entrada de hoy, §4b) siguen en
+PostgreSQL —nada se borra— pero ahora llevan
+`iae_reports.estado_archivo = 'descartado_reset_v4'` y una nota. Cualquier
+consulta sobre la ventana V4 debe filtrar `estado_archivo is null`. Las
+vistas existentes todavía no aplican ese filtro.
+
+### Efecto sobre las métricas de la Serie V1 — NO publicado todavía
+
+`data/methodology_metrics.json` no se regeneró. Recalculado en memoria con
+la base corregida:
+
+| | publicado (27/08) | recalculado |
+|---|---|---|
+| V1 original, nivel reporte | 322 claims, 48,1% | 322 claims, 48,1% (igual) |
+| V1 nivel claim | 313 claims, 152 verif., 48,6% | 322 claims, 155 verif., 48,1% |
+| V2 revisada | 313 claims, 140 verif., 10 refut., 44,7% | 322 claims, 143 verif., 10 refut., 44,4% |
+| Diferencia reporte vs. claims | 3, en 3 reportes | 0 |
+
+La "discrepancia de 3 claims verificados entre el nivel reporte y el nivel
+claim" que el archivo publicado lista y explica era, en realidad, este
+defecto: con los 9 claims recuperados las dos cuentas coinciden. La tasa V2
+revisada pasa de 44,7% a 44,4% porque entran 9 claims (3 `verificado`, 6
+`sin_dato`) con veredicto automático y sin revisión humana. **Regenerar el
+archivo cambia una cifra citada; queda a decisión del responsable, con esta
+nota como respaldo.** Atención: `scripts/refresh_postgres.sh` lo regenera
+solo la próxima vez que el alert runner complete una tanda.
+
+### Sigue abierto
+
+- PostgreSQL no tiene las 565 revisiones humanas de V6 (viven en
+  `human_reviews.jsonl`).
+- `metodo_version` en PostgreSQL solo distingue V1/V2 (los JSON, V1 a V6).
+- Las vistas no filtran `estado_archivo`.
+
+### Fe de erratas
+
+La entrada de hoy sobre `?auto=1` dice que el despliegue fue "~20:20". El
+reinicio de `verificador.service` fue a las 20:10:38 (-03).
+
+
 ## 2026-09-20 (cont.) — Cierra la causa raíz del incidente del 27/08: `?auto=1` ya no ejecuta desde el navegador
 
 Corrige lo que la entrada de hoy (§3) dejaba como "causa raíz, todavía

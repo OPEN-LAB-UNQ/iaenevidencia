@@ -109,6 +109,13 @@ create table if not exists iae_model_claims (
     raw jsonb not null default '{}'::jsonb
 );
 
+-- Posicion del claim dentro del reporte/modelo. Es la clave de unicidad desde
+-- 2026-09-20: el texto no alcanza porque una oracion puede dar dos claims.
+alter table iae_model_claims add column if not exists claim_index integer;
+-- Reportes que siguen en la base pero no integran ninguna serie (nada se borra).
+alter table iae_reports add column if not exists estado_archivo text;
+alter table iae_reports add column if not exists estado_archivo_nota text;
+
 create index if not exists idx_iae_model_claims_report_model on iae_model_claims(report_id, model_name);
 create index if not exists idx_iae_model_claims_verdict on iae_model_claims(verdict);
 
