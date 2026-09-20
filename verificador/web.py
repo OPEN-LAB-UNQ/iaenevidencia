@@ -5009,8 +5009,8 @@ def create_app() -> Flask:
         href = "/analizar?tema=" + quote_plus(topic)
         if ethical_lens:
             href += "&enfoque=" + quote_plus(ethical_lens)
-        if autorun:
-            href += "&auto=1"
+        # `autorun` se conserva por compatibilidad de firma pero ya no agrega
+        # auto=1: los enlaces de la interfaz nunca ejecutan una corrida.
         return href
 
     def row_analysis_link(row: dict) -> str:
@@ -5736,8 +5736,16 @@ def create_app() -> Flask:
         seeded = request.args.get("tema", "").strip()
         seeded_lens = request.args.get("enfoque", "").strip()
         autorun = request.args.get("auto", "").strip() == "1"
-        execute_requested = request.method == "POST" or (request.method == "GET" and autorun)
-        is_alert_runner = request.headers.get("User-Agent", "").startswith("IAEvidenciaAlertRunner/")
+        # Un GET solo ejecuta una corrida cuando viene del alert runner, que
+        # llama directo a gunicorn (sin pasar por nginx, o sea sin
+        # X-Forwarded-For). Desde un navegador, ?auto=1 solo precarga el tema
+        # y pide confirmacion: el 27/08/2026 siete corridas pagas se
+        # dispararon con solo seguir enlaces (ver CHANGELOG 2026-09-20).
+        is_alert_runner = (
+            request.headers.get("User-Agent", "").startswith("IAEvidenciaAlertRunner/")
+            and not request.headers.get("X-Forwarded-For")
+        )
+        execute_requested = request.method == "POST" or (request.method == "GET" and autorun and is_alert_runner)
         blocked_crawler_analysis = request.method == "GET" and bool(seeded) and is_crawler_request()
         rate_limit = 5
         rate_minutes = 30

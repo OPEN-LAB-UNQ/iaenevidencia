@@ -1,3 +1,27 @@
+## 2026-09-20 (cont.) — Cierra la causa raíz del incidente del 27/08: `?auto=1` ya no ejecuta desde el navegador
+
+Corrige lo que la entrada de hoy (§3) dejaba como "causa raíz, todavía
+abierta".
+
+- `GET /analizar?tema=...&auto=1` **solo ejecuta una corrida si viene del
+  alert runner**: User-Agent `IAEvidenciaAlertRunner/` **y** sin cabecera
+  `X-Forwarded-For`, es decir, llamando directo a gunicorn en
+  `127.0.0.1:6120` y no a través de nginx. Desde cualquier navegador, el
+  mismo enlace precarga el tema y muestra el aviso ya existente "Confirma
+  para consultar modelos"; la corrida requiere el POST del formulario.
+- `analysis_link()` dejó de agregar `auto=1`: los botones "Medir ahora"
+  (`/alertas`, `/alertas/<id>`) y "Reanalizar" (`/historial`) ahora llevan a
+  la pantalla de confirmación.
+- El timer diario no cambia: `scripts/alert_runner.py` sigue usando GET con
+  `auto=1` y sigue funcionando, cubierto por test.
+- Prueba de regresión: `tests/test_auto_get_guard.py` (4 casos: navegador
+  no ejecuta; UA del runner pero vía proxy no ejecuta; runner directo sí
+  ejecuta; la interfaz no emite enlaces con `auto=1`). Suite completa: 278
+  tests en verde. Copia previa: `backups/web.py.before_auto1_guard_20260920`.
+- Desplegado el 2026-09-20 ~20:20 con reinicio de `verificador.service`. No
+  hay ventana activa; no afecta ningún reporte ni veredicto almacenado.
+
+
 ## 2026-09-20 (cont.) — Respaldo diario automático y permisos de una copia de `.env`
 
 Cambios operativos; no tocan datos, código de la app ni veredictos.
