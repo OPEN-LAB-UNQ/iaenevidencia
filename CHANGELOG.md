@@ -1,3 +1,35 @@
+## 2026-09-20 (cont.) — Métricas de la Serie V1 regeneradas conservando los valores publicados; precisión sobre los 565 revisados
+
+**Métricas V1.** Decisión del responsable: regenerar `data/methodology_metrics.json`
+con la base corregida (entrada anterior), **sin perder los valores que ya
+estaban publicados y que el preprint cita** como calibración no citable
+(48,1% / 48,6% / 44,7%).
+
+- La versión publicada el 27/08 quedó congelada en
+  `data/methodology_metrics.publicado_20260827.json`.
+- `scripts/export_methodology_metrics.py` ahora adjunta esa versión bajo la
+  clave `historial_publicado` cada vez que exporta, de modo que
+  `refresh_postgres.sh` ya no puede pisarla en silencio.
+- Valores vigentes: V1 nivel reporte 155/322 (48,1%, sin cambio); V1 nivel
+  claim 155/322 (48,1%; antes 152/313, 48,6%); V2 revisada 143/322 (44,4%;
+  antes 140/313, 44,7%); diferencia reporte vs. claims 0 (antes 3).
+- La "Nota metodológica viva" de `/historial` explicaba esa diferencia de 3
+  como "desajuste de agregación". No lo era: era el defecto del importador.
+  La nota ahora muestra los valores anteriores, la causa real y aclara que
+  los 9 claims recuperados no tienen revisión humana. Desplegado 20:27 (-03).
+- El preprint no se modifica: sus cifras siguen localizables en el archivo
+  de métricas, ahora dentro de `historial_publicado`.
+
+**Precisión a la entrada de hoy sobre la revisión humana de V6 (§2).** Allí
+se dice que los 77 `verificado` revisados son "un subconjunto que no fue
+elegido al azar". Es correcto pero incompleto: los 565 claims revisados son
+**exactamente** los que el sistema marcó con `requires_human_review = true`
+(403 `sin_dato`, 85 `refutado`, 77 `verificado`); los 104 `verificado` no
+revisados son los que el sistema no marcó. No hubo selección manual. La
+consecuencia se mantiene: el 88% de acierto "cuando afirma" está medido sobre
+los verificados que el propio sistema consideró de riesgo, no sobre los 181.
+
+
 ## 2026-09-20 (cont.) — PostgreSQL: recupera 367 claims perdidos y marca los 18 reportes del reset de V4
 
 Corrige los puntos 1 y 2 del aviso de hoy sobre PostgreSQL (§6). Los puntos

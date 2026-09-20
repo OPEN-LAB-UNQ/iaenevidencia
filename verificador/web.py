@@ -1798,6 +1798,17 @@ def create_app() -> Flask:
   <td>{escape(str(item.get('claim_verified_v1') or 0))}</td>
   <td>{escape(str(item.get('delta_report_vs_claims') or 0))}</td>
 </tr>"""
+        history_note = ""
+        for previous in (metrics.get("historial_publicado") or [])[:1]:
+            prev_summary = previous.get("summary") or {}
+            prev_claim = prev_summary.get("v1_claim_level") or {}
+            prev_v2 = prev_summary.get("v2_revisada") or {}
+            history_note = f"""
+  <div class="verification-card">
+    <strong>Correccion con nota visible ({escape(str(previous.get('vigente_hasta') or ''))})</strong>
+    <p>Hasta el {escape(str(previous.get('vigente_hasta') or ''))} este tablero publico otros valores: V1 claim-level {escape(str(prev_claim.get('verified_claims', 0)))} verificados sobre {escape(str(prev_claim.get('total_claims', 0)))} claims ({escape(str(prev_claim.get('verification_rate', 0)))}%), V2 revisada {escape(str(prev_v2.get('verified_claims', 0)))} sobre {escape(str(prev_v2.get('total_claims', 0)))} ({escape(str(prev_v2.get('verification_rate', 0)))}%) y una diferencia de {escape(str(prev_summary.get('delta_v1_original_vs_claim_level', 0)))} entre el nivel reporte y el nivel claim. Son los valores que cita el preprint como calibracion no citable, y se conservan en el archivo de metricas bajo <code>historial_publicado</code>.</p>
+    <p>La diferencia no era un desajuste de agregacion: era un defecto del importador a la base analitica, que descartaba el segundo claim de las oraciones con dos metricas. Al recuperar los {escape(str(int(v1_claim_level.get('total_claims', 0) or 0) - int(prev_claim.get('total_claims', 0) or 0)))} claims faltantes de la Serie V1, el nivel reporte y el nivel claim coinciden. Esos claims entran con veredicto automatico y sin revision humana. Las respuestas de los modelos y los reportes no se modificaron.</p>
+  </div>"""
         table = ""
         if rows:
             table = f"""
@@ -1811,7 +1822,7 @@ def create_app() -> Flask:
 <section class="panel quality-warning impact">
   <div class="kicker">Nota metodologica viva</div>
   <h2>V1 original y recuento por claims no son la misma medida</h2>
-  <p>El tablero conserva el agregado historico V1 tal como fue generado, pero tambien expone el recuento claim-level para evitar comparar peras con manzanas. La diferencia actual no prueba una baja sustantiva de verificabilidad: marca un desajuste de agregacion.</p>
+  <p>El tablero conserva el agregado historico V1 tal como fue generado, pero tambien expone el recuento claim-level para evitar comparar peras con manzanas. Cuando ambos recuentos difieren, la diferencia no prueba una baja sustantiva de verificabilidad: hay que explicar de donde sale antes de leerla.</p>
   <section class="status-grid">
     <article class="status-card"><div class="label">V1 original</div><div class="metric-value">{escape(str(v1_original.get('verified_claims', 0)))}</div><p class="help">Verificados agregados por reporte · {escape(str(v1_original.get('verification_rate', 0)))}%</p></article>
     <article class="status-card"><div class="label">V1 claim-level</div><div class="metric-value">{escape(str(v1_claim_level.get('verified_claims', 0)))}</div><p class="help">Verificados sumando claims individuales · {escape(str(v1_claim_level.get('verification_rate', 0)))}%</p></article>
@@ -1819,6 +1830,7 @@ def create_app() -> Flask:
     <article class="status-card"><div class="label">V2 revisada</div><div class="metric-value">{escape(str(v2_revisada.get('verified_claims', 0)))}</div><p class="help">Lectura V2 trazable, sujeta a control humano.</p></article>
   </section>
   {table}
+  {history_note}
   <p class="model-meta">Ultima actualizacion metodologica: {escape(generated_at or 'sin fecha')}.</p>
 </section>"""
     def _clean_mapping(source) -> dict:

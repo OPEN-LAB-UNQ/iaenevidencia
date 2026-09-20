@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 OUTPUT = Path("/home/verificador/data/methodology_metrics.json")
+PUBLISHED_SNAPSHOT = OUTPUT.parent / "methodology_metrics.publicado_20260827.json"
 
 SQL = r"""
 with claim_level as (
@@ -124,6 +125,25 @@ def main() -> int:
         return proc.returncode
     text = proc.stdout.strip()
     data = json.loads(text)
+    # Nada se borra: si existe una version publicada anterior congelada, viaja
+    # junto a los valores recalculados en vez de ser pisada (CHANGELOG 2026-09-20).
+    if PUBLISHED_SNAPSHOT.exists():
+        published = json.loads(PUBLISHED_SNAPSHOT.read_text(encoding="utf-8"))
+        data["historial_publicado"] = [
+            {
+                "vigente_desde": "2026-08-27",
+                "vigente_hasta": "2026-09-20",
+                "citado_en": "Preprint IA en Evidencia (48,1% / 48,6% / 44,7%, calibracion no citable)",
+                "motivo_del_cambio": (
+                    "El importador a PostgreSQL identificaba claims por md5(claim_text) y descartaba el "
+                    "segundo claim de las oraciones con dos metricas. En la Serie V1 faltaban 9 claims "
+                    "(3 verificado, 6 sin_dato). La 'diferencia' entre nivel reporte y nivel claim era ese defecto."
+                ),
+                "summary": published.get("summary"),
+                "discrepancy": published.get("discrepancy"),
+                "generated_at": published.get("generated_at"),
+            }
+        ]
     OUTPUT.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"metricas metodologicas exportadas: {OUTPUT}")
     return 0
