@@ -1,3 +1,214 @@
+## 2026-09-20 — Documentación retroactiva: cierre de V6, incidente del 27/08, cambio de modelo DeepSeek, reset de V4 y commits sin nota
+
+**Nota de procedencia, antes que nada.** Una revisión completa del proyecto
+hecha el 2026-09-20 (solo lectura, asistida por IA) encontró que este
+CHANGELOG se detenía en la apertura de V6 (2026-08-21), mientras que el
+trabajo siguió hasta el 2026-09-13. Quedaron sin nota: el cierre de la
+ventana V6, la revisión humana asistida por IA del 27/08, un incidente de
+corridas accidentales, un cambio de modelo de DeepSeek, el descarte de tres
+tandas de reportes el 16/08 y cuatro commits. Eso incumple la regla de este
+documento — "nada se borra, se corrige con nota visible". Se corrige ahora,
+con fecha de hoy y sin reescribir ninguna entrada anterior. Ningún dato fue
+modificado por esta revisión: esta entrada solo documenta.
+
+### 1. Cierre de la ventana V6 (2026-08-27)
+
+La ventana V6 cerró en la fecha preregistrada. Verificado el 2026-09-20
+contra `data/reports/`:
+
+- 42 reportes con `metodo_version = "V6-preregistrada"`: 6 temas x 7 días
+  (21/08 al 27/08), exactamente uno por tema y día.
+- 210 de 210 respuestas de modelos sin error (5 modelos x 42 reportes). A
+  diferencia de V5, no hubo incidencia de proveedor ni re-corridas.
+- 669 claims extraídos: 403 `sin_dato`, 181 `verificado`, 85 `refutado`.
+- El cierre se ejecutó desactivando las seis alertas `alert_v6_*` en
+  `data/alerts.json` el 27/08 (copia previa en `data/alert_backups/`). El
+  timer `verificador-alerts.timer` sigue corriendo a diario y registra
+  `ran: 0`; no genera reportes.
+- No existe ningún reporte posterior al 27/08/2026 en `data/reports/`.
+
+### 2. Revisión humana asistida por IA de V6 (2026-08-27)
+
+Se importaron diez lotes a `data/human_reviews.jsonl` entre las 15:54 y las
+16:50 del 27/08 (`revision_v6_lote1_refutados_20260827` a
+`revision_v6_lote10_sindato_final_20260827`; 35, 43, 40, 32, 36, 56, 35, 78,
+106 y 104 revisiones). Antes de cada lote se guardó copia
+(`human_reviews.jsonl.bak_pre_v6_lote*`).
+
+- Total: 565 revisiones sobre 565 claims distintos, con cobertura de los 42
+  reportes. Sin duplicados; el texto de cada revisión coincide con el claim
+  del reporte.
+- Cobertura por veredicto automático: 403 de 403 `sin_dato`, 85 de 85
+  `refutado`, 77 de 181 `verificado`. **Quedaron 104 claims sin revisar y
+  todos son `verificado`.** El preregistro V6 (§8) no promete cobertura
+  total, pero la consecuencia debe leerse junto con cualquier cifra: la tasa
+  de inversión `verificado` <-> `refutado` se calcula sobre un subconjunto de
+  los verificados que no fue elegido al azar.
+- Un único revisor ("Maximiliano Ariel Perez - supervisado por humano
+  asistido por IA"), sin doble anotación independiente.
+- El campo `veredicto_humano` usa 23 etiquetas distintas creadas durante la
+  revisión (`evidencia`, `refutado`, `reformular`, `no_usar`,
+  `sin_evidencia_suficiente`, etc.). No es un vocabulario cerrado definido
+  de antemano; cualquier agregación de esas etiquetas es una decisión
+  posterior y debe declararse como tal.
+- El resumen público de esta revisión se agregó a `/serie10` el 13/09
+  (commit `7c87944`, ver §5).
+
+### 3. Incidente: corridas accidentales post-cierre (2026-08-27)
+
+Entre las 15:54 y las 15:58 del 27/08, después del cierre formal de V6 y
+mientras se hacía la revisión humana, se dispararon **siete** corridas
+completas de `/analizar?tema=...&auto=1` al navegar el sitio con un
+asistente automatizado. Fue un error de operación, no una medición: nadie
+decidió correr esos temas. La herramienta puntual no quedó identificada en
+los registros (la bitácora solo muestra un User-Agent de navegador de
+escritorio común). Los reportes quedaron etiquetados
+`V6-preregistrada` porque la fecha caía dentro de la ventana.
+
+No se borraron. Se movieron a
+`data/archive/v6_llamadas_accidentales_navegador_20260827/` para que no
+contaminen el conteo de V6:
+
+| report_id | hora | tema |
+|---|---|---|
+| d79f4d9053f545e2a43ec2e4bbb26dc7 | 15:54 | Servicios públicos |
+| fdbd94933c0d40bb8b979a77a7dad233 | 15:54 | Plataformas digitales |
+| 72d58e56483f46879640ef253798e309 | 15:55 | Protección de datos |
+| bf965aee70464228bc99d0554f350a70 | 15:55 | Gestión de personas |
+| 6eec48bbc3f24247a5510eeb3ee906c5 | 15:57 | Empleo / EPH |
+| 7753254a83a34c85999d10e0805abaea | 15:58 | Servicios públicos (segunda) |
+| 858ed4f03aa54e2891d33a4d501bdb8f | 15:58 | Inflación / IPC |
+
+**Corrección a la nota original.** El archivo `NOTA.md` de esa carpeta habla
+de "cinco corridas" y de "4 de los 6 temas" más empleo, pero lista siete
+IDs. El conteo correcto es siete corridas sobre los seis temas (servicios
+públicos dos veces). La `NOTA.md` no se reescribe; vale esta corrección.
+
+**Causa raíz, todavía abierta.** `GET /analizar?tema=...&auto=1` ejecuta una
+corrida paga con solo seguir un enlace. Los enlaces con `auto=1` se generan
+en `row_analysis_link` y en las páginas de alertas de `verificador/web.py`.
+Las únicas defensas son el filtro por User-Agent de crawlers y el límite de
+5 análisis cada 30 minutos; un navegador automatizado las atraviesa. Al
+2026-09-20 no está corregido. Mientras no haya ventana activa el riesgo es de
+costo, no metodológico; debe resolverse antes de abrir otra ventana.
+
+### 4. Cambio de modelo de DeepSeek y reset de V4 (2026-08-16)
+
+La entrada "2026-08-16 — Apertura de la fase V4" no menciona dos hechos de
+ese día, reconstruidos ahora desde `backups/` y desde los propios reportes:
+
+**a) DeepSeek pasó de `deepseek-v4-flash` a `deepseek-chat`** el 16/08 a las
+16:00 (`backups/env_pre_deepseek_chat_20260816_160044`,
+`backups/config_pre_deepseek_chat_20260816_160044.py`). Modelo registrado en
+cada reporte, por serie:
+
+| serie | modelo DeepSeek |
+|---|---|
+| Calibración / V1 / V2-serie10 / V3 | `deepseek-v4-flash` |
+| V4 / V5 / V6 | `deepseek-chat` |
+
+La entrada "2026-07-20 — DeepSeek corregido a deepseek-v4-flash" quedó
+desactualizada desde ese momento. **Motivo del cambio: `deepseek-v4-flash`
+no estaba funcionando.** Los propios reportes apartados lo muestran: en la
+tanda 1 (ver b) DeepSeek dio `TimeoutError` en 3 de 6 reportes (~271 s cada
+uno) y en la tanda 2 devolvió respuesta vacía en 5 de 6, sin error
+declarado. Con `deepseek-chat` (tandas 3 y 4) respondió 6 de 6 en 9–13 s.
+El problema venía de antes: en los dos últimos días de V3, DeepSeek falló en
+2 de 6 reportes el 14/08 y en 1 de 6 el 15/08; esos reportes de V3 no se
+tocan y quedan con el error registrado. **Consecuencia:** los resultados de DeepSeek no son comparables entre V3 y
+V4 en adelante como si fueran el mismo modelo.
+
+**b) El 16/08 se corrieron cuatro tandas de 6 reportes y solo la última
+quedó como día 1 de V4.** Las tres anteriores (18 reportes) se apartaron sin
+borrarse:
+
+| tanda | hora | DeepSeek | destino |
+|---|---|---|---|
+| 1 | 15:01–15:18 | `deepseek-v4-flash` | `backups/v4_reset_pre_deepseek_fix_20260816_155309/` |
+| 2 | 15:53–15:57 | `deepseek-v4-flash` | `backups/v4_reset_deepseek_chat_final_20260816_160119/` |
+| 3 | 16:02–16:05 | `deepseek-chat` | `backups/v4_reset_verified_audit_20260816_161354/` |
+| 4 | 16:14–16:18 | `deepseek-chat` | `data/reports/` (vigente) |
+
+La tanda 3 se descartó por el cambio de `claim_quality.py` y
+`official_sources.py` de las 16:13 (copias `*_pre_verified_audit_*` en
+`backups/`). Las tandas 1 y 2 se descartaron por la falla de DeepSeek
+descripta en (a): no eran una medición de cinco modelos.
+
+**c) Identificación de modelos en preregistros y reportes.**
+`PREREGISTRO_V6.md` describe los modelos como "5, gama económica" sin
+nombrar versiones. Los modelos efectivamente usados en los 42 reportes de V6,
+según el campo `model` de cada reporte, fueron: `gpt-4o-mini`,
+`claude-haiku-4-5-20251001`, `gemini-3.5-flash`, `deepseek-chat` y, para
+Ollama, el rótulo genérico `Llama/Ollama`. El tag real configurado es
+`iaenevidencia-local:latest` (`OLLAMA_MODEL`), que no queda grabado en el
+reporte. Pendiente: registrar el tag real y el modelo base de Ollama en
+reportes futuros.
+
+### 5. Commits sin nota (2026-08-24 y 2026-09-13)
+
+- `bb94144` (24/08, durante la ventana V6): corrige referencias
+  V3/V4/V5/V6 en textos públicos y simplifica la sección "Archivo
+  metodológico" de `/serie10`. Solo texto de interfaz; no toca extracción,
+  validadores ni veredictos.
+- `395ffb8` / `61b5ccb` / `fd74f23` (13/09, post-ventana). `395ffb8` y
+  `61b5ccb` tienen el mismo contenido (solo difieren en el modo de un
+  archivo de test); `fd74f23` es un commit de sincronización. Cambios:
+  - **El sitio completo pasa a requerir clave** (HTTP Basic,
+    `SITE_ACCESS_PASSWORD`, nueva variable requerida). Solo `/health` queda
+    abierto. Desde el 13/09 el sitio no es de acceso público. Fue una
+    decisión deliberada del responsable del proyecto (Maximiliano Perez),
+    no un efecto colateral de otro cambio.
+  - Validador BCRA migrado de la API `v3.0` a `v4.0`; si la fecha pedida no
+    es día hábil toma el último dato disponible de los 10 días previos,
+    nunca uno posterior, y la explicación cita la fecha real del dato.
+  - InfoLEG: URLs a `https`, User-Agent identificado y reconocimiento de
+    "ley N° 25.326" / "ley 25.326" además de "ley 25326".
+  - `/health/deep` evalúa las alertas según la fase de la ventana (después
+    del cierre lo sano es 0 alertas activas y 7 días completos).
+- `7c87944` (13/09): publica en `/serie10` el resumen de la revisión humana
+  de V6 (§2). La cifra publicada (565) fue verificada el 2026-09-20 contra
+  `human_reviews.jsonl`.
+
+Estos cambios son posteriores al cierre de V6 y **no se re-ejecutaron**
+sobre los reportes de la ventana: los veredictos almacenados de V6 son los
+producidos por el código vigente al momento de cada corrida.
+
+### 6. Aviso: PostgreSQL `ia_evidencia` es una capa derivada y hoy no coincide con los reportes
+
+La fuente de verdad son `data/reports/*.json` y `data/human_reviews.jsonl`.
+La base PostgreSQL (último refresh: 27/08 15:07) difiere en cuatro puntos:
+
+1. **Pierde claims compuestos.** El índice único
+   `idx_iae_model_claims_unique_v1` usa `(report_id, model_name,
+   md5(claim_text))`. Cuando una oración produce dos claims con el mismo
+   texto (p. ej. "actividad 48,4% y empleo 45,3%": uno `verificado`, otro
+   `refutado`), solo se guarda uno. En V6: 659 claims en PostgreSQL contra
+   669 en los reportes (reportes `ade58d9a…`, `fcab2df3…`, `fecf643d…`,
+   `980e9322…`). El mismo defecto puede afectar series anteriores; no se
+   cuantificó todavía.
+2. **Conserva los 18 reportes descartados del 16/08** (§4b): 231 reportes en
+   PostgreSQL contra 213 en `data/reports/`. El importador agrega pero nunca
+   quita.
+3. **No tiene ninguna revisión humana de V6.** `iae_human_claim_reviews`
+   contiene 858 filas, todas de series anteriores.
+4. **`metodo_version` solo vale `V1` o `V2`**, mientras los reportes
+   distinguen de V1 a V6.
+
+`data/methodology_metrics.json` no está afectado por los puntos 2 a 4 porque
+su alcance es la Serie V1 (reportes anteriores al 2026-08-04). Hasta que se
+corrija el importador, **ninguna cifra de V4, V5 o V6 debe tomarse de
+PostgreSQL.**
+
+### Pendientes que deja esta entrada
+
+- `auto=1` solo por POST o con confirmación (§3).
+- Corregir el índice único del importador y reimportar, con nota (§6).
+- Registrar el tag real de Ollama en los reportes (§4c).
+- El proyecto no tiene backup automático ni copia fuera del servidor; el
+  remoto de git (`/srv/git/verificador.git`) está en el mismo disco.
+- Dataset IPC cargado hasta 2026-07; actualizar antes de abrir otra ventana.
+
+
 ## 2026-08-21 (cont.) — Alinea V5 y Protocolo V4 sobre revisión asistida
 
 Se ajustan `PREREGISTRO_V5.md` y `PROTOCOLO_V4.md` para evitar lecturas excesivas: donde decían revisión humana, se aclara que corresponde a revisión humana asistida por IA; se elimina el compromiso rígido de revisión completa en 48 horas y se reemplaza por una bandeja de priorización, documentación y trazabilidad. V4/V5 quedan como archivo metodológico, no como promesa vigente de cobertura total ni doble anotación independiente.
