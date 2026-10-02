@@ -265,6 +265,13 @@ def build_sql(root: Path) -> str:
             )
             + ") on conflict (report_id) do nothing;"
         )
+        # La etiqueta de serie viene del JSON en disco. No se puede derivar de
+        # raw->>'metodo_version' en la base: method_v2_schema.sql la pisa con
+        # V1/V2 en cada refresh.
+        statements.append(
+            f"update iae_reports set serie = {sql_literal(report.get('metodo_version') or 'sin_etiqueta')} "
+            f"where report_id = {sql_literal(report_id)} and serie is distinct from {sql_literal(report.get('metodo_version') or 'sin_etiqueta')};"
+        )
 
         for model in models:
             name = model.get("name") or "unknown"

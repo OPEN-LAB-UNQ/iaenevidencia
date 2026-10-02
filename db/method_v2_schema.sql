@@ -158,7 +158,8 @@ select
     r.public_evidence_index,
     r.response_quality_score,
     r.dimension_coverage_rate
-from iae_reports r;
+from iae_reports r
+where r.estado_archivo is null;
 
 drop view if exists iae_v_presentation_summary_v1_v2;
 create or replace view iae_v_presentation_summary_v1_v2 as
@@ -168,7 +169,8 @@ with claim_level as (
         count(*) filter (where verdict = 'verificado')::integer as verified_claims_v1_claim_level,
         count(*) filter (where verdict = 'refutado')::integer as refuted_claims_v1_claim_level,
         count(*) filter (where coalesce(verdict, 'sin_dato') in ('sin_dato', 'orientativo'))::integer as unknown_claims_v1_claim_level
-    from iae_model_claims
+    from iae_model_claims mc
+    join iae_reports r on r.report_id = mc.report_id and r.estado_archivo is null
 )
 select
     count(*) as reports,
@@ -193,6 +195,7 @@ select
     date '2026-08-04' as serie_v2_inicio,
     'V1 original conserva agregados historicos; V1 claim-level recalcula desde claims; V2 registra revisiones trazables.'::text as metric_note
 from iae_reports, claim_level cl
+where iae_reports.estado_archivo is null
 group by cl.total_claims_v1_claim_level, cl.verified_claims_v1_claim_level, cl.refuted_claims_v1_claim_level, cl.unknown_claims_v1_claim_level;
 
 with alert_v2 as (

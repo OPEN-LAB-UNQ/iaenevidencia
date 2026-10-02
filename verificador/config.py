@@ -28,6 +28,9 @@ class Settings:
     report_dir: Path
     audit_log: Path
     site_access_password: str = ""
+    # Modelo base detras del tag de Ollama (p. ej. "llama3.2:3b (Q4_K_M)"),
+    # resuelto con /api/show del endpoint; el tag solo no identifica el modelo.
+    ollama_model_base: str = ""
 
 
 REQUIRED_ENV = (
@@ -75,6 +78,7 @@ def load_settings(*, validate: bool = True) -> Settings:
         ollama_base_url=os.getenv("OLLAMA_BASE_URL", ""),
         ollama_api_key=os.getenv("OLLAMA_API_KEY", ""),
         ollama_model=os.getenv("OLLAMA_MODEL", "Llama/Ollama"),
+        ollama_model_base=os.getenv("OLLAMA_MODEL_BASE", ""),
         flask_secret_key=_required("FLASK_SECRET_KEY") if validate else os.getenv("FLASK_SECRET_KEY", ""),
         site_access_password=_required("SITE_ACCESS_PASSWORD") if validate else os.getenv("SITE_ACCESS_PASSWORD", ""),
         db_path=Path(_required("DATABASE_PATH") if validate else os.getenv("DATABASE_PATH", "data/verificador.sqlite3")),

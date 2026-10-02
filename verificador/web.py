@@ -4150,7 +4150,11 @@ def create_app() -> Flask:
                 return {
                     "name": name,
                     "provider": result.provider,
-                    "model": "Llama/Ollama" if name == "ollama" else result.model,
+                    # Se registra el modelo real de cada proveedor. Hasta el
+                    # 02/10/2026 Ollama quedaba como el rotulo generico
+                    # "Llama/Ollama" y el tag/modelo base no quedaba en el reporte.
+                    "model": result.model,
+                    "model_base": settings.ollama_model_base if name == "ollama" else None,
                     "text": result.text.strip(),
                     "latency_ms": result.latency_ms,
                     "error": result.error,

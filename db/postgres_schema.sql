@@ -226,7 +226,8 @@ select
     r.response_quality_score,
     r.dimension_coverage_rate,
     r.critical_omissions_count
-from iae_reports r;
+from iae_reports r
+where r.estado_archivo is null;
 
 create or replace view iae_v_alert_evolution as
 select
@@ -253,6 +254,7 @@ select
     round(avg(case when rm.mentions_human_review then 1 else 0 end) * 100, 1) as pct_mentions_human_review,
     round(avg(case when rm.mentions_union_participation then 1 else 0 end) * 100, 1) as pct_mentions_union_participation
 from iae_report_models rm
+join iae_reports r on r.report_id = rm.report_id and r.estado_archivo is null
 group by rm.model_name, rm.model_label;
 
 create or replace view iae_v_presentation_summary as
@@ -269,7 +271,8 @@ select
     round(avg(public_evidence_index), 1) as avg_public_evidence_index,
     round(avg(response_quality_score), 1) as avg_response_quality_score,
     round(avg(dimension_coverage_rate), 1) as avg_dimension_coverage_rate
-from iae_reports;
+from iae_reports
+where estado_archivo is null;
 
 
 create or replace view iae_v_daily_latest as

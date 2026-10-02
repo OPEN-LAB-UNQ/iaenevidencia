@@ -1,3 +1,73 @@
+## 2026-10-02 — Cierra pendientes de la revisión del 20/09: datasets, identidad de Ollama y capa de serie en PostgreSQL
+
+Sin ventana activa. Ningún reporte, revisión humana ni veredicto almacenado
+cambia. Todo desplegado hoy con reinicio de `verificador.service`; suite:
+281 tests en verde.
+
+### Datasets oficiales actualizados
+
+- **EPH** (`scripts/update_eph_series.py`, API de series de datos.gob.ar,
+  INDEC): se agrega **2026-Q2** a las cinco series. Actividad 48,9, empleo
+  45,0, desocupación 7,9, subocupación 11,5, asalariados sin descuento
+  jubilatorio 37,9. El test de frescura (`test_dataset_freshness`) había
+  empezado a fallar por calendario el 01/10: la serie terminaba en 2026-Q1,
+  2,3 trimestres atrás.
+- **IPC** (`scripts/update_indec_series.py`): se agrega **2026-08**
+  (mensual 1,7; interanual 33,5). Último período cargado: 2026-07 → 2026-08.
+- Ambos scripts abortan si la API contradice un valor ya cargado; no hubo
+  contradicciones. Copia previa:
+  `backups/data_sources.py.before_eph_ipc_update_20261002`.
+
+### Identidad real del modelo local (Ollama)
+
+Consultado el endpoint con `/api/show`: el tag `iaenevidencia-local:latest`
+es **`llama3.2:3b`, familia Llama, 3,2 B de parámetros, cuantización
+Q4_K_M**. Hasta hoy los reportes guardaban el rótulo genérico "Llama/Ollama"
+(`verificador/web.py` lo forzaba) y el tag no quedaba registrado.
+
+- Los reportes nuevos guardan `model = <tag>` y un campo nuevo
+  `model_base` con el modelo base, tomado de la variable
+  `OLLAMA_MODEL_BASE` (agregada a `.env` y `.env.example`).
+- Los reportes históricos no se tocan. Para todas las series hasta V6, el
+  modelo local fue este mismo tag; la identidad `llama3.2:3b Q4_K_M` vale
+  como dato reconstruido hoy, no como registro contemporáneo.
+- La ponencia para reenvío nombra ahora los cinco modelos exactos.
+
+### PostgreSQL: etiqueta de serie, revisiones humanas de V6 y vistas
+
+Cierra los tres puntos que quedaron abiertos el 20/09.
+
+- **`iae_reports.serie` e `iae_model_claims.serie`** llevan la etiqueta del
+  JSON (`sin_etiqueta`, `V1-cierre`, `V2-serie10`, `V3-ventana-limpia`,
+  `V4-control-humano-integrado`, `V5-preregistrada`, `V6-preregistrada`). La
+  escribe el importador desde el archivo en disco: `raw->>'metodo_version'`
+  no sirve porque `method_v2_schema.sql` lo pisa con V1/V2 en cada refresh.
+  `metodo_version` (V1/V2) no cambia de significado.
+- **`iae_human_reviews_jsonl`**: espejo fiel de `data/human_reviews.jsonl`,
+  una fila por línea (1.283), con `claim_id` resuelto por posición (0 sin
+  resolver) y sin mapear el vocabulario humano a `veredicto_v2`.
+  `iae_human_claim_reviews` (método V2, 858 filas) no se toca. Vista
+  `iae_v_human_review_vigente` (última línea por claim: 1.273) y
+  `iae_v_serie_summary` (por serie: reportes, claims por veredicto y
+  cobertura de revisión humana; V6: 42 / 669 / 565).
+- **Vistas filtran `estado_archivo is null`**: `iae_v_report_metrics`,
+  `iae_v_model_coverage`, `iae_v_presentation_summary`,
+  `iae_v_report_metrics_v1_v2`, `iae_v_presentation_summary_v1_v2`. Los 18
+  reportes del reset de V4 (ahora con `serie =
+  'V4-control-humano-integrado'`) siguen en la base pero fuera de todo
+  agregado. El resumen que imprime `refresh_postgres.sh` pasa de 231 a 213
+  reportes.
+- Nuevo `db/serie_schema.sql` y `scripts/import_human_reviews_jsonl.py`,
+  encadenados al final de `scripts/refresh_postgres.sh`. Corrida completa
+  del refresh verificada hoy (4 s). Dump previo:
+  `/home/verificador-backups/pre-serie-schema-20261002.dump`.
+
+### Sigue abierto (requiere al responsable)
+
+- Rotar las claves de API que estuvieron legibles en `backups/` (20/09).
+- Reenviar la ponencia corregida a las Jornadas y anotar acá la fecha.
+
+
 ## 2026-09-20 (cont.) — Fe de erratas de la ponencia de las Jornadas: abstenciones justificadas 77/403 (19%), no 39/403 (10%)
 
 Al cotejar la ponencia entregada a las Jornadas el 28/08/2026
