@@ -12,6 +12,8 @@ import pytest
 from tests.auth_helpers import authenticate_test_client
 from verificador.web import create_app
 
+REVIEW_KEY = "clave-revisor-test"
+
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
@@ -21,6 +23,7 @@ def client(tmp_path, monkeypatch):
     app.config["TESTING"] = True
     client = app.test_client()
     authenticate_test_client(app, client)
+    (tmp_path / "human_review.key").write_text(REVIEW_KEY, encoding="utf-8")
     return client
 
 
@@ -41,6 +44,7 @@ def test_crear_alerta_redirects_and_persists(client, tmp_path):
     resp = client.post(
         "/alertas",
         data={
+            "revision_key": REVIEW_KEY,
             "tema": "Tema de prueba para tests",
             "frecuencia": "semanal",
             "enfoque": "",
@@ -60,13 +64,13 @@ def test_crear_alerta_redirects_and_persists(client, tmp_path):
 
 
 def test_crear_alerta_frecuencia_invalida_usa_default(client, tmp_path):
-    client.post("/alertas", data={"tema": "Otro tema", "frecuencia": "cada_5_minutos"})
+    client.post("/alertas", data={"revision_key": REVIEW_KEY, "tema": "Otro tema", "frecuencia": "cada_5_minutos"})
     data = _alerts_data(tmp_path)
     assert data[0]["frequency"] == "cada_48h"
 
 
 def test_crear_alerta_sin_tema_no_persiste(client, tmp_path):
-    resp = client.post("/alertas", data={"tema": "   ", "frecuencia": "semanal"})
+    resp = client.post("/alertas", data={"revision_key": REVIEW_KEY, "tema": "   ", "frecuencia": "semanal"})
     assert resp.status_code == 200
     assert _alerts_data(tmp_path) == []
 
@@ -74,7 +78,7 @@ def test_crear_alerta_sin_tema_no_persiste(client, tmp_path):
 def test_ver_alerta_detalle(client):
     resp = client.post(
         "/alertas",
-        data={"tema": "Tema con detalle", "frecuencia": "manual"},
+        data={"revision_key": REVIEW_KEY, "tema": "Tema con detalle", "frecuencia": "manual"},
         follow_redirects=False,
     )
     alert_id = resp.headers["Location"].rsplit("/", 1)[-1]
@@ -89,11 +93,28 @@ def test_ver_alerta_inexistente_404(client):
 
 
 def test_crear_dos_alertas_no_se_pisan(client, tmp_path):
-    client.post("/alertas", data={"tema": "Primer tema", "frecuencia": "diaria"})
-    client.post("/alertas", data={"tema": "Segundo tema", "frecuencia": "mensual"})
+    client.post("/alertas", data={"revision_key": REVIEW_KEY, "tema": "Primer tema", "frecuencia": "diaria"})
+    client.post("/alertas", data={"revision_key": REVIEW_KEY, "tema": "Segundo tema", "frecuencia": "mensual"})
     data = _alerts_data(tmp_path)
     assert len(data) == 2
     topics = {a["topic"] for a in data}
     assert topics == {"Primer tema", "Segundo tema"}
     ids = {a["id"] for a in data}
     assert len(ids) == 2
+
+
+def test_crear_alerta_sin_clave_revisor_rechaza(client, tmp_path):
+    resp = client.post("/alertas", data={"tema": "Tema sin clave", "frecuencia": "diaria"})
+    assert resp.status_code == 403
+    assert _alerts_data(tmp_path) == []
+
+
+def test_crear_alerta_clave_revisor_incorrecta_rechaza(client, tmp_path):
+    resp = client.post("/alertas", data={"revision_key": "otra", "tema": "Tema", "frecuencia": "diaria"})
+    assert resp.status_code == 403
+    assert _alerts_data(tmp_path) == []
+
+
+def test_formulario_alertas_pide_clave_revisor(client):
+    html = client.get("/alertas").get_data(as_text=True)
+    assert 'name="revision_key"' in html

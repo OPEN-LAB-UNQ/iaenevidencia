@@ -6085,6 +6085,12 @@ def create_app() -> Flask:
     @app.route("/alertas", methods=["GET", "POST"])
     def alertas():
         if request.method == "POST":
+            # Cada alerta activa dispara corridas periodicas contra modelos pagos;
+            # la clave de acceso al sitio es publica, asi que crear alertas exige
+            # la clave de revisor (la misma de /revision-humana).
+            if not human_review_authorized():
+                super_event("alert.rejected", {"reason": "sin_clave_revisor", "topic": _clip(request.form.get("tema", "").strip())})
+                abort(403)
             topic = request.form.get("tema", "").strip()
             frequency = request.form.get("frecuencia", "cada_48h").strip()
             ethical_lens = request.form.get("enfoque", "").strip()
@@ -6209,6 +6215,11 @@ def create_app() -> Flask:
       <div class="label">Fuentes esperadas</div>
       <input name="fuentes" placeholder="OIT, INDEC/EPH, Ley 20.744, InfoLEG, AAIP, convenios colectivos">
       <div class="help">Sirve como recordatorio metodologico para revisar omisiones.</div>
+    </label>
+    <label>
+      <div class="label">Clave de revisor</div>
+      <input type="password" name="revision_key" placeholder="Clave de revision" required autocomplete="off">
+      <div class="help">Solo el equipo del laboratorio puede crear alertas: cada alerta activa dispara consultas periodicas a los modelos.</div>
     </label>
     <div>
       <button class="button primary" type="submit">Guardar alerta</button>
@@ -8642,8 +8653,8 @@ def create_app() -> Flask:
   <br>
   <div class="verification-card">
     <strong>Fe de erratas de la ponencia (20/09/2026)</strong>
-    <p>La ponencia presentada a las Jornadas el 28/08/2026 informa que, de los {abst_n} claims que el verificador dejo "sin dato", {abst_ok - abst_confirmadas} (10%) eran abstenciones justificadas. Una relectura de esta misma revision muestra que otras {abst_confirmadas}, etiquetadas <code>sin_dato_confirmado</code>, tambien lo eran: el revisor anoto que el sistema habia hecho bien en no comparar un indicador o un periodo que no equivalia al de la fuente (por ejemplo, una tasa trimestral de la EPH contra un mes puntual). El valor correcto es <strong>{abst_ok} de {abst_n} ({abst_pct}%)</strong>. Las demas cifras de la ponencia coinciden con los datos de esta pagina.</p>
-    <p>La conclusion no cambia: la abstencion sigue siendo la categoria menos confiable del verificador ({ver_pct}% de acierto cuando afirma, {ref_pct}% cuando refuta, {abst_pct}% cuando se abstiene). El documento entregado no se modifica; se corrige aca, con nota visible.</p>
+    <p>La ponencia presentada a las Jornadas el 28/08/2026 informaba que, de los {abst_n} claims que el verificador dejo "sin dato", {abst_ok - abst_confirmadas} (10%) eran abstenciones justificadas. Una relectura de esta misma revision muestra que otras {abst_confirmadas}, etiquetadas <code>sin_dato_confirmado</code>, tambien lo eran: el revisor anoto que el sistema habia hecho bien en no comparar un indicador o un periodo que no equivalia al de la fuente (por ejemplo, una tasa trimestral de la EPH contra un mes puntual). El valor correcto es <strong>{abst_ok} de {abst_n} ({abst_pct}%)</strong>. Las demas cifras de la ponencia coinciden con los datos de esta pagina.</p>
+    <p>La conclusion no cambia: la abstencion sigue siendo la categoria menos confiable del verificador ({ver_pct}% de acierto cuando afirma, {ref_pct}% cuando refuta, {abst_pct}% cuando se abstiene). La version reenviada de la ponencia (02/10/2026) ya incorpora este valor y lo aclara en una nota al comienzo del documento; el resumen presentado conserva el 10% y debe leerse con esta correccion.</p>
   </div>"""
         hr_tipos = "".join(
             f"<li>{escape(tipo)}: {count}</li>"
