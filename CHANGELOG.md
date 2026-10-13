@@ -1,3 +1,36 @@
+## 2026-10-13 — La app web deja de correr como root
+
+Sin ventana activa. Ningún reporte, revisión ni veredicto cambia.
+
+- `verificador.service` corre ahora como el usuario de sistema
+  **`verificador`** (sin shell), mediante el drop-in
+  `/etc/systemd/system/verificador.service.d/no-root.conf`, con
+  `NoNewPrivileges`, `PrivateTmp` y `ProtectSystem=full`. El archivo
+  original del servicio no se modificó.
+- Permisos: `data/` pasa a `verificador:verificador`. El código, `.env` y
+  `secrets/` siguen siendo de root, con lectura para el grupo
+  `verificador`: la app ya no puede modificar su propio código.
+- `verificador-alerts.service` sigue como root, porque
+  `refresh_postgres.sh` usa `runuser -u postgres`. Un drop-in
+  (`data-owner.conf`) le devuelve `data/` a `verificador` al terminar.
+  `verificador-backup` no cambia.
+- Verificado tras el reinicio: master y workers como `verificador`;
+  `/health`, `/`, `/serie10`, `/alertas` y `/revision-humana` responden 200;
+  401 sin clave; escritura en `data/` correcta; `POST /alertas` sin clave
+  de revisor sigue en 403; el runner de alertas termina en `success`; sin
+  errores de permisos en el journal.
+- Respaldo de units y permisos previos: `backups/no_root_20261013_163923/`.
+  Para revertir: borrar el drop-in, `systemctl daemon-reload` y reiniciar.
+
+## 2026-10-11 — Crear alertas exige clave de revisor; fe de erratas actualizada
+
+- `POST /alertas` requiere la clave de revisor (la de `/revision-humana`).
+  La clave de lectura del sitio figura en la ponencia y cada alerta activa
+  dispara corridas periódicas contra modelos pagos. Sin clave: 403, no se
+  guarda nada y queda `alert.rejected` en la superbitácora (commit `100dc9b`).
+- Fe de erratas de `/serie10`: aclara que la versión reenviada de la ponencia
+  (02/10/2026) incorpora el 19% y que el resumen presentado conserva el 10%.
+
 ## 2026-10-02 — Cierra pendientes de la revisión del 20/09: datasets, identidad de Ollama y capa de serie en PostgreSQL
 
 Sin ventana activa. Ningún reporte, revisión humana ni veredicto almacenado
