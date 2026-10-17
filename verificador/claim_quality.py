@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from verificador.models import Claim, ValidationResult
 
 
@@ -54,6 +56,21 @@ def enrich_result(claim: Claim, result: ValidationResult) -> ValidationResult:
             tags.append("fuente_no_demuestra_claim")
 
     result.diagnostic_tags = list(dict.fromkeys(tags))
+    if result.verdict == "verificado" and "claim_compuesto_parcial" in result.diagnostic_tags and len(valores_porcentuales(claim.text or "")) >= 2:
+        # La regla compara un solo valor por claim: si el claim afirma dos o mas,
+        # verificar uno no alcanza para dar por verificado el conjunto.
+        result.verdict = "sin_dato"
+        result.sin_dato_tipo = "verificacion_parcial"
+        result.source_type = "fuente-integrada-verificacion-parcial"
+        result.confidence = min(result.confidence, 0.45)
+        result.requires_human_review = True
+        result.review_priority = max(result.review_priority, 85)
+        result.diagnostic_tags = list(dict.fromkeys([*result.diagnostic_tags, "verificacion_parcial_no_generalizable"]))
+        result.explanation = (
+            f"{result.explanation} El claim afirma mas de un valor y la regla comprobo solo uno: "
+            "no se da por verificado hasta revisar las demas partes."
+        )
+        return result
     if should_downgrade_verified_to_review(claim, result):
         result.verdict = "sin_dato"
         result.sin_dato_tipo = result.sin_dato_tipo or "fuente_no_demuestra_claim"
@@ -66,6 +83,12 @@ def enrich_result(claim: Claim, result: ValidationResult) -> ValidationResult:
             "pero no demuestra automaticamente el contenido completo del claim; queda para revision humana."
         )
     return result
+
+
+def valores_porcentuales(text: str) -> list[str]:
+    """Valores porcentuales distintos que menciona el texto (por ejemplo, 7,7% y 11,2%)."""
+    found = re.findall(r"\d+(?:[.,]\d+)?\s?%", text or "")
+    return list(dict.fromkeys(value.replace(" ", "").replace(",", ".") for value in found))
 
 
 def is_meta_comment(lower: str) -> bool:

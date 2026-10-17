@@ -37,7 +37,7 @@ def _alerts_data(tmp_path):
 def test_alertas_page_loads_empty(client):
     resp = client.get("/alertas")
     assert resp.status_code == 200
-    assert "No hay alertas todavia" in resp.get_data(as_text=True)
+    assert "No hay alertas todavía" in resp.get_data(as_text=True)
 
 
 def test_crear_alerta_redirects_and_persists(client, tmp_path):

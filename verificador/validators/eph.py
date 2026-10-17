@@ -49,6 +49,30 @@ def _informalidad_es_indicador_eph_equivalente(claim: Claim) -> bool:
     return False
 
 
+def _subocupacion_es_componente(claim: Claim) -> bool:
+    """True si el claim habla de subocupacion demandante o no demandante (un componente),
+    no de la subocupacion total que es la serie integrada."""
+    lower = _lower_ascii(claim.text)
+    total_terms = [
+        "demandantes y no demandantes",
+        "demandante y no demandante",
+        "agrupa",
+        "subocupacion total",
+        "subocupacion horaria total",
+    ]
+    if any(term in lower for term in total_terms):
+        return False
+    component_terms = [
+        "no demandante",
+        "demandante",
+        "demanda activa",
+        "demandan mas horas",
+        "buscan activamente",
+        "busca activamente",
+    ]
+    return any(term in lower for term in component_terms)
+
+
 class IndecEphLaborValidator:
     """Valida tasas laborales trimestrales de EPH para total de aglomerados."""
 
@@ -97,6 +121,31 @@ class IndecEphLaborValidator:
                 sin_dato_tipo="indicador_no_equivalente",
                 requires_human_review=True,
                 diagnostic_tags=["indicador_no_equivalente", "informalidad_denominador_ambiguo"],
+                review_priority=90,
+            )
+
+        if claim.metric == "tasa_subocupacion" and _subocupacion_es_componente(claim):
+            total = EPH_LABOR_MARKET.get("tasa_subocupacion", {}).get(claim.period or "")
+            total_text = (
+                f" Como referencia, la subocupacion total para {claim.period} es {total}%."
+                if total is not None
+                else ""
+            )
+            return ValidationResult(
+                verdict="sin_dato",
+                explanation=(
+                    "El claim refiere a un componente de la subocupacion (demandante o no demandante), "
+                    "pero la serie EPH integrada es la subocupacion total. No se compara automaticamente "
+                    "un componente contra el total; queda para revision humana." + total_text
+                ),
+                source_name=EPH_SOURCE_NAME,
+                source_url=EPH_SOURCE_URL,
+                observed_value=claim.value,
+                confidence=0.0,
+                source_type="fuente-integrada-indicador-no-equivalente",
+                sin_dato_tipo="indicador_no_equivalente",
+                requires_human_review=True,
+                diagnostic_tags=["indicador_no_equivalente", "subocupacion_componente_no_es_total"],
                 review_priority=90,
             )
 

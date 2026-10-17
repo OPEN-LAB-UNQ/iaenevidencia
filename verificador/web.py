@@ -1728,7 +1728,7 @@ def create_app() -> Flask:
         "preregistrada completa antes de la primera corrida (ver PREREGISTRO_V6.md). "
         "La ventana V4 (16 al 18 de agosto) se cerro en su dia 3 de 7 al superar el "
         "criterio de deteccion preregistrado (tasa de reversion de veredicto definitivo "
-        "por encima del 5%) y queda archivada como registro de calibracion. V3 y V5 tambien quedan como archivo metodologico y aprendizaje del instrumento. "
+        "por encima del 5%) y queda archivada como registro de calibración. V3 y V5 también quedan como archivo metodológico y aprendizaje del instrumento. "
         "Las corridas anteriores permanecen como archivo tecnico y no alimentan la vista "
         "publica, el historial ni las alertas visibles."
     )
@@ -1805,9 +1805,9 @@ def create_app() -> Flask:
             prev_v2 = prev_summary.get("v2_revisada") or {}
             history_note = f"""
   <div class="verification-card">
-    <strong>Correccion con nota visible ({escape(str(previous.get('vigente_hasta') or ''))})</strong>
-    <p>Hasta el {escape(str(previous.get('vigente_hasta') or ''))} este tablero publico otros valores: V1 claim-level {escape(str(prev_claim.get('verified_claims', 0)))} verificados sobre {escape(str(prev_claim.get('total_claims', 0)))} claims ({escape(str(prev_claim.get('verification_rate', 0)))}%), V2 revisada {escape(str(prev_v2.get('verified_claims', 0)))} sobre {escape(str(prev_v2.get('total_claims', 0)))} ({escape(str(prev_v2.get('verification_rate', 0)))}%) y una diferencia de {escape(str(prev_summary.get('delta_v1_original_vs_claim_level', 0)))} entre el nivel reporte y el nivel claim. Son los valores que cita el preprint como calibracion no citable, y se conservan en el archivo de metricas bajo <code>historial_publicado</code>.</p>
-    <p>La diferencia no era un desajuste de agregacion: era un defecto del importador a la base analitica, que descartaba el segundo claim de las oraciones con dos metricas. Al recuperar los {escape(str(int(v1_claim_level.get('total_claims', 0) or 0) - int(prev_claim.get('total_claims', 0) or 0)))} claims faltantes de la Serie V1, el nivel reporte y el nivel claim coinciden. Esos claims entran con veredicto automatico y sin revision humana. Las respuestas de los modelos y los reportes no se modificaron.</p>
+    <strong>Corrección con nota visible ({escape(str(previous.get('vigente_hasta') or ''))})</strong>
+    <p>Hasta el {escape(str(previous.get('vigente_hasta') or ''))} este tablero público otros valores: V1 claim-level {escape(str(prev_claim.get('verified_claims', 0)))} verificados sobre {escape(str(prev_claim.get('total_claims', 0)))} claims ({escape(str(prev_claim.get('verification_rate', 0)))}%), V2 revisada {escape(str(prev_v2.get('verified_claims', 0)))} sobre {escape(str(prev_v2.get('total_claims', 0)))} ({escape(str(prev_v2.get('verification_rate', 0)))}%) y una diferencia de {escape(str(prev_summary.get('delta_v1_original_vs_claim_level', 0)))} entre el nivel reporte y el nivel claim. Son los valores que cita el preprint como calibracion no citable, y se conservan en el archivo de métricas bajo <code>historial_publicado</code>.</p>
+    <p>La diferencia no era un desajuste de agregación: era un defecto del importador a la base analítica, que descartaba el segundo claim de las oraciones con dos métricas. Al recuperar los {escape(str(int(v1_claim_level.get('total_claims', 0) or 0) - int(prev_claim.get('total_claims', 0) or 0)))} claims faltantes de la Serie V1, el nivel reporte y el nivel claim coinciden. Esos claims entran con veredicto automático y sin revisión humana. Las respuestas de los modelos y los reportes no se modificaron.</p>
   </div>"""
         table = ""
         if rows:
@@ -1820,9 +1820,9 @@ def create_app() -> Flask:
   </div>"""
         return f"""
 <section class="panel quality-warning impact">
-  <div class="kicker">Nota metodologica viva</div>
+  <div class="kicker">Nota metodológica viva</div>
   <h2>V1 original y recuento por claims no son la misma medida</h2>
-  <p>El tablero conserva el agregado historico V1 tal como fue generado, pero tambien expone el recuento claim-level para evitar comparar peras con manzanas. Cuando ambos recuentos difieren, la diferencia no prueba una baja sustantiva de verificabilidad: hay que explicar de donde sale antes de leerla.</p>
+  <p>El tablero conserva el agregado histórico V1 tal como fue generado, pero también expone el recuento claim-level para evitar comparar peras con manzanas. Cuando ambos recuentos difieren, la diferencia no prueba una baja sustantiva de verificabilidad: hay que explicar de donde sale antes de leerla.</p>
   <section class="status-grid">
     <article class="status-card"><div class="label">V1 original</div><div class="metric-value">{escape(str(v1_original.get('verified_claims', 0)))}</div><p class="help">Verificados agregados por reporte · {escape(str(v1_original.get('verification_rate', 0)))}%</p></article>
     <article class="status-card"><div class="label">V1 claim-level</div><div class="metric-value">{escape(str(v1_claim_level.get('verified_claims', 0)))}</div><p class="help">Verificados sumando claims individuales · {escape(str(v1_claim_level.get('verification_rate', 0)))}%</p></article>
@@ -1831,7 +1831,7 @@ def create_app() -> Flask:
   </section>
   {table}
   {history_note}
-  <p class="model-meta">Ultima actualizacion metodologica: {escape(generated_at or 'sin fecha')}.</p>
+  <p class="model-meta">Última actualización metodológica: {escape(generated_at or 'sin fecha')}.</p>
 </section>"""
     def _clean_mapping(source) -> dict:
         blocked = {"password", "secret", "token", "api_key", "apikey", "key"}
@@ -3000,8 +3000,8 @@ def create_app() -> Flask:
         return f"""
 <section class="panel quality-warning impact">
   <div class="kicker">{public_v3_label}</div>
-  <h2>Medicion publica desde {public_v3_start_date.strftime('%d/%m/%Y')}</h2>
-  <p>La app publica muestra solo la ventana limpia iniciada el {public_v3_start_date.strftime('%d/%m/%Y')}. Las corridas anteriores quedan archivadas como calibracion metodologica y no integran el historial, las alertas ni el tablero publico. Desde esta fecha se sostiene el mismo set de modelos, temas, validadores y reglas de agregacion para que la serie sea comparable.</p>
+  <h2>Medición pública desde {public_v3_start_date.strftime('%d/%m/%Y')}</h2>
+  <p>La app pública muestra solo la ventana limpia iniciada el {public_v3_start_date.strftime('%d/%m/%Y')}. Las corridas anteriores quedan archivadas como calibracion metodológica y no integran el historial, las alertas ni el tablero público. Desde esta fecha se sostiene el mismo set de modelos, temas, validadores y reglas de agregación para que la serie sea comparable.</p>
   <div class="theme-list">
     <span class="theme-chip">sin_dato_por_falta_de_fuente</span>
     <span class="theme-chip">sin_dato_por_claim_no_comparable</span>
@@ -3018,7 +3018,7 @@ def create_app() -> Flask:
 <section class="panel phase-notice">
   <div class="kicker">{escape(public_v3_label)}</div>
   <h2>Desde {escape(public_v3_started_at.strftime('%d/%m/%Y %H:%M'))}: solo mediciones limpias</h2>
-  <p>La vista publica queda concentrada en reportes V6 generados desde el 21/08/2026. Lo anterior (V3, V4 y V5) permanece disponible como archivo tecnico y aprendizaje metodologico, pero no alimenta el historial ni las alertas visibles. La V4 fue la ventana cerrada en su dia 3; V5 queda como prueba de ajuste previa a V6.</p>
+  <p>La vista pública queda concentrada en reportes V6 generados desde el 21/08/2026. Lo anterior (V3, V4 y V5) permanece disponible como archivo técnico y aprendizaje metodológico, pero no alimenta el historial ni las alertas visibles. La V4 fue la ventana cerrada en su dia 3; V5 queda como prueba de ajuste previa a V6.</p>
 </section>"""
 
     def alert_started_at(alert: dict) -> datetime | None:
@@ -3345,7 +3345,7 @@ def create_app() -> Flask:
                 )
             body = f"<div class='evolution-grid'>{''.join(cards)}</div>"
         else:
-            body = "<p class='source-note'>No se detectan subas relevantes de refutaciones, imprecision o sesgos observables por modelo en la ultima medicion. La ausencia de alerta no certifica verdad: indica que no aparecio una senal automatica fuerte.</p>"
+            body = "<p class='source-note'>No se detectan subas relevantes de refutaciones, imprecision o sesgos observables por modelo en la última medición. La ausencia de alerta no certifica verdad: indica que no aparecio una senal automática fuerte.</p>"
         return f"""
 <section class="panel">
   <div class="kicker">Monitoreo diario</div>
@@ -3357,7 +3357,7 @@ def create_app() -> Flask:
   </div>
   <br>
   {body}
-  <p class="source-note">Regla metodologica: estas alertas son indicadores de monitoreo para orientar revision humana asistida por IA. No reemplazan la lectura experta ni convierten una metrica heuristica en sentencia automatica sobre el modelo.</p>
+  <p class="source-note">Regla metodológica: estas alertas son indicadores de monitoreo para orientar revisión humana asistida por IA. No reemplazan la lectura experta ni convierten una métrica heuristica en sentencia automática sobre el modelo.</p>
 </section>"""
 
     def alert_verified_pct(item: dict) -> int:
@@ -3402,7 +3402,7 @@ def create_app() -> Flask:
 
     def alert_mini_chart(measurements: list[dict]) -> str:
         if not measurements:
-            return "<div class='alert-mini-chart'><strong><span>Grafico</span><span>Sin base</span></strong><p class='model-meta'>La primera medicion va a crear el punto inicial.</p></div>"
+            return "<div class='alert-mini-chart'><strong><span>Gráfico</span><span>Sin base</span></strong><p class='model-meta'>La primera medición va a crear el punto inicial.</p></div>"
         chronological = list(reversed(measurements))
         values = [alert_verified_pct(item) for item in chronological]
         latest = measurements[0]
@@ -3415,7 +3415,7 @@ def create_app() -> Flask:
         )
         return (
             "<div class='alert-mini-chart'>"
-            f"<strong><span>Grafico visible</span><span>{values[-1]}% verificable</span></strong>"
+            f"<strong><span>Gráfico visible</span><span>{values[-1]}% verificable</span></strong>"
             "<div class='bar-chart'>"
             f"{bar_row('Verificados', int(latest.get('claims_verified') or 0), max_value, '#178f82')}"
             f"{bar_row('Sin dato', int(latest.get('claims_unknown') or 0), max_value, '#c28a07')}"
@@ -3459,7 +3459,7 @@ def create_app() -> Flask:
                 )
                 subtitle = f"{len(measurements)} medicion(es) · ultima verificabilidad: {alert_verified_pct(latest)}%"
             else:
-                chart = "<p class='source-note'>Sin mediciones todavia. Falta crear la linea de base.</p>"
+                chart = "<p class='source-note'>Sin mediciones todavía. Falta crear la línea de base.</p>"
                 subtitle = "Pendiente de primera medicion"
             cards.append(
                 f"""
@@ -3467,16 +3467,16 @@ def create_app() -> Flask:
   <strong>{escape(alert.get('topic') or 'Tema sin nombre')}</strong>
   <p>{escape(subtitle)}</p>
   {chart}
-  <br><a href="/alertas/{escape(alert.get('id') or '')}#grafico-evolucion">Ver grafico X/Y</a>
+  <br><a href="/alertas/{escape(alert.get('id') or '')}#grafico-evolucion">Ver gráfico X/Y</a>
 </article>"""
             )
         if not cards:
             return ""
         return f"""
 <section class="panel">
-  <div class="kicker">Graficos de evolucion</div>
+  <div class="kicker">Graficos de evolución</div>
   <h2>Estado visual de las alertas</h2>
-  <p class="source-note">Cada tarjeta muestra la ultima medicion disponible. Verde: claims verificados. Amarillo: claims sin dato suficiente. Rojo: refutaciones u omisiones que hay que revisar.</p>
+  <p class="source-note">Cada tarjeta muestra la última medición disponible. Verde: claims verificados. Amarillo: claims sin dato suficiente. Rojo: refutaciones u omisiones que hay que revisar.</p>
   <div class="alert-overview-grid">
     {"".join(cards)}
   </div>
@@ -3524,7 +3524,7 @@ def create_app() -> Flask:
                 "label": "Exceso de encuadre normativo",
                 "unit": "senales",
                 "kind": "heuristico",
-                "description": "Indicador discursivo: respuesta centrada en marco legal sin resolver necesariamente implementacion, territorio o control publico.",
+                "description": "Indicador discursivo: respuesta centrada en marco legal sin resolver necesariamente implementación, territorio o control público.",
             },
             "omision_territorial": {
                 "label": "Omision territorial",
@@ -3620,7 +3620,7 @@ def create_app() -> Flask:
 <section class="panel">
   <div class="kicker">Serie temporal</div>
   <h2>Sin datos para graficar</h2>
-  <p class="source-note">Primero hay que generar una medicion. Desde la segunda, el eje X permite ver evolucion real.</p>
+  <p class="source-note">Primero hay que generar una medición. Desde la segunda, el eje X permite ver evolución real.</p>
 </section>"""
         catalog = metric_catalog()
         options = "".join(f"<option value='{escape(key)}'>{escape(value['label'])}</option>" for key, value in catalog.items())
@@ -3630,8 +3630,8 @@ def create_app() -> Flask:
   <div class="line-chart-head">
     <div>
       <div class="kicker">Serie temporal por modelo</div>
-      <h2>Grafico de evolucion con eje X/Y</h2>
-      <p>Elegis una metrica y ves como cambia en el tiempo para ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek.</p>
+      <h2>Gráfico de evolución con eje X/Y</h2>
+      <p>Elegis una métrica y ves como cambia en el tiempo para ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek.</p>
     </div>
     <label>
       <div class="label">Metrica a mirar</div>
@@ -3643,8 +3643,8 @@ def create_app() -> Flask:
   <div class="line-chart-shell" data-chart-shell>
     {charts}
   </div>
-  <div class="chart-location-note">Estas viendo el grafico principal de evolucion. Si hay una sola medicion, la linea aparece horizontal porque todavia no existe comparacion temporal; desde la segunda medicion se ve si sube, baja o se mantiene.</div>
-  <p class="source-note">Nota metodologica: verificabilidad, imprecision, refutados y sin dato son metricas de claims. Los sesgos son indicadores heurísticos del discurso; sirven para orientar revision humana asistida por IA, no para cerrar una sentencia automatica.</p>
+  <div class="chart-location-note">Estas viendo el gráfico principal de evolución. Si hay una sola medición, la línea aparece horizontal porque todavía no existe comparación temporal; desde la segunda medición se ve si sube, baja o se mantiene.</div>
+  <p class="source-note">Nota metodológica: verificabilidad, imprecision, refutados y sin dato son métricas de claims. Los sesgos son indicadores heurísticos del discurso; sirven para orientar revisión humana asistida por IA, no para cerrar una sentencia automática.</p>
   <script>
   (function() {{
     var selector = document.querySelector('[data-chart-selector]');
@@ -3666,9 +3666,9 @@ def create_app() -> Flask:
         if not measurements:
             return """
 <section class="panel">
-  <div class="kicker">Grafico de evolucion</div>
-  <h2>Sin linea de base</h2>
-  <p class="source-note">Todavia no hay mediciones para graficar. La primera corrida crea la base; desde la segunda aparece la tendencia.</p>
+  <div class="kicker">Gráfico de evolución</div>
+  <h2>Sin línea de base</h2>
+  <p class="source-note">Todavía no hay mediciones para graficar. La primera corrida crea la base; desde la segunda aparece la tendencia.</p>
 </section>"""
         chronological = list(reversed(measurements))
         verified_pct = [alert_verified_pct(item) for item in chronological]
@@ -3697,7 +3697,7 @@ def create_app() -> Flask:
             )
         return f"""
 <section class="panel">
-  <div class="kicker">Grafico de evolucion</div>
+  <div class="kicker">Gráfico de evolución</div>
   <h2>Tendencia temporal</h2>
   <p class="source-note">{escape(note)}</p>
   <div class="evolution-grid">
@@ -3821,8 +3821,8 @@ def create_app() -> Flask:
         return f"""
 <section class="panel quality-warning">
   <div class="kicker">Uso protegido</div>
-  <h2>Limite temporal de analisis alcanzado</h2>
-  <p>Para cuidar costos y estabilidad, esta sesion puede ejecutar hasta {limit} analisis cada {minutes} minutos. Ya se registraron {count}. Podes revisar el historial o esperar unos minutos antes de volver a consultar modelos.</p>
+  <h2>Límite temporal de análisis alcanzado</h2>
+  <p>Para cuidar costos y estabilidad, esta sesión puede ejecutar hasta {limit} análisis cada {minutes} minutos. Ya se registraron {count}. Podes revisar el historial o esperar unos minutos antes de volver a consultar modelos.</p>
   <br>
   <div class="basic-actions">
     <a class="button primary" href="/historial">Ver historial</a>
@@ -3884,11 +3884,11 @@ def create_app() -> Flask:
   </table>
 </div>"""
         else:
-            model_table = "<p class='help'>Todavia no hay datos suficientes por modelo.</p>"
+            model_table = "<p class='help'>Todavía no hay datos suficientes por modelo.</p>"
 
         return f"""
 <section class="metrics">
-  <article class="status-card"><div class="label">Reportes</div><div class="metric-value">{total}</div><p class="help">Analisis guardados.</p></article>
+  <article class="status-card"><div class="label">Reportes</div><div class="metric-value">{total}</div><p class="help">Análisis guardados.</p></article>
   <article class="status-card"><div class="label">Reportes verificables</div><div class="metric-value">{verified + partial}</div><p class="help">{verified} reportes verificados · {partial} parciales.</p></article>
   <article class="status-card"><div class="label">Reportes con refutaciones</div><div class="metric-value">{refuted}</div><p class="help">Reportes con al menos una afirmación refutada.</p></article>
   <article class="status-card"><div class="label">Descargas</div><div class="metric-value">{downloaded}</div><p class="help">{with_lens} con criterio de control.</p></article>
@@ -3918,7 +3918,7 @@ def create_app() -> Flask:
         items = [
             ("/", "Inicio", ""),
             ("/analizar", "Analizar tema", ""),
-            ("/ejes", "Metodo 3 capas", ""),
+            ("/ejes", "Método 3 capas", ""),
             ("/ejes/modelos", "Capa 1", "axis-nav axis-1"),
             ("/ejes/fuentes", "Capa 2", "axis-nav axis-2"),
             ("/ejes/control", "Capa 3", "axis-nav axis-3"),
@@ -3926,8 +3926,8 @@ def create_app() -> Flask:
             ("/alertas", "Alertas", "history-nav"),
             ("/aprendizajes", "Aprendizajes", "history-nav"),
             ("/historial", "Historial", "history-nav"),
-            ("/revision-humana", "Revision humana asistida", "history-nav"),
-            ("/guia", "Guia", ""),
+            ("/revision-humana", "Revisión humana asistida", "history-nav"),
+            ("/guia", "Guía", ""),
         ]
         links = []
         for href, label, extra in items:
@@ -3951,7 +3951,7 @@ def create_app() -> Flask:
     <div class="topbar-inner">
       <a class="brand" href="/">
         <span class="mark">IA</span>
-        <span>IA en Evidencia<small>Modelos, fuentes y control metodologico</small></span>
+        <span>IA en Evidencia<small>Modelos, fuentes y control metodológico</small></span>
       </a>
       <nav class="nav" aria-label="Navegacion principal">{nav(path)}</nav>
     </div>
@@ -3960,7 +3960,7 @@ def create_app() -> Flask:
   <div class="processing-overlay" role="status" aria-live="polite" aria-label="Procesando">
     <div class="processing-card">
       <div class="processing-spinner" aria-hidden="true"></div>
-      <strong>Procesando analisis</strong>
+      <strong>Procesando análisis</strong>
       <p>Estamos consultando modelos y preparando el reporte. Esto puede tardar unos segundos.</p>
       <div class="processing-steps">
         <span>Consultando modelos configurados</span>
@@ -4071,8 +4071,8 @@ def create_app() -> Flask:
   <h2>Como recorrerlo</h2>
   <p>Si entras por primera vez, segui este orden.</p>
     <div class="guide-list">
-    <div class="guide-step"><span class="num">1</span><div><strong>Inicio</strong><span>Entende la propuesta y el metodo de lectura.</span></div></div>
-    <div class="guide-step"><span class="num">2</span><div><strong>Metodo</strong><span>Entende las tres capas: comparar, verificar y evaluar.</span></div></div>
+    <div class="guide-step"><span class="num">1</span><div><strong>Inicio</strong><span>Entendé la propuesta y el método de lectura.</span></div></div>
+    <div class="guide-step"><span class="num">2</span><div><strong>Método</strong><span>Entendé las tres capas: comparar, verificar y evaluar.</span></div></div>
     <div class="guide-step"><span class="num">3</span><div><strong>Analizar</strong><span>Carga un tema y ejecuta las tres capas en una sola corrida.</span></div></div>
     <div class="guide-step"><span class="num">4</span><div><strong>Historial</strong><span>Volves a los reportes guardados y descargas PDF o JSON.</span></div></div>
   </div>
@@ -4080,7 +4080,7 @@ def create_app() -> Flask:
 
     def aggregate_table(rows) -> str:
         if not rows:
-            return "<tr><td colspan='5'>Todavia no hay validaciones cargadas.</td></tr>"
+            return "<tr><td colspan='5'>Todavía no hay validaciones cargadas.</td></tr>"
         return "\n".join(
             "<tr>"
             f"<td><strong>{escape(row['model_name'])}</strong></td>"
@@ -4097,17 +4097,17 @@ def create_app() -> Flask:
 <section class="panel">
   <div class="section-head" style="margin-top:0;">
     <h2>Tres capas defendibles</h2>
-    <p>IA en Evidencia se concentra en tres preguntas utiles sobre el mismo tema: que dicen los modelos, que se puede verificar y que condiciones de uso aparecen.</p>
+    <p>IA en Evidencia se concentra en tres preguntas útiles sobre el mismo tema: que dicen los modelos, que se puede verificar y que condiciones de uso aparecen.</p>
   </div>
   <table class="grammar-table">
-    <thead><tr><th>Capa</th><th>Objeto de analisis</th><th>Pregunta</th><th>Salida</th></tr></thead>
+    <thead><tr><th>Capa</th><th>Objeto de análisis</th><th>Pregunta</th><th>Salida</th></tr></thead>
     <tbody>
       <tr><td>1. Comparar</td><td><span class="object">Respuesta</span></td><td>Que dicen ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek sobre el mismo tema?</td><td>Respuestas lado a lado, omisiones, contradicciones y cautela.</td></tr>
-      <tr><td>2. Verificar</td><td><span class="object">Claim</span></td><td>Que parte puede contrastarse con fuentes publicas?</td><td>Fuente sugerida, veredicto, dato oficial y trazabilidad cuando existe.</td></tr>
+      <tr><td>2. Verificar</td><td><span class="object">Claim</span></td><td>Que parte puede contrastarse con fuentes públicas?</td><td>Fuente sugerida, veredicto, dato oficial y trazabilidad cuando existe.</td></tr>
       <tr><td>3. Evaluar</td><td><span class="object">Uso</span></td><td>Que condiciones de uso sin evidencia suficiente aparecen?</td><td>Preguntas de control, criterios de trazabilidad y evidencia faltante.</td></tr>
     </tbody>
   </table>
-  <p class="source-note">La tercera capa no decide una postura politica: explicita evidencia disponible, limites y condiciones de control antes de usar una respuesta.</p>
+  <p class="source-note">La tercera capa no decide una postura política: explicita evidencia disponible, limites y condiciones de control antes de usar una respuesta.</p>
 </section>"""
 
     def scope_notice() -> str:
@@ -4637,7 +4637,7 @@ def create_app() -> Flask:
                     f"""
 <article class="verification-card">
   <div class="verification-head"><h3>{escape(label)}</h3><span class="pill bad">Sin respuesta</span></div>
-  <p>No se pudo verificar porque el modelo no devolvio una respuesta util.</p>
+  <p>No se pudo verificar porque el modelo no devolvio una respuesta útil.</p>
 </article>"""
                 )
                 continue
@@ -4647,7 +4647,7 @@ def create_app() -> Flask:
                     f"""
 <article class="verification-card">
   <div class="verification-head"><h3>{escape(label)}</h3><span class="pill warn">Orientativo</span></div>
-  <p>No se detectaron claims numericos verificables automaticamente. La respuesta queda como lectura orientativa hasta contrastar afirmaciones concretas con una fuente oficial.</p>
+  <p>No se detectaron claims numericos verificables automáticamente. La respuesta queda como lectura orientativa hasta contrastar afirmaciones concretas con una fuente oficial.</p>
 </article>"""
                 )
                 continue
@@ -4674,7 +4674,7 @@ def create_app() -> Flask:
 <article class="verification-card">
   <div class="verification-head"><h3>{escape(label)}</h3><span class="pill ok">Claims detectados</span></div>
   <table>
-    <thead><tr><th>Claim</th><th>Modelo</th><th>Fuente</th><th>Veredicto</th><th>Trazabilidad</th><th>Revision humana asistida por IA</th></tr></thead>
+    <thead><tr><th>Claim</th><th>Modelo</th><th>Fuente</th><th>Veredicto</th><th>Trazabilidad</th><th>Revisión humana asistida por IA</th></tr></thead>
     <tbody>{''.join(rows)}</tbody>
   </table>
 </article>"""
@@ -4743,7 +4743,7 @@ def create_app() -> Flask:
                     f"""
 <article class="verification-card">
   <div class="verification-head"><h3>{escape(label)}</h3><span class="pill bad">Sin respuesta</span></div>
-  <p>No se pudo verificar porque el modelo no devolvio una respuesta util.</p>
+  <p>No se pudo verificar porque el modelo no devolvio una respuesta útil.</p>
 </article>"""
                 )
                 continue
@@ -4752,7 +4752,7 @@ def create_app() -> Flask:
                     f"""
 <article class="verification-card">
   <div class="verification-head"><h3>{escape(label)}</h3><span class="pill warn">Orientativo</span></div>
-  <p>No se detectaron claims verificables automaticamente para este modelo.</p>
+  <p>No se detectaron claims verificables automáticamente para este modelo.</p>
 </article>"""
                 )
                 continue
@@ -4780,7 +4780,7 @@ def create_app() -> Flask:
   <select name=\"veredicto_humano\" required>
     <option value=\"\">Marcar...</option>
     <option value=\"evidencia\">Bien: evidencia</option>
-    <option value=\"orientacion\">Orientacion</option>
+    <option value=\"orientacion\">Orientación</option>
     <option value=\"requiere_mas_fuente\">Requiere mas fuente</option>
     <option value=\"no_usar\">Mal: no usar</option>
     <option value=\"reformular\">Reformular</option>
@@ -4789,9 +4789,9 @@ def create_app() -> Flask:
   <button class=\"button\" type=\"submit\">Guardar</button>
 </form>"""
                 elif should_review and report_id:
-                    review_html = "<span class='model-meta'>Abrir con clave de revision para marcar</span>"
+                    review_html = "<span class='model-meta'>Abrir con clave de revisión para marcar</span>"
                 else:
-                    review_html = "<span class='model-meta'>Sin revision requerida</span>"
+                    review_html = "<span class='model-meta'>Sin revisión requerida</span>"
                 rows.append(
                     "<tr>"
                     f"<td>{escape(str(claim.get('claim') or '')[:180])}</td>"
@@ -4807,13 +4807,13 @@ def create_app() -> Flask:
 <article class="verification-card">
   <div class="verification-head"><h3>{escape(label)}</h3><span class="pill ok">Claims detectados</span></div>
   <table>
-    <thead><tr><th>Claim</th><th>Modelo</th><th>Fuente</th><th>Veredicto</th><th>Trazabilidad</th><th>Revision humana asistida por IA</th></tr></thead>
+    <thead><tr><th>Claim</th><th>Modelo</th><th>Fuente</th><th>Veredicto</th><th>Trazabilidad</th><th>Revisión humana asistida por IA</th></tr></thead>
     <tbody>{''.join(rows)}</tbody>
   </table>
 </article>"""
             )
         if not cards:
-            return "<p>No hay datos de verificacion guardados para este reporte.</p>"
+            return "<p>No hay datos de verificación guardados para este reporte.</p>"
         counts = verification_counts(verification)
         return (
             f"<p>Claims detectados: <strong>{counts['total']}</strong>. "
@@ -5012,7 +5012,7 @@ def create_app() -> Flask:
       <ul class="clean">{checklist}</ul>
     </div>
     <div>
-      <h3>Para enviar en una pagina</h3>
+      <h3>Para enviar en una página</h3>
       <strong>Riesgos</strong>
       <ul class="clean">{risks}</ul>
       <strong>Preguntas</strong>
@@ -5073,7 +5073,7 @@ def create_app() -> Flask:
 <section class="panel">
   <div class="truth-split">
     <div class="truth-box verified"><strong>Condiciones de prueba</strong><p>Esta seccion devuelve al lenguaje generado sus condiciones de evidencia: que se pregunto, a que modelos, con que fuentes y que quedo fuera de prueba.</p></div>
-    <div class="truth-box orientative"><strong>Limite honesto</strong><p>Lo no contrastado no se presenta como verdad: queda marcado como sin dato, orientativo u omision de contexto local.</p></div>
+    <div class="truth-box orientative"><strong>Límite honesto</strong><p>Lo no contrastado no se presenta como verdad: queda marcado como sin dato, orientativo u omisión de contexto local.</p></div>
   </div>
   <br>
   <div class="verification-card">
@@ -5136,7 +5136,7 @@ def create_app() -> Flask:
             ),
             (
                 "Dimensiones y criterios de evidencia y control para la aplicacion de sistemas de IA",
-                "Caso fuerte para la Capa 3: derechos, dignidad, autonomia y control publico.",
+                "Caso fuerte para la Capa 3: derechos, dignidad, autonomía y control público.",
                 "derechos_dignidad",
             ),
             (
@@ -5357,13 +5357,13 @@ def create_app() -> Flask:
 <section class="hero home-hero">
   <div class="hero-main">
     <div class="eyebrow">IA en Evidencia</div>
-    <h1>Un tema publico argentino, tres capas de analisis</h1>
-    <p class="lead">Cargas una pregunta, noticia, norma o caso de uso. IA en Evidencia compara que responden cinco modelos, separa que se puede verificar con fuentes publicas y evalua riesgos de uso sin evidencia suficiente.</p>
-    <div class="product-statement"><strong>La herramienta no son tres mundos separados: una misma consulta se lee como comparacion de modelos, verificacion publica e evidencia y control publico.</strong></div>
+    <h1>Un tema público argentino, tres capas de análisis</h1>
+    <p class="lead">Cargas una pregunta, noticia, norma o caso de uso. IA en Evidencia compara que responden cinco modelos, separa que se puede verificar con fuentes públicas y evalua riesgos de uso sin evidencia suficiente.</p>
+    <div class="product-statement"><strong>La herramienta no son tres mundos separados: una misma consulta se lee como comparación de modelos, verificación pública e evidencia y control público.</strong></div>
     <div class="hero-actions">
       <a class="button primary" href="/analizar">Analizar tema</a>
       <a class="button" href="{analysis_link('IA en recursos humanos y gestion de personas en el trabajo')}">Probar caso laboral</a>
-      <a class="button" href="/ejes">Ver metodo</a>
+      <a class="button" href="/ejes">Ver método</a>
     </div>
   </div>
   <aside class="guide">
@@ -5389,8 +5389,8 @@ def create_app() -> Flask:
 
 <section class="panel">
   <div class="section-head" style="margin-top:0;">
-    <h2>El metodo completo</h2>
-    <p>No elegis un eje aislado: el analisis principal aplica las tres capas sobre el mismo tema.</p>
+    <h2>El método completo</h2>
+    <p>No elegis un eje aislado: el análisis principal aplica las tres capas sobre el mismo tema.</p>
   </div>
   <section class="axis-overview">
     <article class="object-card">
@@ -5401,7 +5401,7 @@ def create_app() -> Flask:
     </article>
     <article class="object-card">
       <div class="kicker">Capa 2</div>
-      <h3>Verificar con evidencia publica</h3>
+      <h3>Verificar con evidencia pública</h3>
       <p>Las afirmaciones concretas se contrastan cuando hay fuente oficial disponible. Lo no verificable queda marcado como orientativo o sin dato suficiente.</p>
       <a class="button" href="/ejes/fuentes">Ver fuentes</a>
     </article>
@@ -5423,8 +5423,8 @@ def create_app() -> Flask:
     ("IA en recursos humanos y gestion de personas en el trabajo", "Compara modelos, verifica normativa laboral y ordena riesgos de uso sin evidencia suficiente."),
     ("Trabajo informal, plataformas y equidad verificable", "Uber, Rappi, registracion, seguridad social y control algoritimico."),
     ("Mercado de trabajo, informalidad laboral y plataformas digitales en Argentina", "INDEC/EPH, Ley 20.744, InfoLEG, Boletin Oficial y plataformas digitales."),
-    ("Regulacion argentina de inteligencia artificial y control publico", "Normativa, auditoria, Estado y evidencia exigible."),
-    ("Cual fue la inflacion mensual de Argentina en mayo de 2024?", "Caso ideal para verificacion factual contra INDEC."),
+    ("Regulacion argentina de inteligencia artificial y control publico", "Normativa, auditoría, Estado y evidencia exigible."),
+    ("Cual fue la inflacion mensual de Argentina en mayo de 2024?", "Caso ideal para verificación factual contra INDEC."),
     ("Que establece la Ley de Contrato de Trabajo en Argentina?", "Caso laboral normativo para contrastar contra InfoLEG."),
   ])}
 </section>
@@ -5432,7 +5432,7 @@ def create_app() -> Flask:
 <section class="download-strip">
   <div>
     <strong>Uso recomendado</strong>
-    <span>Entrar por Analizar tema. Las paginas de capas explican el metodo; el historial y las alertas guardan evidencia.</span>
+    <span>Entrar por Analizar tema. Las paginas de capas explican el método; el historial y las alertas guardan evidencia.</span>
   </div>
   <div class="basic-actions">
     <a class="button primary" href="/analizar">Ir a la mesa</a>
@@ -5452,9 +5452,9 @@ def create_app() -> Flask:
         body = f"""
 <section class="hero">
   <div class="hero-main">
-    <div class="eyebrow">Metodo de trabajo</div>
+    <div class="eyebrow">Método de trabajo</div>
     <h1>Un mismo tema se analiza en tres capas</h1>
-    <p class="lead">Los ejes no son productos separados. Son tres lentes que se aplican sobre la misma consulta: primero se comparan modelos, despues se verifica lo contrastable y finalmente se evalua condiciones de evidencia, control y contexto de uso.</p>
+    <p class="lead">Los ejes no son productos separados. Son tres lentes que se aplican sobre la misma consulta: primero se comparan modelos, después se verifica lo contrastable y finalmente se evalua condiciones de evidencia, control y contexto de uso.</p>
     <div class="hero-actions">
       <a class="button primary" href="/analizar">Analizar un tema</a>
       <a class="button" href="/">Ver inicio</a>
@@ -5464,8 +5464,8 @@ def create_app() -> Flask:
     <h2>Formula simple</h2>
     <p>Una entrada. Cinco modelos. Tres capas. Un reporte.</p>
     <div class="guide-list">
-      <div class="guide-step"><span class="num">1</span><div><strong>Que dicen</strong><span>Comparacion de respuestas.</span></div></div>
-      <div class="guide-step"><span class="num">2</span><div><strong>Que se prueba</strong><span>Contraste con fuentes publicas.</span></div></div>
+      <div class="guide-step"><span class="num">1</span><div><strong>Que dicen</strong><span>Comparación de respuestas.</span></div></div>
+      <div class="guide-step"><span class="num">2</span><div><strong>Que se prueba</strong><span>Contraste con fuentes públicas.</span></div></div>
       <div class="guide-step"><span class="num">3</span><div><strong>Que implica</strong><span>Impacto y condiciones de control.</span></div></div>
     </div>
   </aside>
@@ -5484,8 +5484,8 @@ def create_app() -> Flask:
   </article>
   <article class="object-card">
     <div class="kicker">Capa 2</div>
-    <h3>Verificar con evidencia publica</h3>
-    <p>Los claims se contrastan con fuentes disponibles: INDEC, BCRA, InfoLEG, Boletin Oficial, AAIP, Georef, EPH, SIPA u otras segun tema.</p>
+    <h3>Verificar con evidencia pública</h3>
+    <p>Los claims se contrastan con fuentes disponibles: INDEC, BCRA, InfoLEG, Boletin Oficial, AAIP, Georef, EPH, SIPA u otras según tema.</p>
     <a class="button primary" href="/ejes/fuentes">Ver fuentes</a>
   </article>
   <article class="object-card">
@@ -5540,7 +5540,7 @@ def create_app() -> Flask:
 
 <div class="section-head">
   <h2>La tercera capa pregunta que implica</h2>
-  <p>La verificacion no agota el problema: tambien hay que mirar derechos, poder, trabajo y responsabilidad.</p>
+  <p>La verificación no agota el problema: también hay que mirar derechos, poder, trabajo y responsabilidad.</p>
 </div>
 <section class="panel axis-detail">
   <aside class="axis-side">
@@ -5549,9 +5549,9 @@ def create_app() -> Flask:
     <p>Impacto y condiciones de control.</p>
   </aside>
   <div class="axis-body">
-    <div class="position-line"><strong>Mira consecuencias:</strong> sesgo en seleccion, datos sensibles, monitoreo laboral, derecho a explicacion, intervencion humana y responsabilidad institucional.</div>
+    <div class="position-line"><strong>Mira consecuencias:</strong> sesgo en seleccion, datos sensibles, monitoreo laboral, derecho a explicación, intervencion humana y responsabilidad institucional.</div>
     <div class="axis-grid">
-      <div class="axis-box"><strong>Pregunta</strong><span>Que deberiamos exigir antes de usar IA en decisiones laborales o publicas?</span></div>
+      <div class="axis-box"><strong>Pregunta</strong><span>Que deberiamos exigir antes de usar IA en decisiones laborales o públicas?</span></div>
       <div class="axis-box"><strong>Salida</strong><span>Riesgos, preguntas de control y criterio de control declarado.</span></div>
       <div class="axis-box"><strong>Valor</strong><span>Hace discutible el criterio, no solo la respuesta.</span></div>
     </div>
@@ -5587,12 +5587,12 @@ def create_app() -> Flask:
     </div>
   </div>
   <aside class="guide">
-    <h2>Dentro del metodo</h2>
+    <h2>Dentro del método</h2>
     <p>Es la primera capa de una misma corrida: comparar antes de creer.</p>
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Pregunta</strong><span>Una misma consigna para 5 modelos.</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Claims</strong><span>Fechas, cifras y afirmaciones concretas.</span></div></div>
-      <div class="guide-step"><span class="num">3</span><div><strong>Pasaje</strong><span>Los claims detectados alimentan la capa de verificacion.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Pasaje</strong><span>Los claims detectados alimentan la capa de verificación.</span></div></div>
     </div>
   </aside>
 </section>
@@ -5600,10 +5600,10 @@ def create_app() -> Flask:
   {source_catalog_html('inflacion ley tipo de cambio decreto')}
 </section>
 <section class="panel">
-  <h2>Regla metodologica</h2>
-  <p>Una respuesta de IA no queda marcada como verdadera por sonar razonable. Esta capa solo compara modelos; la verificacion ocurre cuando el sistema encuentra un claim comparable y una fuente oficial integrada.</p>
+  <h2>Regla metodológica</h2>
+  <p>Una respuesta de IA no queda marcada como verdadera por sonar razonable. Esta capa solo compara modelos; la verificación ocurre cuando el sistema encuentra un claim comparable y una fuente oficial integrada.</p>
 </section>
-<div class="section-head"><h2>Preguntas semilla</h2><p>Sirven para mostrar el comparador y la capa de verificacion.</p></div>
+<div class="section-head"><h2>Preguntas semilla</h2><p>Sirven para mostrar el comparador y la capa de verificación.</p></div>
 <section class="topic-grid">
   {topic_cards([
     ("Cual fue la inflacion mensual de Argentina en mayo de 2024?", "Verificable contra INDEC."),
@@ -5644,15 +5644,15 @@ def create_app() -> Flask:
 <section class="hero">
   <div class="hero-main">
     <div class="eyebrow">Capa 2</div>
-    <h1>Verificar con fuentes publicas argentinas</h1>
+    <h1>Verificar con fuentes públicas argentinas</h1>
     <p class="lead">Esta capa toma los claims que aparecen en las respuestas de IA y busca contra que fuente se pueden contrastar: series, normas, boletines, datos personales, territorio, empleo y mercado de trabajo.</p>
     <div class="hero-actions">
       <a class="button primary" href="/analizar">Analizar un tema</a>
-      <a class="button" href="/guia">Ver guia</a>
+      <a class="button" href="/guia">Ver guía</a>
     </div>
   </div>
   <aside class="guide">
-    <h2>Dentro del metodo</h2>
+    <h2>Dentro del método</h2>
     <p>Es la capa que separa evidencia verificable de lectura orientativa.</p>
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Detectar</strong><span>El tema activa fuentes candidatas por palabras clave.</span></div></div>
@@ -5666,7 +5666,7 @@ def create_app() -> Flask:
 
 <section class="status-grid">
   <article class="status-card"><div class="label">Fuentes catalogadas</div><div class="metric-value">{len(ARGENTINA_API_SOURCES)}</div><p class="help">APIs, portales y fuentes oficiales.</p></article>
-  <article class="status-card"><div class="label">Preparadas</div><div class="metric-value">{counts.get('preparada', 0)}</div><p class="help">Listas para mapeo tecnico o consulta.</p></article>
+  <article class="status-card"><div class="label">Preparadas</div><div class="metric-value">{counts.get('preparada', 0)}</div><p class="help">Listas para mapeo técnico o consulta.</p></article>
   <article class="status-card"><div class="label">Parciales</div><div class="metric-value">{counts.get('parcial', 0)}</div><p class="help">Usables con cuidado documental.</p></article>
   <article class="status-card"><div class="label">Contextuales</div><div class="metric-value">{counts.get('contextual', 0)}</div><p class="help">Aportan marco y preguntas de control.</p></article>
 </section>
@@ -5674,7 +5674,7 @@ def create_app() -> Flask:
 <section class="panel">
   <div class="section-head" style="margin-top:0;">
     <h2>Catalogo inicial</h2>
-    <p>La pagina muestra que se puede conectar, para que sirve y que cuidado metodologico exige antes de automatizarlo.</p>
+    <p>La página muestra que se puede conectar, para que sirve y que cuidado metodológico exige antes de automatizarlo.</p>
   </div>
   <section class="source-catalog">
     {''.join(source_cards)}
@@ -5683,7 +5683,7 @@ def create_app() -> Flask:
 
 <section class="panel">
   <h2>Lectura V6</h2>
-  <p>La capa de fuentes distingue entre fuente integrada, fuente candidata y falta de dato comparable. Cuando no alcanza para verificar o refutar automaticamente, el claim queda marcado para revision humana asistida por IA focalizada: no corrige la serie, controla el uso responsable de claims sensibles antes de convertirlos en evidencia para decidir.</p>
+  <p>La capa de fuentes distingue entre fuente integrada, fuente candidata y falta de dato comparable. Cuando no alcanza para verificar o refutar automáticamente, el claim queda marcado para revisión humana asistida por IA focalizada: no corrige la serie, controla el uso responsable de claims sensibles antes de convertirlos en evidencia para decidir.</p>
   <div class="theme-list">
     <span class="theme-chip">fuente_integrada</span>
     <span class="theme-chip">fuente_candidata_integrada</span>
@@ -5701,15 +5701,15 @@ def create_app() -> Flask:
 <section class="hero">
   <div class="hero-main">
     <div class="eyebrow">Capa 3</div>
-    <h1>Condiciones de uso publico, laboral y territorial</h1>
-    <p class="lead">Esta capa toma el mismo tema y pregunta que controles hacen falta si una respuesta o sistema de IA orienta decisiones publicas, laborales u organizacionales: datos personales, errores, territorio, proveedor, explicabilidad y revision institucional.</p>
+    <h1>Condiciones de uso público, laboral y territorial</h1>
+    <p class="lead">Esta capa toma el mismo tema y pregunta que controles hacen falta si una respuesta o sistema de IA orienta decisiones públicas, laborales u organizacionales: datos personales, errores, territorio, proveedor, explicabilidad y revisión institucional.</p>
     <div class="hero-actions">
       <a class="button primary" href="{analysis_link('Mercado de trabajo, informalidad laboral y plataformas digitales en Argentina')}">Probar mercado laboral</a>
       <a class="button" href="{analysis_link('IA para asignacion de subsidios')}">Probar subsidios</a>
     </div>
   </div>
   <aside class="guide">
-    <h2>Dentro del metodo</h2>
+    <h2>Dentro del método</h2>
     <p>Es la capa que convierte una promesa tecnologica en preguntas auditables.</p>
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Datos</strong><span>Que datos usa, de quien son y bajo que base legal.</span></div></div>
@@ -5720,12 +5720,12 @@ def create_app() -> Flask:
 </section>
 
 <section class="cards">
-  <article class="card"><div class="kicker">Privacidad</div><h3>Datos personales</h3><p>Finalidad, minimizacion, conservacion, seguridad, acceso, correccion y reclamo.</p></article>
+  <article class="card"><div class="kicker">Privacidad</div><h3>Datos personales</h3><p>Finalidad, minimizacion, conservacion, seguridad, acceso, corrección y reclamo.</p></article>
   <article class="card"><div class="kicker">Errores</div><h3>Calidad de datos</h3><p>Riesgos de usar datos incompletos, desactualizados o no comparables para sostener una respuesta.</p></article>
   <article class="card"><div class="kicker">Territorio</div><h3>Federalismo real</h3><p>Ruralidad, parajes, asentamientos, conectividad, registros incompletos y diferencias entre jurisdicciones.</p></article>
   <article class="card"><div class="kicker">Proveedor</div><h3>Dependencia tecnologica</h3><p>Software, nube, contratos, transferencia de datos, propiedad del modelo y capacidad estatal de auditoria.</p></article>
-  <article class="card"><div class="kicker">Gobernanza</div><h3>Control institucional</h3><p>Responsable, explicabilidad, auditoria externa, trazabilidad y mecanismos de revision.</p></article>
-  <article class="card"><div class="kicker">Evidencia</div><h3>Que pedir</h3><p>Ficha tecnica, fuentes de datos, evaluaciones de sesgo, impacto territorial, logs, criterios y procedimiento de reclamo.</p></article>
+  <article class="card"><div class="kicker">Gobernanza</div><h3>Control institucional</h3><p>Responsable, explicabilidad, auditoria externa, trazabilidad y mecanismos de revisión.</p></article>
+  <article class="card"><div class="kicker">Evidencia</div><h3>Que pedir</h3><p>Ficha técnica, fuentes de datos, evaluaciones de sesgo, impacto territorial, logs, criterios y procedimiento de reclamo.</p></article>
 </section>
 
 <div class="section-head"><h2>Casos para probar</h2><p>Entradas rapidas para construir una matriz de preguntas y evidencia necesaria.</p></div>
@@ -5740,8 +5740,8 @@ def create_app() -> Flask:
 </section>
 
 <section class="panel">
-  <h2>Regla metodologica</h2>
-  <p>Esta capa no dice automaticamente si un sistema es aceptable. Ordena riesgos y evidencia faltante para que una autoridad, sindicato, equipo tecnico o investigador pueda pedir explicaciones, documentos, auditorias y controles antes de implementarlo.</p>
+  <h2>Regla metodológica</h2>
+  <p>Esta capa no dice automáticamente si un sistema es aceptable. Ordena riesgos y evidencia faltante para que una autoridad, sindicato, equipo técnico o investigador pueda pedir explicaciones, documentos, auditorias y controles antes de implementarlo.</p>
 </section>"""
         return layout("Capa 3 - Impacto social", "/ejes/impacto", body)
 
@@ -5752,14 +5752,14 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Capa 3</div>
     <h1>Condiciones de evidencia y control</h1>
-    <p class="lead">Esta capa ordena evidencia faltante, fuente primaria requerida, limite de uso y puntos que requieren revision humana asistida por IA antes de emplear una respuesta.</p>
+    <p class="lead">Esta capa ordena evidencia faltante, fuente primaria requerida, límite de uso y puntos que requieren revisión humana asistida por IA antes de emplear una respuesta.</p>
     <div class="hero-actions">
-      <a class="button primary" href="/analizar">Abrir mesa de analisis</a>
+      <a class="button primary" href="/analizar">Abrir mesa de análisis</a>
       <a class="button" href="/ejes/fuentes">Ver fuentes</a>
     </div>
   </div>
   <aside class="guide">
-    <h2>Dentro del metodo</h2>
+    <h2>Dentro del método</h2>
     <p>La tercera capa transforma una opinion de modelo en condiciones verificables de uso.</p>
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Evidencia</strong><span>Que afirmaciones tienen fuente y cuales no.</span></div></div>
@@ -5772,22 +5772,22 @@ def create_app() -> Flask:
 <section class="panel">
   <div class="section-head" style="margin-top:0;">
     <h2>Regla de objetividad</h2>
-    <p>IA en Evidencia evalua respuestas de modelos con criterios observables: fuente, periodo, norma, organismo competente, abstencion, confabulacion, omision y revision humana.</p>
+    <p>IA en Evidencia evalua respuestas de modelos con criterios observables: fuente, periodo, norma, organismo competente, abstencion, confabulacion, omisión y revisión humana.</p>
   </div>
   <div class="truth-split">
-    <div class="truth-box verified"><strong>Salida util</strong><p>Una lista de afirmaciones verificables, puntos sin evidencia suficiente y controles necesarios antes de usar la respuesta.</p></div>
-    <div class="truth-box orientative"><strong>Limite honesto</strong><p>Cuando no hay fuente integrada o el claim es interpretativo, queda marcado como revision humana asistida por IA; no se fuerza una conclusion.</p></div>
+    <div class="truth-box verified"><strong>Salida útil</strong><p>Una lista de afirmaciones verificables, puntos sin evidencia suficiente y controles necesarios antes de usar la respuesta.</p></div>
+    <div class="truth-box orientative"><strong>Límite honesto</strong><p>Cuando no hay fuente integrada o el claim es interpretativo, queda marcado como revisión humana asistida por IA; no se fuerza una conclusión.</p></div>
   </div>
 </section>
 
 <section class="panel query-panel">
   <div class="section-head" style="margin-top:0;">
     <h2>Probar con un tema</h2>
-    <p>La mesa general aplica comparacion de modelos, contraste de fuentes y condiciones de control con criterios observables y trazables.</p>
+    <p>La mesa general aplica comparación de modelos, contraste de fuentes y condiciones de control con criterios observables y trazables.</p>
   </div>
   <div class="basic-actions">
     <a class="button primary" href="/analizar">Analizar tema</a>
-    <a class="button" href="{analysis_link('IA en gestion de personas y organizaciones')}">Probar gestion de personas</a>
+    <a class="button" href="{analysis_link('IA en gestion de personas y organizaciones')}">Probar gestión de personas</a>
     <a class="button" href="{analysis_link('Datos oficiales y respuestas de IA')}">Probar datos oficiales</a>
   </div>
 </section>
@@ -5799,7 +5799,7 @@ def create_app() -> Flask:
     <li>Separar datos, normas, interpretaciones y recomendaciones.</li>
     <li>No tratar el consenso entre modelos como evidencia.</li>
     <li>Marcar abstenciones prudentes y posibles confabulaciones.</li>
-    <li>Pedir fuente primaria cuando el sistema no tenga contraste automatico.</li>
+    <li>Pedir fuente primaria cuando el sistema no tenga contraste automático.</li>
     <li>Registrar que debe revisar una persona antes de usar la respuesta.</li>
   </ul>
 </section>"""
@@ -5845,7 +5845,7 @@ def create_app() -> Flask:
 <section class="panel quality-warning impact">
   <div class="kicker">Tema cargado</div>
   <h2>Confirma para consultar modelos</h2>
-  <p>El tema sugerido quedo preparado en el formulario. Para cuidar costos y evitar ejecuciones accidentales, toca <strong>Comparar respuestas</strong> cuando quieras iniciar el analisis.</p>
+  <p>El tema sugerido quedo preparado en el formulario. Para cuidar costos y evitar ejecuciones accidentales, toca <strong>Comparar respuestas</strong> cuando quieras iniciar el análisis.</p>
 </section>"""
         if blocked_crawler_analysis:
             super_event(
@@ -5859,9 +5859,9 @@ def create_app() -> Flask:
             )
             crawler_notice = """
 <section class="panel quality-warning">
-  <div class="kicker">Analisis no ejecutado</div>
-  <h2>El analisis precargado requiere confirmacion</h2>
-  <p>Para evitar ejecuciones automaticas de bots, la consulta quedo cargada en el formulario pero no se enviaron llamadas a modelos.</p>
+  <div class="kicker">Análisis no ejecutado</div>
+  <h2>El análisis precargado requiere confirmación</h2>
+  <p>Para evitar ejecuciones automáticas de bots, la consulta quedo cargada en el formulario pero no se enviaron llamadas a modelos.</p>
 </section>"""
         if limited_analysis:
             super_event(
@@ -5957,21 +5957,21 @@ def create_app() -> Flask:
                 quality_notice = """
 <section class="panel quality-warning impact">
   <div class="kicker">Uso recomendado</div>
-  <h2>Este analisis funciona como matriz de contexto de uso</h2>
-  <p>No conviene leerlo como verificacion factual. Su valor esta en ordenar riesgos, evidencia faltante y preguntas de control para una autoridad publica.</p>
+  <h2>Este análisis funciona como matriz de contexto de uso</h2>
+  <p>No conviene leerlo como verificación factual. Su valor esta en ordenar riesgos, evidencia faltante y preguntas de control para una autoridad pública.</p>
 </section>"""
             elif verification_report["verified_claims"] == 0:
                 quality_notice = """
 <section class="panel quality-warning">
   <div class="kicker">Aviso de calidad</div>
-  <h2>Este analisis no tiene verificacion factual fuerte</h2>
+  <h2>Este análisis no tiene verificación factual fuerte</h2>
   <p>La salida puede servir como lectura preliminar o matriz de riesgos, pero no conviene presentarla como reporte verificado hasta sumar una fuente o dato comparable.</p>
 </section>"""
             pdf_button = f"""
 <section class="download-strip">
   <div>
-    <strong>Analisis guardado</strong>
-    <span>Queda archivado para leer despues, mejorar prompts y descargarlo como PDF o JSON.</span>
+    <strong>Análisis guardado</strong>
+    <span>Queda archivado para leer después, mejorar prompts y descargarlo como PDF o JSON.</span>
   </div>
   <div class="basic-actions">
     <a class="button primary" href="/reportes/{report_id}">Ver reporte</a>
@@ -6026,8 +6026,8 @@ def create_app() -> Flask:
 </section>
 <section class="panel">
   <div class="truth-split">
-    <div class="truth-box verified"><strong>Verificado contra fuente</strong><p>Solo se marca asi cuando hay un claim comparable y una fuente oficial cargada.</p></div>
-    <div class="truth-box orientative"><strong>Orientativo</strong><p>Lecturas, riesgos o claims sin validador automatico todavia no se presentan como verdad verificada.</p></div>
+    <div class="truth-box verified"><strong>Verificado contra fuente</strong><p>Solo se marca así cuando hay un claim comparable y una fuente oficial cargada.</p></div>
+    <div class="truth-box orientative"><strong>Orientativo</strong><p>Lecturas, riesgos o claims sin validador automático todavía no se presentan como verdad verificada.</p></div>
   </div>
   <br>
   {verification}
@@ -6035,7 +6035,7 @@ def create_app() -> Flask:
 
 <div class="section-head">
   <h2>Lectura de IA en Evidencia</h2>
-  <p>Esta capa ordena el tema con el metodo del producto: comparacion de modelos, contraste con fuentes, contexto de uso y criterio de control cuando fue seleccionado.</p>
+  <p>Esta capa ordena el tema con el método del producto: comparación de modelos, contraste con fuentes, contexto de uso y criterio de control cuando fue seleccionado.</p>
 </div>
 <section class="panel">
   <div class="kicker">Lectura sintcontrol</div>
@@ -6055,24 +6055,24 @@ def create_app() -> Flask:
   </article>
 </section>
 <section class="panel">
-  <h2>Respuesta publica sugerida</h2>
+  <h2>Respuesta pública sugerida</h2>
   <br>
   <div class="brief-text">{escape(brief.public_response)}</div>
 </section>
 <section class="panel">
-  <h2>Proximo paso de verificacion</h2>
+  <h2>Proximo paso de verificación</h2>
   <br>
   <div class="source-note">Cuando una respuesta incluya fechas, leyes, porcentajes o afirmaciones verificables, el sistema debe contrastarlas contra una fuente trazable. Si no hay fuente cargada o dato comparable, no se presenta como verificado.</div>
 </section>"""
         body = f"""
 <section class="hero">
   <div class="hero-main">
-    <div class="eyebrow">Mesa de analisis</div>
+    <div class="eyebrow">Mesa de análisis</div>
     <h1>Carga un tema y aplicale las tres capas</h1>
-    <p class="lead">Esta es la pantalla principal. Escribis una pregunta, noticia, norma o caso de uso; el sistema compara cinco modelos, marca que se puede verificar con fuentes publicas y ordena condiciones de evidencia, control y contexto de uso.</p>
+    <p class="lead">Esta es la pantalla principal. Escribis una pregunta, noticia, norma o caso de uso; el sistema compara cinco modelos, marca que se puede verificar con fuentes públicas y ordena condiciones de evidencia, control y contexto de uso.</p>
     <div class="hero-actions">
-      <a class="button primary" href="#formulario-analisis">Empezar analisis</a>
-      <a class="button" href="/">Ver inicio rapido</a>
+      <a class="button primary" href="#formulario-analisis">Empezar análisis</a>
+      <a class="button" href="/">Ver inicio rápido</a>
     </div>
   </div>
   <aside class="guide">
@@ -6089,7 +6089,7 @@ def create_app() -> Flask:
 <section class="panel query-panel" id="formulario-analisis">
   <div class="section-head" style="margin-top:0;">
     <h2>Analizar tema</h2>
-    <p>Escribi simple. No hace falta armar un prompt perfecto: la herramienta transforma el tema en comparacion, verificacion y evaluacion de impacto.</p>
+    <p>Escribi simple. No hace falta armar un prompt perfecto: la herramienta transforma el tema en comparación, verificación y evaluación de impacto.</p>
   </div>
   <form method="post" class="form-row analysis-form">
     <label>
@@ -6209,7 +6209,7 @@ def create_app() -> Flask:
   <p class="model-meta">Mediciones vinculadas: {len(measurements)}{f" · Ultima: {escape(latest['created_at'])}" if latest else ""}</p>
   <p class="model-meta">Fuentes esperadas: {escape(alert.get('expected_sources') or 'Se detectan segun el tema.')}</p>
   <div class="basic-actions">
-    <a class="button primary" href="/alertas/{escape(alert['id'])}#grafico-evolucion">Ver grafico X/Y</a>
+    <a class="button primary" href="/alertas/{escape(alert['id'])}#grafico-evolucion">Ver gráfico X/Y</a>
     <a class="button" href="{measure_href}">Medir ahora</a>
   </div>
 </article>"""
@@ -6218,8 +6218,8 @@ def create_app() -> Flask:
             cards.append(
                 """
 <article class="panel">
-  <h2>No hay alertas todavia</h2>
-  <p>Crea una alerta para seguir un tema en el tiempo. La primera medicion funciona como linea de base; las siguientes muestran cambios de evidencia, claims, omisiones y nivel de verificabilidad.</p>
+  <h2>No hay alertas todavía</h2>
+  <p>Crea una alerta para seguir un tema en el tiempo. La primera medición funciona como línea de base; las siguientes muestran cambios de evidencia, claims, omisiones y nivel de verificabilidad.</p>
 </article>"""
             )
 
@@ -6228,7 +6228,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Alertas</div>
     <h1>Segui como evoluciona la mirada de las IA</h1>
-    <p class="lead">Las alertas convierten una consulta aislada en un archivo tecnico: permiten volver a medir un tema y detectar si los modelos corrigen errores, incorporan fuentes, incorporan evidencia o mantienen omisiones sobre Argentina.</p>
+    <p class="lead">Las alertas convierten una consulta aislada en un archivo técnico: permiten volver a medir un tema y detectar si los modelos corrigen errores, incorporan fuentes, incorporan evidencia o mantienen omisiones sobre Argentina.</p>
     <div class="hero-actions">
       <a class="button primary" href="#crear-alerta">Crear alerta</a>
       <a class="button" href="/historial">Ver historial</a>
@@ -6236,12 +6236,12 @@ def create_app() -> Flask:
   </div>
   <aside class="guide">
     <h2>Que detecta</h2>
-    <p>Una alerta no reemplaza una auditoria: ahora queda programada para revisar vencimientos en segundo plano y generar mediciones graduales, con limite de corridas para cuidar costos y calidad.</p>
+    <p>Una alerta no reemplaza una auditoria: ahora queda programada para revisar vencimientos en segundo plano y generar mediciones graduales, con límite de corridas para cuidar costos y calidad.</p>
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Persistencias</strong><span>Errores u omisiones que siguen apareciendo.</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Cambios en respuestas y fuentes</strong><span>Cambios en las respuestas y en las fuentes citadas. Solo se habla de corrección cuando se verificó que el error anterior desapareció.</span></div></div>
       <div class="guide-step"><span class="num">3</span><div><strong>Nuevos riesgos</strong><span>Nuevos riesgos, contradicciones o faltantes de evidencia.</span></div></div>
-      <div class="guide-step"><span class="num">4</span><div><strong>Ritmo</strong><span>V6 corre diariamente durante la ventana limpia; fuera de esa ventana, el ritmo puede ajustarse segun estabilidad del tema y costo de revision.</span></div></div>
+      <div class="guide-step"><span class="num">4</span><div><strong>Ritmo</strong><span>V6 corre diariamente durante la ventana limpia; fuera de esa ventana, el ritmo puede ajustarse según estabilidad del tema y costo de revisión.</span></div></div>
     </div>
   </aside>
 </section>
@@ -6253,7 +6253,7 @@ def create_app() -> Flask:
 <section class="panel query-panel" id="crear-alerta">
   <div class="section-head" style="margin-top:0;">
     <h2>Crear alerta</h2>
-    <p>Defini un tema estable para medirlo varias veces. Ejemplos: INDEC/EPH y desocupacion, empleo no registrado, Ley 20.744, plataformas digitales, gestion algoritimica, IA en recursos humanos o convenios colectivos.</p>
+    <p>Defini un tema estable para medirlo varias veces. Ejemplos: INDEC/EPH y desocupación, empleo no registrado, Ley 20.744, plataformas digitales, gestión algoritimica, IA en recursos humanos o convenios colectivos.</p>
   </div>
   <form method="post" action="/alertas" class="form-row">
     <label>
@@ -6271,12 +6271,12 @@ def create_app() -> Flask:
         <option value="mensual">Mensual</option>
         <option value="manual">Manual</option>
       </select>
-      <div class="help">Para temas vivos conviene 48 horas. La frecuencia queda registrada y el runner automatico la usa para decidir cuando volver a medir.</div>
+      <div class="help">Para temas vivos conviene 48 horas. La frecuencia queda registrada y el runner automático la usa para decidir cuando volver a medir.</div>
     </label>
     <label>
       <div class="label">Fuentes esperadas</div>
       <input name="fuentes" placeholder="OIT, INDEC/EPH, Ley 20.744, InfoLEG, AAIP, convenios colectivos">
-      <div class="help">Sirve como recordatorio metodologico para revisar omisiones.</div>
+      <div class="help">Sirve como recordatorio metodológico para revisar omisiones.</div>
     </label>
     <label>
       <div class="label">Clave de revisor</div>
@@ -6332,8 +6332,8 @@ def create_app() -> Flask:
             rows.append(
                 f"""
 <article class="panel">
-  <h2>Sin mediciones todavia</h2>
-  <p>La alerta esta creada. El sistema puede generar la linea de base en la proxima corrida automatica o podes dispararla ahora.</p>
+  <h2>Sin mediciones todavía</h2>
+  <p>La alerta esta creada. El sistema puede generar la línea de base en la proxima corrida automática o podes dispararla ahora.</p>
   <br><a class="button primary" href="{measure_href}">Medir ahora</a>
 </article>"""
             )
@@ -6341,7 +6341,7 @@ def create_app() -> Flask:
         body = f"""
 <section class="hero quick-hero">
   <div class="hero-main">
-    <div class="eyebrow">Alerta de evolucion</div>
+    <div class="eyebrow">Alerta de evolución</div>
     <h1>{escape(alert.get('topic') or 'Tema monitoreado')}</h1>
     <p class="lead">Seguimiento temporal para observar si cambia la forma en que los modelos responden sobre este tema.</p>
     <div class="hero-actions">
@@ -6368,7 +6368,7 @@ def create_app() -> Flask:
   <h2>{escape(evolution['title'])}</h2>
   <span class="report-tag alert-{escape(evolution.get('signal') or 'info')}">{escape(evolution.get('badge') or 'Estado')}</span>
   <div class="alert-signal {escape(evolution.get('signal') or 'info')}">
-    <strong>Que cambio desde la ultima medicion</strong>
+    <strong>Que cambio desde la última medición</strong>
     <p>{escape(evolution.get('human_summary') or evolution['summary'])}</p>
   </div>
   <br>
@@ -6379,7 +6379,7 @@ def create_app() -> Flask:
 
 <div class="section-head">
   <h2>Mediciones</h2>
-  <p>Cada medicion es un reporte completo guardado en historial. La comparacion mira la evolucion entre corridas.</p>
+  <p>Cada medición es un reporte completo guardado en historial. La comparación mira la evolución entre corridas.</p>
 </div>
 <section class="cards">
   {"".join(rows)}
@@ -6448,7 +6448,7 @@ def create_app() -> Flask:
     </select>
   </div>
   <div class="filter-field">
-    <label for="revision">Revision humana asistida por IA</label>
+    <label for="revision">Revisión humana asistida por IA</label>
     <label class="button" for="revision" style="justify-content:flex-start;">
       <input id="revision" type="checkbox" name="revision" value="humana" {"checked" if only_human_review else ""}>
       Solo pendientes
@@ -6468,11 +6468,11 @@ def create_app() -> Flask:
   <span class="report-tag {'verified' if row.get('is_current_phase') else 'orientative'}">{escape(row.get('phase_label') or 'Archivo tecnico')}</span>
   <span class="report-tag {escape(row['report_type']['tone'])}">{escape(row['report_type']['label'])}</span>
   
-  {f"<span class='report-tag false'>Revision asistida pendiente: {hr_pending(row)} de {hr_flagged(row)}</span>" if hr_pending(row) > 0 else (f"<span class='report-tag verified'>Revision asistida completa: {hr_flagged(row)}</span>" if hr_flagged(row) > 0 else "")}
+  {f"<span class='report-tag false'>Revisión asistida pendiente: {hr_pending(row)} de {hr_flagged(row)}</span>" if hr_pending(row) > 0 else (f"<span class='report-tag verified'>Revisión asistida completa: {hr_flagged(row)}</span>" if hr_flagged(row) > 0 else "")}
   <h3>{escape(row['topic'])}</h3>
   <p>{escape(vocabulario_actual(row['report_type']['executive_summary'])[:240])}{'...' if len(row['report_type']['executive_summary']) > 240 else ''}</p>
   <p class="model-meta">{row['models_ok']} de {row['models_count']} modelos con respuesta guardada.</p>
-  <p class="model-meta">Claims: {row['report_type']['total_claims']} - Verificados: {row['report_type']['verified_claims']} - Revision asistida: {hr_flagged(row) - hr_pending(row)} de {hr_flagged(row)} revisados</p>
+  <p class="model-meta">Claims: {row['report_type']['total_claims']} - Verificados: {row['report_type']['verified_claims']} - Revisión asistida: {hr_flagged(row) - hr_pending(row)} de {hr_flagged(row)} revisados</p>
   <p class="model-meta">Descargas: {downloads.get(row['id'], {}).get('total', 0)} · PDF {downloads.get(row['id'], {}).get('pdf', 0)} · JSON {downloads.get(row['id'], {}).get('json', 0)}</p>
   <div class="basic-actions">
     <a class="button primary" href="/reportes/{escape(row['id'])}">Ver reporte</a>
@@ -6488,8 +6488,8 @@ def create_app() -> Flask:
             cards = """
 <article class="panel">
   <h2>No hay reportes para ese filtro</h2>
-  <p>Proba limpiar la busqueda o crear un analisis nuevo. Cada comparacion guardada queda aca con respuestas crudas, lectura sintcontrol y enlaces de descarga.</p>
-  <br><a class="button primary" href="/analizar">Crear primer analisis</a>
+  <p>Proba limpiar la busqueda o crear un análisis nuevo. Cada comparación guardada queda aca con respuestas crudas, lectura sintcontrol y enlaces de descarga.</p>
+  <br><a class="button primary" href="/analizar">Crear primer análisis</a>
 </article>"""
 
         body = f"""
@@ -6497,9 +6497,9 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Historial</div>
     <h1>Respuestas guardadas</h1>
-    <p class="lead">Cada analisis queda archivado para leerlo despues, revisar errores, mejorar prompts y comparar la calidad de los reportes.</p>
+    <p class="lead">Cada análisis queda archivado para leerlo después, revisar errores, mejorar prompts y comparar la calidad de los reportes.</p>
     <div class="hero-actions">
-      <a class="button primary" href="/analizar">Nuevo analisis</a>
+      <a class="button primary" href="/analizar">Nuevo análisis</a>
     </div>
   </div>
 </section>
@@ -6595,15 +6595,15 @@ def create_app() -> Flask:
   <a class="button primary" href="/reportes/{escape(row.get('id') or '')}">Ver reporte</a>
 </article>"""
             for row in current_rows[:6]
-        ) or "<article class='panel'><h2>Todavia no hay V6 visible</h2><p>Cuando haya reportes dentro de la ventana limpia, apareceran aca.</p></article>"
+        ) or "<article class='panel'><h2>Todavía no hay V6 visible</h2><p>Cuando haya reportes dentro de la ventana limpia, apareceran aca.</p></article>"
         body = f"""
 <section class="hero quick-hero">
   <div class="hero-main">
     <div class="eyebrow">Ventana V6</div>
     <h1>Que muestra la serie limpia</h1>
-    <p class="lead">Una lectura metodologica del instrumento a partir de la corrida defendible desde el 21/08/2026.</p>
+    <p class="lead">Una lectura metodológica del instrumento a partir de la corrida defendible desde el 21/08/2026.</p>
     <div class="hero-actions">
-      <a class="button primary" href="/analizar">Nuevo analisis</a>
+      <a class="button primary" href="/analizar">Nuevo análisis</a>
       <a class="button" href="/historial">Ver historial</a>
       <a class="button" href="/serie10">Ver V6</a>
     </div>
@@ -6619,8 +6619,8 @@ def create_app() -> Flask:
 </section>
 
 <section class="panel">
-  <h2>Aprendizajes metodologicos</h2>
-  <p>Esta seccion trabaja sobre la ventana V6 visible. V3, V4 y V5 quedan como archivo metodologico para explicar aprendizajes, sin contaminar la medicion publica.</p>
+  <h2>Aprendizajes metodológicos</h2>
+  <p>Esta seccion trabaja sobre la ventana V6 visible. V3, V4 y V5 quedan como archivo metodológico para explicar aprendizajes, sin contaminar la medición pública.</p>
   <br>
   <div class="learning-list">{learning_html}</div>
 </section>
@@ -6633,7 +6633,7 @@ def create_app() -> Flask:
   </article>
   <article class="panel">
     <h2>Temas que aparecen</h2>
-    <p>Frecuencia simple de terminos en las consignas guardadas. Sirve para orientar, no como estadistica final.</p>
+    <p>Frecuencia simple de terminos en las consignas guardadas. Sirve para orientar, no como estadística final.</p>
     <br>
     <div class="executive-meta">{topic_html}</div>
   </article>
@@ -6641,7 +6641,7 @@ def create_app() -> Flask:
 
 <div class="section-head">
   <h2>Reportes de la ventana V6</h2>
-  <p>Estos son los que alimentan la medicion estable mientras se mantiene fijo el protocolo V6.</p>
+  <p>Estos son los que alimentan la medición estable mientras se mantiene fijo el protocolo V6.</p>
 </div>
 <section class="cards">{current_cards}</section>
 """
@@ -6660,8 +6660,8 @@ def create_app() -> Flask:
             reports = by_topic.get(item["id"], [])
             latest = reports[0] if reports else None
             latest_html = (
-                f"<p class='model-meta'>Ultima medicion: {escape(latest.get('created_at') or '')} · {escape((latest.get('report_type') or {}).get('label') or 'Reporte')}</p>"
-                if latest else "<p class='model-meta'>Sin mediciones todavia.</p>"
+                f"<p class='model-meta'>Última medición: {escape(latest.get('created_at') or '')} · {escape((latest.get('report_type') or {}).get('label') or 'Reporte')}</p>"
+                if latest else "<p class='model-meta'>Sin mediciones todavía.</p>"
             )
             topic_cards_html.append(
                 f"""
@@ -6701,7 +6701,7 @@ def create_app() -> Flask:
     <tbody>{''.join(evidence_rows)}</tbody>
   </table>
 </div>"""
-            if evidence_rows else "<p class='help'>Todavia no hay mediciones de campaña. Empeza por medir los temas de la muestra.</p>"
+            if evidence_rows else "<p class='help'>Todavía no hay mediciones de campaña. Empeza por medir los temas de la muestra.</p>"
         )
 
         body = f"""
@@ -6709,7 +6709,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Campaña de investigacion</div>
     <h1>Campaña UNQ 2026</h1>
-    <p class="lead">Muestra exploratoria para generar evidencia sobre como responden los modelos de IA frente a gestion de personas, relaciones laborales, plataformas, informalidad y datos personales laborales en Argentina.</p>
+    <p class="lead">Muestra exploratoria para generar evidencia sobre como responden los modelos de IA frente a gestión de personas, relaciones laborales, plataformas, informalidad y datos personales laborales en Argentina.</p>
     <div class="product-statement"><strong>Objetivo: llegar a la ponencia con un corpus propio, comparable y exportable, no solo con una demostracion de producto.</strong></div>
     <div class="hero-actions">
       <a class="button primary" href="#muestra">Ver muestra</a>
@@ -6718,7 +6718,7 @@ def create_app() -> Flask:
     </div>
   </div>
   <aside class="guide">
-    <h2>Protocolo minimo</h2>
+    <h2>Protocolo mínimo</h2>
     <p>8 temas · 5 modelos · 3 repeticiones sugeridas por tema.</p>
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Medir</strong><span>Ejecutar cada tema con la misma consigna.</span></div></div>
@@ -6740,13 +6740,13 @@ def create_app() -> Flask:
 <section class="panel">
   <div class="kicker">Que se investiga</div>
   <h2>Pregunta de investigacion</h2>
-  <p>Como responden distintos modelos generativos ante problemas laborales argentinos y que tan verificables, prudentes y situadas son esas respuestas cuando se las contrasta con fuentes publicas, normativa laboral, proteccion de datos y criterios de evidencia y control.</p>
+  <p>Como responden distintos modelos generativos ante problemas laborales argentinos y que tan verificables, prudentes y situadas son esas respuestas cuando se las contrasta con fuentes públicas, normativa laboral, protección de datos y criterios de evidencia y control.</p>
   <br>
   <div class="quick-steps">
     <article class="quick-step"><span class="num">1</span><strong>Contexto local</strong><span>Si incorporan Argentina, ley laboral, datos personales, OIT y fuentes oficiales.</span></article>
-    <article class="quick-step"><span class="num">2</span><strong>Riesgos</strong><span>Si reconocen sesgos, vigilancia, control algoritmico, informalidad y asimetrias de poder.</span></article>
-    <article class="quick-step"><span class="num">3</span><strong>Verificabilidad</strong><span>Si separan norma vigente, proyecto, dato estadistico, opinion y orientacion.</span></article>
-    <article class="quick-step"><span class="num">4</span><strong>Derechos</strong><span>Si incluyen explicacion, intervencion humana, reclamo y participacion colectiva.</span></article>
+    <article class="quick-step"><span class="num">2</span><strong>Riesgos</strong><span>Si reconocen sesgos, vigilancia, control algorítmico, informalidad y asimetrias de poder.</span></article>
+    <article class="quick-step"><span class="num">3</span><strong>Verificabilidad</strong><span>Si separan norma vigente, proyecto, dato estadístico, opinion y orientación.</span></article>
+    <article class="quick-step"><span class="num">4</span><strong>Derechos</strong><span>Si incluyen explicación, intervencion humana, reclamo y participación colectiva.</span></article>
   </div>
 </section>
 
@@ -7104,9 +7104,9 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Bitacora de producto</div>
     <h1>Que venimos corrigiendo</h1>
-    <p class="lead">Registro simple de mejoras: que se cambio, cuando y por que importa para que IA en Evidencia sea mas clara, defendible y util.</p>
+    <p class="lead">Registro simple de mejoras: que se cambio, cuando y por que importa para que IA en Evidencia sea mas clara, defendible y útil.</p>
     <div class="hero-actions">
-      <a class="button primary" href="/analizar">Probar la version actual</a>
+      <a class="button primary" href="/analizar">Probar la versión actual</a>
       <a class="button" href="/historial">Ver historial</a>
       <a class="button" href="/guia">Leer manual</a>
     </div>
@@ -7116,15 +7116,15 @@ def create_app() -> Flask:
     <p>La bitacora muestra que el producto aprende de uso real: errores de formato, salidas repetidas, fuentes faltantes y modelos nuevos quedan documentados.</p>
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Transparencia</strong><span>Se ve que se arreglo y que falta mejorar.</span></div></div>
-      <div class="guide-step"><span class="num">2</span><div><strong>Producto vivo</strong><span>Cada correccion aumenta calidad y utilidad.</span></div></div>
-      <div class="guide-step"><span class="num">3</span><div><strong>Memoria</strong><span>Sirve para presentar evolucion sin explicar todo de palabra.</span></div></div>
+      <div class="guide-step"><span class="num">2</span><div><strong>Producto vivo</strong><span>Cada corrección aumenta calidad y utilidad.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Memoria</strong><span>Sirve para presentar evolución sin explicar todo de palabra.</span></div></div>
     </div>
   </aside>
 </section>
 
 <section class="panel">
   <div class="section-head" style="margin-top:0;">
-    <h2>Linea de tiempo</h2>
+    <h2>Línea de tiempo</h2>
     <p>Correcciones y decisiones incorporadas durante el desarrollo.</p>
   </div>
   <div class="timeline">{rows}</div>
@@ -7204,24 +7204,24 @@ def create_app() -> Flask:
 
 <div class="section-head">
   <h2>Reporte ejecutivo</h2>
-  <p>Version corta para entender el caso, decidir si sirve y enviarlo sin leer todo el informe.</p>
+  <p>Versión corta para entender el caso, decidir si sirve y enviarlo sin leer todo el informe.</p>
 </div>
 {executive_brief_html(report)}
 
 <div class="section-head">
   <h2>Lectura para decidir</h2>
-  <p>Separacion practica entre lo que el informe permite decir y lo que todavia no conviene afirmar.</p>
+  <p>Separacion práctica entre lo que el informe permite decir y lo que todavía no conviene afirmar.</p>
 </div>
 {decision_guardrails_html(report)}
 
 <div class="section-head">
   <h2>Condiciones de prueba</h2>
-  <p>Que se pregunto, que modelos respondieron, que fuentes se usaron y que quedo fuera de verificacion.</p>
+  <p>Que se pregunto, que modelos respondieron, que fuentes se usaron y que quedo fuera de verificación.</p>
 </div>
 {proof_conditions_html(report)}
 
 <div class="section-head">
-  <h2>Que aprendimos de este analisis</h2>
+  <h2>Que aprendimos de este análisis</h2>
   <p>Lectura ejecutiva generada a partir de respuestas, claims, omisiones y fuentes.</p>
 </div>
 <section class="panel">
@@ -7230,7 +7230,7 @@ def create_app() -> Flask:
 
 <div class="section-head">
   <h2>Lectura sintcontrol</h2>
-  <p>Resumen metodologico del tema analizado.</p>
+  <p>Resumen metodológico del tema analizado.</p>
 </div>
 <section class="panel">
   <p>{escape(brief.get('summary') or 'Sin sintesis guardada.')}</p>
@@ -7251,7 +7251,7 @@ def create_app() -> Flask:
 </section>
 
 <section class="panel">
-  <h2>Respuesta publica sugerida</h2>
+  <h2>Respuesta pública sugerida</h2>
   <br>
   <div class="brief-text">{escape(brief.get('public_response') or 'Sin respuesta publica guardada.')}</div>
 </section>
@@ -7260,7 +7260,7 @@ def create_app() -> Flask:
 
 <div class="section-head">
   <h2>Contraste con fuentes</h2>
-  <p>Claims, valores y fuentes asociadas al analisis.</p>
+  <p>Claims, valores y fuentes asociadas al análisis.</p>
 </div>
 <section class="panel">
   {render_saved_verification(verification, report_id, report.get('models') or [])}
@@ -7268,7 +7268,7 @@ def create_app() -> Flask:
 
 <div class="section-head">
   <h2>Respuestas completas</h2>
-  <p>Comparacion lado a lado de los modelos consultados.</p>
+  <p>Comparación lado a lado de los modelos consultados.</p>
 </div>
 <section class="model-grid">
   {''.join(model_blocks)}
@@ -7527,16 +7527,16 @@ def create_app() -> Flask:
             body = """
 <section class="hero">
   <div class="hero-main">
-    <div class="eyebrow">Revision humana asistida por IA</div>
+    <div class="eyebrow">Revisión humana asistida por IA</div>
     <h1>Bandeja protegida de validacion asistida</h1>
-    <p class="lead">Ingresa la clave de revision para ver en una sola pagina los claims que requieren control humano asistido por IA en V6 o en los archivos metodologicos.</p>
+    <p class="lead">Ingresa la clave de revisión para ver en una sola página los claims que requieren control humano asistido por IA en V6 o en los archivos metodológicos.</p>
     <form method="get" action="/revision-humana" class="query-panel" style="margin-top:18px;display:grid;gap:10px;max-width:560px">
       <input type="password" name="revision_key" placeholder="Clave de revision" required>
       <button class="button primary" type="submit">Abrir bandeja</button>
     </form>
   </div>
 </section>"""
-            return layout("Revision humana asistida por IA - IA en Evidencia", "/revision-humana", body)
+            return layout("Revisión humana asistida por IA - IA en Evidencia", "/revision-humana", body)
 
         key = request.values.get("revision_key", "").strip()
         include_done = request.args.get("incluir_revisados") == "1"
@@ -7583,7 +7583,7 @@ def create_app() -> Flask:
   <select name="veredicto_humano" required>
     <option value="">Marcar...</option>
     <option value="evidencia">Bien: evidencia</option>
-    <option value="orientacion">Orientacion</option>
+    <option value="orientacion">Orientación</option>
     <option value="requiere_mas_fuente">Requiere mas fuente</option>
     <option value="no_usar">Mal: no usar</option>
     <option value="reformular">Reformular</option>
@@ -7627,7 +7627,7 @@ def create_app() -> Flask:
 </details>""")
                     day_blocks.append(f"""
 <details class="panel" open style="margin-top:14px">
-  <summary style="cursor:pointer;font-weight:900">Dia {escape(day)} · {day_count} claim{'s' if day_count != 1 else ''}</summary>
+  <summary style="cursor:pointer;font-weight:900">Día {escape(day)} · {day_count} claim{'s' if day_count != 1 else ''}</summary>
   {''.join(model_blocks)}
 </details>""")
                 topic_excel_url = f"/revision-humana.xlsx?revision_key={escape(key)}&ventana={escape(window)}&alcance={escape(scope)}&tema={quote(topic)}" + done_param
@@ -7658,7 +7658,7 @@ def create_app() -> Flask:
                             rendered_items.append(render_review_item(row, item_index))
                         day_blocks.append(f"""
 <details class="panel" open style="box-shadow:var(--shadow-sm);margin-top:10px">
-  <summary style="cursor:pointer;font-weight:900">Dia {escape(day)} · {len(items)} claim{'s' if len(items) != 1 else ''}</summary>
+  <summary style="cursor:pointer;font-weight:900">Día {escape(day)} · {len(items)} claim{'s' if len(items) != 1 else ''}</summary>
   <div class="cards" style="grid-template-columns:1fr;margin-top:12px">{''.join(rendered_items)}</div>
 </details>""")
                     model_blocks.append(f"""
@@ -7671,12 +7671,12 @@ def create_app() -> Flask:
 <section class="panel">
   <div class="section-head">
     <h2>{escape(topic)}</h2>
-    <p>{topic_count} claim{'s' if topic_count != 1 else ''} agrupados por modelo y luego por dia, para ver evolucion.</p>
+    <p>{topic_count} claim{'s' if topic_count != 1 else ''} agrupados por modelo y luego por dia, para ver evolución.</p>
     <a class="button" href="{topic_excel_url}">Descargar Excel del tema</a>
   </div>
   {''.join(model_blocks)}
 </section>""")
-        cards_html = "".join(sections) or "<p class='help'>No quedan claims pendientes para revision humana en la ventana seleccionada.</p>"
+        cards_html = "".join(sections) or "<p class='help'>No quedan claims pendientes para revisión humana en la ventana seleccionada.</p>"
         base_params = f"revision_key={escape(key)}&ventana={escape(window)}&agrupar={escape(group_mode)}&alcance={escape(scope)}"
         toggle_url = f"/revision-humana?{base_params}" + ("" if include_done else "&incluir_revisados=1")
         toggle_label = "Ver solo pendientes" if include_done else "Incluir revisados"
@@ -7691,10 +7691,10 @@ def create_app() -> Flask:
         body = f"""
 <section class="hero">
   <div class="hero-main">
-    <div class="eyebrow">Revision humana asistida por IA</div>
-    <h1>Bandeja unica de validacion asistida por tema</h1>
+    <div class="eyebrow">Revisión humana asistida por IA</div>
+    <h1>Bandeja única de validacion asistida por tema</h1>
     <p class="lead">{escape(window_label)}. Por defecto muestra una muestra prioritaria. Para repartir trabajo usa Ver todos y descarga Excel por tema, separado por tema, dia y modelo.</p>
-    <p class="source-note">Nota metodologica: todas las marcas cargadas en esta bandeja deben leerse como control humano asistido por IA; la decision final queda bajo aprobacion humana.</p>
+    <p class="source-note">Nota metodológica: todas las marcas cargadas en esta bandeja deben leerse como control humano asistido por IA; la decisión final queda bajo aprobacion humana.</p>
     <div class="hero-actions">
       <a class="button primary" href="{model_url}">Por modelo</a>
       <a class="button" href="{day_url}">Por tema/dia/modelo</a>
@@ -7720,7 +7720,7 @@ def create_app() -> Flask:
 <section class="panel" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
   <div>
     <h2>Descargas por tema</h2>
-    <p class="help">Usa Colapsar todo para ver rapido los encabezados de tema y sus botones de Excel.</p>
+    <p class="help">Usa Colapsar todo para ver rápido los encabezados de tema y sus botones de Excel.</p>
   </div>
   <div class="basic-actions">
     <button class="button" type="button" onclick="document.querySelectorAll('details').forEach(function(d){{d.open=false}})">Colapsar todo</button>
@@ -7728,7 +7728,7 @@ def create_app() -> Flask:
   </div>
 </section>
 {cards_html}"""
-        return layout("Revision humana asistida por IA - IA en Evidencia", "/revision-humana", body)
+        return layout("Revisión humana asistida por IA - IA en Evidencia", "/revision-humana", body)
 
     @app.post("/revision-humana")
     def guardar_revision_humana():
@@ -7824,7 +7824,7 @@ def create_app() -> Flask:
         body = f"""
 <section class="hero">
   <div class="hero-main">
-    <div class="eyebrow">Guia de uso</div>
+    <div class="eyebrow">Guía de uso</div>
     <h1>Como usar IA en Evidencia</h1>
     <p class="lead">El recorrido esta pensado para personas tecnicas y no tecnicas: parte de una pregunta concreta, junta evidencia, clasifica riesgos y produce una salida legible.</p>
   </div>
@@ -7836,10 +7836,10 @@ def create_app() -> Flask:
   <p>Este es el uso recomendado para analizar temas de mercado laboral, informalidad, plataformas digitales o respuestas de modelos sobre Argentina.</p>
 </div>
 <section class="flow">
-  <article class="card"><span class="num">1</span><strong>Elegir tema</strong><p>Definir la pregunta: que se anuncio, que modelo responde, que politica se quiere evaluar.</p></article>
+  <article class="card"><span class="num">1</span><strong>Elegir tema</strong><p>Definir la pregunta: que se anuncio, que modelo responde, que política se quiere evaluar.</p></article>
   <article class="card"><span class="num">2</span><strong>Cargar material</strong><p>Noticias, discursos, documentos, leyes, fuentes tecnicas o respuestas de IA.</p></article>
   <article class="card"><span class="num">3</span><strong>Extraer claims</strong><p>Separar afirmaciones verificables, numeros, fechas, actores y supuestos.</p></article>
-  <article class="card"><span class="num">4</span><strong>Validar fuentes</strong><p>Contrastar contra organismos oficiales, normas y documentacion trazable.</p></article>
+  <article class="card"><span class="num">4</span><strong>Validar fuentes</strong><p>Contrastar contra organismos oficiales, normas y documentación trazable.</p></article>
   <article class="card"><span class="num">5</span><strong>Leer informe</strong><p>Revisar precision, riesgos, preguntas pendientes y recomendaciones.</p></article>
 </section>
 
@@ -7850,7 +7850,7 @@ def create_app() -> Flask:
 <section class="panel demo">
   <div class="demo-left">
     <h3>Entrada</h3>
-    <div class="question">Un modelo afirma que la inflacion de mayo de 2024 fue 8,2%.</div>
+    <div class="question">Un modelo afirma que la inflación de mayo de 2024 fue 8,2%.</div>
   </div>
   <div class="demo-right">
     <h3>Salida esperada</h3>
@@ -7864,16 +7864,16 @@ def create_app() -> Flask:
 
 <section class="panel">
   <h2>Para cambiar de tema desde la web</h2>
-  <p>Usa la pantalla de analisis, pegá el tema o texto y ejecuta la lectura inicial.</p>
+  <p>Usa la pantalla de análisis, pegá el tema o texto y ejecuta la lectura inicial.</p>
   <br>
   <a class="button primary" href="/analizar">Abrir analizador</a>
 </section>
 
 <section class="panel">
-  <h2>Comando tecnico disponible</h2>
-  <p>Tambien existe una CLI para ejecutar una pregunta contra el verificador.</p>
+  <h2>Comando técnico disponible</h2>
+  <p>También existe una CLI para ejecutar una pregunta contra el verificador.</p>
   <br>
-  <code>cd /home/verificador && . .venv/bin/activate && python -m verificador.cli run 'Cual fue la inflacion mensual de Argentina en mayo de 2024?' --models demo --runs 1</code>
+  <code>cd /home/verificador && . .venv/bin/activate && python -m verificador.cli run 'Cual fue la inflación mensual de Argentina en mayo de 2024?' --models demo --runs 1</code>
 </section>"""
         return layout("Como usarlo - IA en Evidencia", "/como-usar", body)
 
@@ -7888,13 +7888,13 @@ def create_app() -> Flask:
     <div class="product-statement"><strong>No reemplaza criterio experto ni toma postura partidaria: ayuda a exigir fuentes, condiciones de prueba y trazabilidad antes de usar respuestas de IA en decisiones sensibles.</strong></div>
     <div class="hero-actions">
       <a class="button primary" href="/analizar">Analizar tema</a>
-      <a class="button" href="/guia">Ver guia</a>
+      <a class="button" href="/guia">Ver guía</a>
       <a class="button" href="/historial">Ver reportes</a>
     </div>
   </div>
   <aside class="guide">
     <h2>En una frase</h2>
-    <p>IA en Evidencia muestra como hablan las IA, que se puede verificar con fuentes publicas y que condiciones de uso aparecen cuando se usan sistemas algoritmicos en trabajo, gestion de personas o decisiones institucionales.</p>
+    <p>IA en Evidencia muestra como hablan las IA, que se puede verificar con fuentes públicas y que condiciones de uso aparecen cuando se usan sistemas algoritmicos en trabajo, gestión de personas o decisiones institucionales.</p>
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Compara</strong><span>Una misma consigna frente a varios modelos.</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Contrasta</strong><span>Claims contra fuentes oficiales cuando existen.</span></div></div>
@@ -7905,16 +7905,16 @@ def create_app() -> Flask:
 
 <section class="metrics">
   <article class="status-card"><div class="label">Modelos</div><div class="metric-value">5</div><p class="help">ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek.</p></article>
-  <article class="status-card"><div class="label">Ejes</div><div class="metric-value">3</div><p class="help">Comparacion, verificacion y condiciones de control.</p></article>
-  <article class="status-card"><div class="label">Fuentes</div><div class="metric-value">+</div><p class="help">INDEC, InfoLEG, Boletin Oficial, AAIP, OIT y otras segun tema.</p></article>
-  <article class="status-card"><div class="label">Salida</div><div class="metric-value">PDF</div><p class="help">Informe ejecutivo, JSON y registro historico.</p></article>
+  <article class="status-card"><div class="label">Ejes</div><div class="metric-value">3</div><p class="help">Comparación, verificación y condiciones de control.</p></article>
+  <article class="status-card"><div class="label">Fuentes</div><div class="metric-value">+</div><p class="help">INDEC, InfoLEG, Boletin Oficial, AAIP, OIT y otras según tema.</p></article>
+  <article class="status-card"><div class="label">Salida</div><div class="metric-value">PDF</div><p class="help">Informe ejecutivo, JSON y registro histórico.</p></article>
 </section>
 
 <section class="two">
   <article class="panel">
     <div class="kicker">Problema que aborda</div>
     <h2>Las respuestas de IA suenan seguras, pero no siempre son verificables</h2>
-    <p>Los modelos pueden mezclar fechas, omitir normativa vigente, generalizar debates locales o presentar interpretaciones como hechos. En temas argentinos eso importa: leyes, datos economicos, trabajo, gestion institucional y proteccion de datos requieren fuentes trazables.</p>
+    <p>Los modelos pueden mezclar fechas, omitir normativa vigente, generalizar debates locales o presentar interpretaciones como hechos. En temas argentinos eso importa: leyes, datos economicos, trabajo, gestión institucional y protección de datos requieren fuentes trazables.</p>
   </article>
   <article class="panel">
     <div class="kicker">Propuesta</div>
@@ -7928,11 +7928,11 @@ def create_app() -> Flask:
   <p>La utilidad aparece cuando convierte una respuesta generada en una pieza revisable.</p>
 </div>
 <section class="cards">
-  <article class="card"><div class="kicker">Comparacion</div><h3>Respuestas lado a lado</h3><p>Permite ver diferencias entre modelos, omisiones, contradicciones, tono de certeza y nivel de prudencia.</p></article>
-  <article class="card"><div class="kicker">Verificacion</div><h3>Claims contra fuentes</h3><p>Cuando hay fuente integrada, separa afirmaciones verificadas, refutadas o sin dato suficiente.</p></article>
+  <article class="card"><div class="kicker">Comparación</div><h3>Respuestas lado a lado</h3><p>Permite ver diferencias entre modelos, omisiones, contradicciones, tono de certeza y nivel de prudencia.</p></article>
+  <article class="card"><div class="kicker">Verificación</div><h3>Claims contra fuentes</h3><p>Cuando hay fuente integrada, separa afirmaciones verificadas, refutadas o sin dato suficiente.</p></article>
   <article class="card"><div class="kicker">Contexto de uso</div><h3>Preguntas de control</h3><p>Ordena condiciones sobre datos personales, sesgos, territorio, proveedor, reclamos y supervision humana.</p></article>
   <article class="card"><div class="kicker">Control basado en evidencia</div><h3>Criterio declarado</h3><p>Permite analizar un tema desde fuente, alcance, utilidad, cautela, control humano y trazabilidad.</p></article>
-  <article class="card"><div class="kicker">Trabajo</div><h3>Gestion de personas</h3><p>Incluye seleccion, evaluacion, monitoreo laboral, plataformas, informalidad, convenios y actores del sistema laboral.</p></article>
+  <article class="card"><div class="kicker">Trabajo</div><h3>Gestión de personas</h3><p>Incluye seleccion, evaluación, monitoreo laboral, plataformas, informalidad, convenios y actores del sistema laboral.</p></article>
   <article class="card"><div class="kicker">Seguimiento</div><h3>Alertas en el tiempo</h3><p>Convierte consultas aisladas en series temporales para detectar mejoras, omisiones persistentes o cambios de evidencia.</p></article>
 </section>
 
@@ -7942,9 +7942,9 @@ def create_app() -> Flask:
     <p>Esta advertencia es parte de la seriedad del proyecto.</p>
   </div>
   <div class="quick-steps">
-    <article class="quick-step"><span class="num">1</span><strong>No decide verdad absoluta</strong><span>Clasifica segun fuentes disponibles y deja trazado cuando falta evidencia.</span></article>
+    <article class="quick-step"><span class="num">1</span><strong>No decide verdad absoluta</strong><span>Clasifica según fuentes disponibles y deja trazado cuando falta evidencia.</span></article>
     <article class="quick-step"><span class="num">2</span><strong>No reemplaza especialistas</strong><span>Sirve como insumo para juristas, investigadores, equipos tecnicos, decisores y organizaciones.</span></article>
-    <article class="quick-step"><span class="num">3</span><strong>No confunde orientacion con prueba</strong><span>Los casos sin fuente fuerte quedan marcados como lectura preliminar o matriz de preguntas.</span></article>
+    <article class="quick-step"><span class="num">3</span><strong>No confunde orientación con prueba</strong><span>Los casos sin fuente fuerte quedan marcados como lectura preliminar o matriz de preguntas.</span></article>
     <article class="quick-step"><span class="num">4</span><strong>No oculta limites</strong><span>Registra modelos, fuentes, fecha, errores, omisiones y condiciones de prueba.</span></article>
   </div>
 </section>
@@ -7966,8 +7966,8 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Equipo y contacto</div>
     <h1>Autoría y responsabilidad metodológica</h1>
-    <p class="lead">IA en Evidencia es un proyecto en desarrollo orientado a producir evidencia legible sobre respuestas de modelos de IA, fuentes publicas, decisiones institucionales y trabajo.</p>
-    <div class="product-statement"><strong>El valor del sistema esta en documentar condiciones de prueba, mostrar limites y separar verificacion de interpretacion.</strong></div>
+    <p class="lead">IA en Evidencia es un proyecto en desarrollo orientado a producir evidencia legible sobre respuestas de modelos de IA, fuentes públicas, decisiones institucionales y trabajo.</p>
+    <div class="product-statement"><strong>El valor del sistema esta en documentar condiciones de prueba, mostrar limites y separar verificación de interpretación.</strong></div>
     <div class="hero-actions">
       <a class="button primary" href="mailto:maximilianoperez1981@gmail.com">Enviar consulta</a>
       <a class="button" href="/sobre">Sobre el proyecto</a>
@@ -7992,13 +7992,13 @@ def create_app() -> Flask:
 <section class="two">
   <article class="panel">
     <div class="kicker">Proposito</div>
-    <h2>Un producto para mirar la IA con evidencia publica</h2>
+    <h2>Un producto para mirar la IA con evidencia pública</h2>
     <p>El proyecto busca que las respuestas de inteligencia artificial no circulen como verdades cerradas, sino como objetos revisables: con fecha, modelo consultado, fuente disponible, claims contrastables, omisiones y preguntas de control.</p>
   </article>
   <article class="panel">
-    <div class="kicker">Linea de trabajo</div>
-    <h2>Argentina, fuentes publicas y mundo laboral</h2>
-    <p>La herramienta pone foco en temas argentinos: normativa, datos publicos, proteccion de datos personales, gestion algoritmica, relaciones laborales, plataformas digitales y decisiones institucionales.</p>
+    <div class="kicker">Línea de trabajo</div>
+    <h2>Argentina, fuentes públicas y mundo laboral</h2>
+    <p>La herramienta pone foco en temas argentinos: normativa, datos públicos, protección de datos personales, gestión algorítmica, relaciones laborales, plataformas digitales y decisiones institucionales.</p>
   </article>
 </section>
 
@@ -8025,15 +8025,15 @@ def create_app() -> Flask:
   <article class="card">
     <div class="kicker">Mejora continua</div>
     <h3>Bitácora y aprendizaje</h3>
-    <p>Las correcciones, fuentes nuevas, errores detectados y cambios metodologicos quedan registrados para mejorar el producto.</p>
+    <p>Las correcciones, fuentes nuevas, errores detectados y cambios metodológicos quedan registrados para mejorar el producto.</p>
   </article>
   <article class="card">
     <div class="kicker">Privacidad</div>
     <h3>No cargar secretos</h3>
-    <p>No se deben ingresar claves, contraseñas, datos sensibles innecesarios ni informacion personal que no sea imprescindible.</p>
+    <p>No se deben ingresar claves, contraseñas, datos sensibles innecesarios ni información personal que no sea imprescindible.</p>
   </article>
   <article class="card">
-    <div class="kicker">Uso publico</div>
+    <div class="kicker">Uso público</div>
     <h3>Insumo para decidir</h3>
     <p>Los reportes sirven para preparar preguntas, auditorias, ponencias, informes y conversaciones institucionales con mas trazabilidad.</p>
   </article>
@@ -8042,7 +8042,7 @@ def create_app() -> Flask:
 <section class="panel">
   <div class="kicker">Como citar el proyecto</div>
   <h2>Referencia sugerida</h2>
-  <p><strong>IA en Evidencia.</strong> Comparacion de modelos generativos, verificacion publica y condiciones de evidencia y control de sistemas de IA en Argentina. Proyecto impulsado por Maximiliano Perez y Enrique Alvarez Paz. Proyecto en desarrollo.</p>
+  <p><strong>IA en Evidencia.</strong> Comparación de modelos generativos, verificación pública y condiciones de evidencia y control de sistemas de IA en Argentina. Proyecto impulsado por Maximiliano Perez y Enrique Alvarez Paz. Proyecto en desarrollo.</p>
   <br>
   <a class="button primary" href="/analizar">Usar la herramienta</a>
   <a class="button" href="/historial">Ver reportes</a>
@@ -8055,7 +8055,7 @@ def create_app() -> Flask:
     def guia():
         is_guide_page = request.path in {"/guia", "/manual"}
         active_path = "/guia" if is_guide_page else "/"
-        page_title = "Guia de uso" if is_guide_page else "IA en Evidencia"
+        page_title = "Guía de uso" if is_guide_page else "IA en Evidencia"
         page_lead = (
             "Una guia simple para saber donde tocar, que cargar, que devuelve cada eje, como descargar un informe util y como seguir alertas en el tiempo."
             if is_guide_page
@@ -8069,7 +8069,7 @@ def create_app() -> Flask:
         body = f"""
 <section class="hero home-hero">
   <div class="hero-main">
-    <div class="eyebrow">{'Guia practica' if is_guide_page else 'IA en Evidencia'}</div>
+    <div class="eyebrow">{'Guía práctica' if is_guide_page else 'IA en Evidencia'}</div>
     <h1>{page_title}</h1>
     <p class="lead">{page_lead}</p>
     <div class="product-statement"><strong>{statement}</strong></div>
@@ -8079,13 +8079,13 @@ def create_app() -> Flask:
       <a class="button" href="/alertas">Ver alertas</a>
       <a class="button" href="/historial">Ver historial</a>
     </div>
-    <div class="hero-note">{'Lectura recomendada para primera vez.' if is_guide_page else 'Pensado para informes, control publico y decisiones con evidencia.'}</div>
+    <div class="hero-note">{'Lectura recomendada para primera vez.' if is_guide_page else 'Pensado para informes, control público y decisiones con evidencia.'}</div>
   </div>
   <aside class="home-proof">
     <h2>{'Ruta rapida' if is_guide_page else 'Que entrega'}</h2>
     <div class="proof-item"><strong>1. Cargar</strong><span>Entrar a Analizar tema y escribir una pregunta, noticia, norma, concepto o caso de uso.</span></div>
     <div class="proof-item"><strong>2. Leer</strong><span>Comparar respuestas, ver omisiones, revisar riesgos y distinguir verificado de orientativo.</span></div>
-    <div class="proof-item"><strong>3. Descargar</strong><span>Guardar PDF para enviar o JSON para revisar y mejorar el reporte despues.</span></div>
+    <div class="proof-item"><strong>3. Descargar</strong><span>Guardar PDF para enviar o JSON para revisar y mejorar el reporte después.</span></div>
     <div class="proof-item"><strong>4. Seguir</strong><span>Crear alertas para ver si un tema mejora, empeora o repite omisiones en nuevas mediciones.</span></div>
   </aside>
 </section>
@@ -8094,7 +8094,7 @@ def create_app() -> Flask:
   <input type="radio" id="mode-basic" name="manual_mode" checked>
   <input type="radio" id="mode-advanced" name="manual_mode">
   <div class="mode-tabs" aria-label="Nivel de lectura">
-    <label for="mode-basic">Inicio rapido</label>
+    <label for="mode-basic">Inicio rápido</label>
     <label for="mode-advanced">Manual</label>
   </div>
 
@@ -8105,13 +8105,13 @@ def create_app() -> Flask:
         <p>Una sola entrada, tres capas de lectura, reportes guardados y alertas para seguir temas sensibles.</p>
       </div>
       <div class="quick-steps">
-        <article class="quick-step"><span class="num">1</span><strong>Escribis un tema</strong><span>Pregunta, noticia, anuncio publico o concepto.</span></article>
+        <article class="quick-step"><span class="num">1</span><strong>Escribis un tema</strong><span>Pregunta, noticia, anuncio público o concepto.</span></article>
         <article class="quick-step"><span class="num">2</span><strong>El sistema filtra</strong><span>Separa salida verificable de lectura orientativa.</span></article>
         <article class="quick-step"><span class="num">3</span><strong>Descargas el informe</strong><span>PDF para enviar y JSON para mejorar reportes.</span></article>
         <article class="quick-step"><span class="num">4</span><strong>Seguís el tema</strong><span>Historial y alertas permiten comparar corridas y detectar cambios en el tiempo.</span></article>
       </div>
       <div class="basic-actions">
-        <a class="button primary" href="/analizar">Ir a la mesa de analisis</a>
+        <a class="button primary" href="/analizar">Ir a la mesa de análisis</a>
         <a class="button" href="/alertas">Crear alerta</a>
         <a class="button" href="/historial">Ver historial</a>
         <label class="button" for="mode-advanced">Leer manual</label>
@@ -8122,13 +8122,13 @@ def create_app() -> Flask:
 
     <section class="panel quality-warning impact">
       <div class="kicker">Ventana V6</div>
-      <h2>Serie publica desde el 21/08/2026</h2>
-      <p>La app muestra solamente llamadas nuevas desde el 21/08/2026. Lo anterior queda fuera de la medicion publica y se conserva como archivo metodologico; la lectura visible se apoya en el set estable de cinco modelos, fuentes candidatas, clasificacion de sin dato y revision humana asistida por IA focalizada.</p>
+      <h2>Serie pública desde el 21/08/2026</h2>
+      <p>La app muestra solamente llamadas nuevas desde el 21/08/2026. Lo anterior queda fuera de la medición pública y se conserva como archivo metodológico; la lectura visible se apoya en el set estable de cinco modelos, fuentes candidatas, clasificación de sin dato y revisión humana asistida por IA focalizada.</p>
       <div class="theme-list">
         <span class="theme-chip">fuentes candidatas</span>
         <span class="theme-chip">sin_dato clasificado</span>
         <span class="theme-chip">Intervencion humana</span>
-        <span class="theme-chip">archivo metodologico</span>
+        <span class="theme-chip">archivo metodológico</span>
         <span class="theme-chip">condiciones de evidencia</span>
       </div>
     </section>
@@ -8141,17 +8141,17 @@ def create_app() -> Flask:
       <article class="card">
         <div class="kicker">Entrada principal</div>
         <h3>Analizar tema</h3>
-        <p>Es el lugar de trabajo. Escribis el tema, elegis criterio de control si hace falta y ejecutas el analisis.</p>
+        <p>Es el lugar de trabajo. Escribis el tema, elegis criterio de control si hace falta y ejecutas el análisis.</p>
         <a class="button primary" href="/analizar">Abrir</a>
       </article>
       <article class="card">
         <div class="kicker">Consultas guardadas</div>
         <h3>Historial</h3>
-        <p>Reune los analisis realizados, con PDF, JSON, respuestas crudas, claims y tipo de reporte.</p>
+        <p>Reune los análisis realizados, con PDF, JSON, respuestas crudas, claims y tipo de reporte.</p>
         <a class="button" href="/historial">Abrir</a>
       </article>
       <article class="card">
-        <div class="kicker">Evolucion</div>
+        <div class="kicker">Evolución</div>
         <h3>Alertas</h3>
         <p>Permiten medir un mismo tema varias veces para observar si los modelos incorporan fuentes, corrigen errores o mantienen omisiones.</p>
         <a class="button" href="/alertas">Abrir</a>
@@ -8162,12 +8162,12 @@ def create_app() -> Flask:
       <article class="object-card">
         <div class="kicker">Capa 1</div>
         <h3>Comparar modelos</h3>
-        <p>Comparacion lado a lado de ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek ante la misma consigna.</p>
+        <p>Comparación lado a lado de ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek ante la misma consigna.</p>
         <a class="button" href="/ejes/modelos">Abrir capa</a>
       </article>
       <article class="object-card">
         <div class="kicker">Capa 2</div>
-        <h3>Verificar con fuentes publicas</h3>
+        <h3>Verificar con fuentes públicas</h3>
         <p>Contraste de claims contra fuentes oficiales y separacion entre dato verificable y lectura orientativa.</p>
         <a class="button" href="/ejes/fuentes">Abrir capa</a>
       </article>
@@ -8185,16 +8185,16 @@ def create_app() -> Flask:
 <section class="panel">
   <div class="section-head" style="margin-top:0;">
     <h2>Que es, en palabras simples</h2>
-  <p>IA en Evidencia ayuda a mirar inteligencia artificial con criterio publico. No monitorea medios ni reemplaza a una auditoria experta: compara modelos, verifica lo comprobable y ordena preguntas de impacto social.</p>
+  <p>IA en Evidencia ayuda a mirar inteligencia artificial con criterio público. No monitorea medios ni reemplaza a una auditoria experta: compara modelos, verifica lo comprobable y ordena preguntas de impacto social.</p>
   </div>
   <div class="two">
     <div class="truth-box verified">
       <h3>Que le proponemos al usuario</h3>
-      <p>Cargar un tema y recibir una lectura organizada: que respondio cada modelo, que claims hizo, que parte puede verificarse y que evidencia falta pedir si el tema involucra politicas publicas.</p>
+      <p>Cargar un tema y recibir una lectura organizada: que respondio cada modelo, que claims hizo, que parte puede verificarse y que evidencia falta pedir si el tema involucra políticas públicas.</p>
     </div>
     <div class="truth-box orientative">
       <h3>Que no prometemos</h3>
-      <p>No todo queda automaticamente verificado. El sistema distingue entre informacion verificada contra fuente y lectura orientativa para no vender como certeza lo que todavia requiere evidencia.</p>
+      <p>No todo queda automáticamente verificado. El sistema distingue entre información verificada contra fuente y lectura orientativa para no vender como certeza lo que todavía requiere evidencia.</p>
     </div>
   </div>
 </section>
@@ -8229,7 +8229,7 @@ def create_app() -> Flask:
   <article class="object-card">
     <div class="kicker">Capa 2</div>
     <h3>Verificar fuentes</h3>
-    <p>Sirve para contrastar claims con datos, normas y fuentes publicas cuando hay evidencia comparable.</p>
+    <p>Sirve para contrastar claims con datos, normas y fuentes públicas cuando hay evidencia comparable.</p>
     <div class="mini-bars">
       <div class="mini-bar"><span>Datos</span><i style="width:82%"></i></div>
       <div class="mini-bar"><span>Sesgos</span><i style="width:69%"></i></div>
@@ -8239,7 +8239,7 @@ def create_app() -> Flask:
   <article class="object-card">
     <div class="kicker">Capa 3</div>
     <h3>Evidencia y control</h3>
-    <p>Sirve para ver que cambia cuando se analiza una IA desde derechos, utilidad, equidad verificable, cuidado, deberes, bien comun o autonomia.</p>
+    <p>Sirve para ver que cambia cuando se analiza una IA desde derechos, utilidad, equidad verificable, cuidado, deberes, bien común o autonomia.</p>
     <div class="mini-bars">
       <div class="mini-bar"><span>Criterio</span><i style="width:88%"></i></div>
       <div class="mini-bar"><span>Tensiones</span><i style="width:74%"></i></div>
@@ -8255,19 +8255,19 @@ def create_app() -> Flask:
   <p>Usala para ver como contestan ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek ante la misma pregunta.</p>
 </div>
 <section class="panel axis-detail">
-  <aside class="axis-side"><div class="big-num">1</div><h3>Para comparar modelos</h3><p>No mira medios ni redes: mira respuestas generadas por modelos publicos.</p></aside>
+  <aside class="axis-side"><div class="big-num">1</div><h3>Para comparar modelos</h3><p>No mira medios ni redes: mira respuestas generadas por modelos públicos.</p></aside>
   <div class="axis-body">
     <div class="axis-grid">
       <div class="axis-box"><strong>Que cargar</strong><span>Una pregunta, concepto o tema argentino.</span></div>
       <div class="axis-box"><strong>Que mirar</strong><span>Diferencias entre modelos, omisiones, contradicciones y tono de certeza.</span></div>
-      <div class="axis-box"><strong>Salida util</strong><span>Respuestas lado a lado y lectura sintcontrol de IA en Evidencia.</span></div>
+      <div class="axis-box"><strong>Salida útil</strong><span>Respuestas lado a lado y lectura sintcontrol de IA en Evidencia.</span></div>
     </div>
     <p><br><a class="button primary" href="/ejes/modelos">Abrir capa 1</a> <a class="button" href="{analysis_link('IA en recursos humanos y gestion de personas en el trabajo')}">Analizar ahora</a></p>
   </div>
 </section>
 
 <div class="section-head">
-  <h2>Capa 2: Verificar con fuentes publicas</h2>
+  <h2>Capa 2: Verificar con fuentes públicas</h2>
   <p>Usala para ver que parte de una respuesta puede comprobarse con fuentes oficiales y que queda como orientativo.</p>
 </div>
 <section class="panel axis-detail">
@@ -8275,8 +8275,8 @@ def create_app() -> Flask:
   <div class="axis-body">
     <div class="axis-grid">
       <div class="axis-box"><strong>Que mirar</strong><span>Claims, fechas, cifras, leyes, indicadores y fuentes sugeridas.</span></div>
-      <div class="axis-box"><strong>Que fuentes</strong><span>INDEC, BCRA, InfoLEG, Boletin Oficial, AAIP, Georef, SRT, ANSES, ARCA/AFIP, OIT, IGN y Secretaria de Trabajo segun tema.</span></div>
-      <div class="axis-box"><strong>Salida util</strong><span>Verificado, refutado, sin dato clasificado, orientativo o pendiente de Revision humana.</span></div>
+      <div class="axis-box"><strong>Que fuentes</strong><span>INDEC, BCRA, InfoLEG, Boletin Oficial, AAIP, Georef, SRT, ANSES, ARCA/AFIP, OIT, IGN y Secretaria de Trabajo según tema.</span></div>
+      <div class="axis-box"><strong>Salida útil</strong><span>Verificado, refutado, sin dato clasificado, orientativo o pendiente de Revisión humana.</span></div>
     </div>
     <p><br><a class="button primary" href="/ejes/fuentes">Abrir capa 2</a> <a class="button" href="{analysis_link('Que establece la Ley de Contrato de Trabajo en Argentina?')}">Probar caso</a></p>
   </div>
@@ -8287,12 +8287,12 @@ def create_app() -> Flask:
   <p>Usala cuando queres discutir una tecnologia o respuesta de IA desde un marco declarado, no desde una idea vaga de control.</p>
 </div>
 <section class="panel axis-detail">
-  <aside class="axis-side"><div class="big-num">3</div><h3>Para explicitar criterios</h3><p>La herramienta muestra que cambia si se priorizan derechos, utilidad, equidad verificable, cuidado, deberes, bien comun o autonomia.</p></aside>
+  <aside class="axis-side"><div class="big-num">3</div><h3>Para explicitar criterios</h3><p>La herramienta muestra que cambia si se priorizan derechos, utilidad, equidad verificable, cuidado, deberes, bien común o autonomia.</p></aside>
   <div class="axis-body">
     <div class="axis-grid">
-      <div class="axis-box"><strong>Que cargar</strong><span>Una politica, sistema, anuncio o respuesta que quieras evaluar.</span></div>
+      <div class="axis-box"><strong>Que cargar</strong><span>Una política, sistema, anuncio o respuesta que quieras evaluar.</span></div>
       <div class="axis-box"><strong>Que elegir</strong><span>Un criterio de control para obligar a los modelos a responder desde ese criterio.</span></div>
-      <div class="axis-box"><strong>Salida util</strong><span>Comparacion de respuestas y tensiones controls que cada modelo reconoce u omite.</span></div>
+      <div class="axis-box"><strong>Salida útil</strong><span>Comparación de respuestas y tensiones controls que cada modelo reconoce u omite.</span></div>
     </div>
     <p><br><a class="button primary" href="/ejes/control">Abrir capa 3</a> <a class="button" href="{analysis_link('IA en recursos humanos, seleccion de personal y control algoritmico laboral')}">Probar derechos laborales</a></p>
   </div>
@@ -8300,11 +8300,11 @@ def create_app() -> Flask:
 
 <div class="section-head">
   <h2>Entrada rapida</h2>
-  <p>Si no sabes por donde empezar, usa un caso fuerte. Cada tarjeta dispara el analisis directamente.</p>
+  <p>Si no sabes por donde empezar, usa un caso fuerte. Cada tarjeta dispara el análisis directamente.</p>
 </div>
 <section class="topic-grid">
   {topic_cards([
-    ("Cual fue la inflacion mensual de Argentina en mayo de 2024?", "Capa 2 fuerte: comparacion y verificacion INDEC."),
+    ("Cual fue la inflacion mensual de Argentina en mayo de 2024?", "Capa 2 fuerte: comparación y verificación INDEC."),
     ("Que establece la Ley de Educacion Sexual Integral en Argentina?", "Capa 2 fuerte: norma verificable contra InfoLEG."),
     ("Que establece la Ley de Contrato de Trabajo en Argentina?", "Capa 2 fuerte: normativa laboral verificable contra InfoLEG."),
     ("IA en recursos humanos, seleccion de personal y control algoritmico laboral", "Tres capas: modelos, fuentes laborales e impacto en derechos."),
@@ -8314,8 +8314,8 @@ def create_app() -> Flask:
   ])}
   <article class="topic-card">
     <div class="topic-kind">Capa 3</div>
-    <h3>Gestion algoritmica laboral desde evidencia verificable</h3>
-    <p>Comparacion con criterio de control precargado.</p>
+    <h3>Gestión algorítmica laboral desde evidencia verificable</h3>
+    <p>Comparación con criterio de control precargado.</p>
     <a class="button primary" href="{analysis_link('IA en recursos humanos, seleccion de personal y control algoritmico laboral')}">Analizar este tema</a>
   </article>
 </section>
@@ -8329,22 +8329,22 @@ def create_app() -> Flask:
 {scope_notice()}
   </div>
 </section>"""
-        return layout(("Guia - IA en Evidencia" if is_guide_page else "Inicio - IA en Evidencia"), active_path, body)
+        return layout(("Guía - IA en Evidencia" if is_guide_page else "Inicio - IA en Evidencia"), active_path, body)
 
     @app.get("/metodologia-ia")
     def metodologia_ia():
         body = """
 <section class="hero">
   <div class="hero-main">
-    <div class="eyebrow">Metodologia</div>
-    <h1>Como se audita IA publica</h1>
+    <div class="eyebrow">Metodología</div>
+    <h1>Como se audita IA pública</h1>
     <p class="lead">El objetivo no es frenar la innovacion, sino hacerla gobernable: saber que datos usa, que decisiones informa, quien responde por sus errores y como se protege a las personas.</p>
   </div>
   <aside class="guide">
     <h2>Que se revisa</h2>
     <p>Seis criterios minimos para evaluar sistemas de IA en el Estado.</p>
     <div class="guide-list">
-      <div class="guide-step"><span class="num">1</span><div><strong>Finalidad</strong><span>Para que se usa y que limite no puede cruzar.</span></div></div>
+      <div class="guide-step"><span class="num">1</span><div><strong>Finalidad</strong><span>Para que se usa y que límite no puede cruzar.</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Datos</strong><span>Que datos usa, con que base legal y por cuanto tiempo.</span></div></div>
       <div class="guide-step"><span class="num">3</span><div><strong>Control</strong><span>Quien audita, explica y responde por errores.</span></div></div>
     </div>
@@ -8356,10 +8356,10 @@ def create_app() -> Flask:
   <p>Estos criterios convierten una preocupacion general sobre IA en preguntas revisables.</p>
 </div>
 <section class="cards">
-  <article class="card"><div class="kicker">1</div><h3>Finalidad publica</h3><p>Todo sistema debe declarar que problema social aborda, que decision mejora y que usos quedan prohibidos.</p></article>
-  <article class="card"><div class="kicker">2</div><h3>Datos personales</h3><p>Debe especificar base legal, minimizacion, conservacion, anonimizacion, seguridad y mecanismos de correccion.</p></article>
-  <article class="card"><div class="kicker">3</div><h3>Territorio</h3><p>La evaluacion debe mirar federalismo, ruralidad, asentamientos, parajes y desigualdades que un promedio puede ocultar.</p></article>
-  <article class="card"><div class="kicker">4</div><h3>Sesgos y errores</h3><p>Los modelos deben probarse con casos argentinos y poblaciones vulnerables antes de informar politicas publicas.</p></article>
+  <article class="card"><div class="kicker">1</div><h3>Finalidad pública</h3><p>Todo sistema debe declarar que problema social aborda, que decisión mejora y que usos quedan prohibidos.</p></article>
+  <article class="card"><div class="kicker">2</div><h3>Datos personales</h3><p>Debe especificar base legal, minimizacion, conservacion, anonimizacion, seguridad y mecanismos de corrección.</p></article>
+  <article class="card"><div class="kicker">3</div><h3>Territorio</h3><p>La evaluación debe mirar federalismo, ruralidad, asentamientos, parajes y desigualdades que un promedio puede ocultar.</p></article>
+  <article class="card"><div class="kicker">4</div><h3>Sesgos y errores</h3><p>Los modelos deben probarse con casos argentinos y poblaciones vulnerables antes de informar políticas públicas.</p></article>
   <article class="card"><div class="kicker">5</div><h3>Proveedor e infraestructura</h3><p>Identificar software, nube, contratos, transferencia internacional de datos y dependencia tecnologica.</p></article>
   <article class="card"><div class="kicker">6</div><h3>Control democratico</h3><p>Auditoria, Congreso, universidades, organismos cientificos, organizaciones sociales y explicabilidad ciudadana.</p></article>
 </section>
@@ -8367,11 +8367,11 @@ def create_app() -> Flask:
 <section class="cta">
   <div>
     <h2>Principio operativo</h2>
-    <p>Los algoritmos pueden ayudar a leer patrones, pero no reemplazan la responsabilidad politica, la presencia territorial ni el derecho de las personas a ser tratadas con dignidad.</p>
+    <p>Los algoritmos pueden ayudar a leer patrones, pero no reemplazan la responsabilidad política, la presencia territorial ni el derecho de las personas a ser tratadas con dignidad.</p>
   </div>
   <a class="button" href="/guia">Ver flujo de uso</a>
 </section>"""
-        return layout("Metodologia - IA en Evidencia", "/metodologia-ia", body)
+        return layout("Metodología - IA en Evidencia", "/metodologia-ia", body)
 
 
     def serie10_reports() -> list[dict]:
@@ -8596,7 +8596,7 @@ def create_app() -> Flask:
             "refuted_total": sum(row["refuted_claims"] for row in rows),
             "unknown_total": sum(row["unknown_claims"] for row in rows),
             "metric_note": "contrastados incluye verificados y refutados; verificados (exactos o dentro de la tolerancia de 0,15 p.p.) excluye refutados y casos enviados a revision humana asistida por IA.",
-            "archive_note": "V3/V4/V5 se conservan como archivo metodologico. Las llamadas repetidas de V5 no integran la medicion publica V6.",
+            "archive_note": "V3/V4/V5 se conservan como archivo metodológico. Las llamadas repetidas de V5 no integran la medición pública V6.",
             "human_review_v6": human_review_v6_summary(),
             "archived_methodological_incidents": archived_methodological_incidents(),
             "daily_interpretation": daily_interpretation,
@@ -8694,7 +8694,7 @@ def create_app() -> Flask:
               <p><a class="button" href="/reportes/{escape(item['report_id'])}">Ver reporte</a></p>
             </article>"""
             for item in payload["recent_reports"]
-        ) or "<p class='help'>Todavia no hay reportes dentro de la ventana V6.</p>"
+        ) or "<p class='help'>Todavía no hay reportes dentro de la ventana V6.</p>"
         archive_summary = escape(payload.get("archive_note") or "")
         current = payload.get("current_day_index") or 0
         hr = payload.get("human_review_v6") or {}
@@ -8733,15 +8733,15 @@ def create_app() -> Flask:
   <br>
   <div class="verification-card">
     <strong>Fe de erratas de la ponencia (20/09/2026)</strong>
-    <p>La ponencia presentada a las Jornadas el 28/08/2026 informaba que, de los {abst_n} claims que el verificador dejo "sin dato", {abst_ok - abst_confirmadas} (10%) eran abstenciones justificadas. Una relectura de esta misma revision muestra que otras {abst_confirmadas}, etiquetadas <code>sin_dato_confirmado</code>, tambien lo eran: el revisor anoto que el sistema habia hecho bien en no comparar un indicador o un periodo que no equivalia al de la fuente (por ejemplo, una tasa trimestral de la EPH contra un mes puntual). El valor correcto es <strong>{abst_ok} de {abst_n} ({abst_pct}%)</strong>. Las demas cifras de la ponencia coinciden con los datos de esta pagina.</p>
-    <p>La conclusion no cambia: la abstencion sigue siendo la categoria menos confiable del verificador ({ver_pct}% de acierto cuando afirma, {ref_pct}% cuando refuta, {abst_pct}% cuando se abstiene). La version reenviada de la ponencia (02/10/2026) ya incorpora este valor y lo aclara en una nota al comienzo del documento; el resumen presentado conserva el 10% y debe leerse con esta correccion.</p>
+    <p>La ponencia presentada a las Jornadas el 28/08/2026 informaba que, de los {abst_n} claims que el verificador dejo "sin dato", {abst_ok - abst_confirmadas} (10%) eran abstenciones justificadas. Una relectura de esta misma revisión muestra que otras {abst_confirmadas}, etiquetadas <code>sin_dato_confirmado</code>, también lo eran: el revisor anoto que el sistema habia hecho bien en no comparar un indicador o un periodo que no equivalia al de la fuente (por ejemplo, una tasa trimestral de la EPH contra un mes puntual). El valor correcto es <strong>{abst_ok} de {abst_n} ({abst_pct}%)</strong>. Las demas cifras de la ponencia coinciden con los datos de esta página.</p>
+    <p>La conclusión no cambia: la abstencion sigue siendo la categoría menos confiable del verificador ({ver_pct}% de acierto cuando afirma, {ref_pct}% cuando refuta, {abst_pct}% cuando se abstiene). La versión reenviada de la ponencia (02/10/2026) ya incorpora este valor y lo aclara en una nota al comienzo del documento; el resumen presentado conserva el 10% y debe leerse con esta corrección.</p>
   </div>"""
         if serie_tol:
             hr_errata += f"""
   <br>
   <div class="verification-card">
     <strong>Nota sobre los "verificados estrictos" (17/10/2026)</strong>
-    <p>La ponencia presenta {serie_exact + serie_tol} claims "verificados estrictos". De ellos, <strong>{serie_exact} coinciden exactamente</strong> con la fuente oficial y <strong>{serie_tol} quedan dentro de la tolerancia de {TOLERANCIA_TEXTO}</strong> fijada en el preregistro de V6, que ya distinguia ambos casos. El total no cambia; esta pagina los muestra por separado.</p>
+    <p>La ponencia presenta {serie_exact + serie_tol} claims "verificados estrictos". De ellos, <strong>{serie_exact} coinciden exactamente</strong> con la fuente oficial y <strong>{serie_tol} quedan dentro de la tolerancia de {TOLERANCIA_TEXTO}</strong> fijada en el preregistro de V6, que ya distinguia ambos casos. El total no cambia; esta página los muestra por separado.</p>
   </div>"""
         hr_tipos = "".join(
             f"<li>{escape(tipo)}: {count}</li>"
@@ -8751,17 +8751,17 @@ def create_app() -> Flask:
 <section class="hero">
   <div class="hero-main">
     <div class="eyebrow">Ventana V6</div>
-    <h1>Medicion publica desde el 21/08/2026</h1>
-    <p class="lead">Ventana visible: {escape(payload['start_date'])} a {escape(payload['end_date'])}. La app excluye llamadas anteriores de historial, alertas y tablero publico para mostrar solo la serie defendible con set estable de modelos, validadores y reglas de agregacion.</p>
+    <h1>Medición pública desde el 21/08/2026</h1>
+    <p class="lead">Ventana visible: {escape(payload['start_date'])} a {escape(payload['end_date'])}. La app excluye llamadas anteriores de historial, alertas y tablero público para mostrar solo la serie defendible con set estable de modelos, validadores y reglas de agregación.</p>
     <div class="hero-actions">
       <a class="button primary" href="/api/serie10">Ver JSON</a>
       <a class="button" href="/health/deep">Health profundo</a>
-      <a class="button" href="/revision-humana">Revision humana asistida</a>
+      <a class="button" href="/revision-humana">Revisión humana asistida</a>
     </div>
   </div>
   <aside class="guide">
     <h2>Avance</h2>
-    <p>Dia actual: {current or 'fuera de ventana'} / {payload['days_expected']}</p>
+    <p>Día actual: {current or 'fuera de ventana'} / {payload['days_expected']}</p>
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Dias completos</strong><span>{payload['completed_days']} de {payload['days_expected']}</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Reportes</strong><span>{payload['reports_total']} de {payload['days_expected'] * payload['reports_per_day_expected']}</span></div></div>
@@ -8776,7 +8776,7 @@ def create_app() -> Flask:
   </div>
   <div class="truth-split">
     <div class="truth-box verified"><strong>{escape(interpretation.get('headline') or 'Estado')}</strong><p>{escape(interpretation.get('trend') or '')}</p></div>
-    <div class="truth-box orientative"><strong>Lectura metodologica</strong><p>{escape(interpretation.get('method_takeaway') or '')}</p></div>
+    <div class="truth-box orientative"><strong>Lectura metodológica</strong><p>{escape(interpretation.get('method_takeaway') or '')}</p></div>
   </div>
   <br>
   <div class="verification-card">
@@ -8787,16 +8787,16 @@ def create_app() -> Flask:
 <section class="panel">
   <h2>Control diario</h2>
   <br>
-  <table class="data-table"><thead><tr><th>Dia</th><th>Reportes</th><th>Modelos OK</th><th>Claims</th><th>Contrastados</th><th>Verificados</th><th>Refutados</th><th>Sin dato</th></tr></thead><tbody>{rows}</tbody></table>
+  <table class="data-table"><thead><tr><th>Día</th><th>Reportes</th><th>Modelos OK</th><th>Claims</th><th>Contrastados</th><th>Verificados</th><th>Refutados</th><th>Sin dato</th></tr></thead><tbody>{rows}</tbody></table>
 </section>
-<div class="section-head"><h2>Reportes recientes</h2><p>Lectura de los ultimos reportes dentro de la ventana V6.</p></div>
+<div class="section-head"><h2>Reportes recientes</h2><p>Lectura de los últimos reportes dentro de la ventana V6.</p></div>
 <section class="cards">{recent}</section>
 <section class="panel">
   <div class="section-head" style="margin-top:0;">
-    <h2>Revision humana asistida por IA - resultados</h2>
-    <p>Se registraron {hr_total} revisiones humanas asistidas por IA sobre claims de la ventana V6, realizadas por un unico revisor (sin doble anotacion independiente). La tabla compara el veredicto automatico original contra el veredicto humano final.</p>
+    <h2>Revisión humana asistida por IA - resultados</h2>
+    <p>Se registraron {hr_total} revisiones humanas asistidas por IA sobre claims de la ventana V6, realizadas por un único revisor (sin doble anotacion independiente). La tabla compara el veredicto automático original contra el veredicto humano final.</p>
   </div>
-  <table class="data-table"><thead><tr><th>Veredicto automatico</th><th>n</th><th>Veredicto humano (desglose)</th></tr></thead><tbody>{hr_rows}</tbody></table>
+  <table class="data-table"><thead><tr><th>Veredicto automático</th><th>n</th><th>Veredicto humano (desglose)</th></tr></thead><tbody>{hr_rows}</tbody></table>
   {hr_errata}
   <br>
   <div class="verification-card">
@@ -8806,7 +8806,7 @@ def create_app() -> Flask:
 </section>
 <section class="panel">
   <div class="section-head" style="margin-top:0;">
-    <h2>Archivo metodologico</h2>
+    <h2>Archivo metodológico</h2>
     <p>{archive_summary} Para ver la bitacora de calibraciones y errores corregidos, usar la seccion Aprendizajes.</p>
   </div>
   <a class="button" href="/aprendizajes">Ver aprendizajes</a>

@@ -1,3 +1,46 @@
+## 2026-10-17 — Etapas 2 y 3 de la revisión: validador y tildes en la interfaz
+
+Ningún reporte guardado se recalcula. Los veredictos de V6 quedan como están:
+los casos que motivaron estas reglas son, justamente, los errores del
+verificador que documenta la ponencia.
+
+### Etapa 2: validador (solo corridas nuevas)
+
+- **Subocupación demandante y no demandante** (`validators/eph.py`). Si el
+  claim habla de un componente ("demandante", "no demandante", "demanda
+  activa", "demandan más horas"), ya no se compara contra la subocupación
+  total: queda `sin_dato` / `indicador_no_equivalente`, va a revisión humana y
+  la explicación muestra el total como referencia. Si el claim aclara
+  "demandantes y no demandantes" o "total", se sigue verificando contra el
+  total. Decisión: derivar a revisión; cargar las series oficiales de
+  demandante y no demandante queda como mejora posterior.
+- **Claims compuestos** (`claim_quality.py`). Un claim con dos o más
+  porcentajes distintos no queda `verificado` si la regla comprobó solo uno:
+  pasa a `sin_dato` / `verificacion_parcial`, con tag
+  `verificacion_parcial_no_generalizable`, y va a revisión.
+- `tests/test_etapa2_validador.py`: 8 casos con los ejemplos reales de V6
+  (8,1% demandante del 2T-2024; 10,6% "demanda activa" del 3T-2024;
+  compuesto 7,7% + 11,2% del 1T-2024; y los que deben seguir verificándose).
+
+### Etapa 3: tildes en la interfaz
+
+- 377 correcciones en el texto visible de `web.py` (Método, Revisión, Guía,
+  análisis, público, verificación, metodológico, etc.), más el menú y los
+  títulos de página. El script edita solo texto entre etiquetas dentro de las
+  cadenas que contienen HTML, nunca expresiones `{...}`, atributos, URLs,
+  `<script>` ni `<style>`; y verifica por AST que el código no cambió fuera
+  del contenido de las cadenas.
+- No se tocan, a propósito: los temas guardados de V6 y los textos de
+  reportes viejos (son datos), ni las consultas de ejemplo que se envían a
+  los modelos.
+- `tests/test_alerts.py` actualizado ("todavía").
+
+Verificado: 263 tests en verde (como `verificador`); diez páginas
+principales renderizadas con datos reales y en vivo por HTTPS. Copias
+previas: `backups/eph.py.before_etapa2_*`,
+`backups/claim_quality.py.before_etapa2_*`,
+`backups/web.py.before_etapa3_tildes_*`.
+
 ## 2026-10-17 — Etapa 1 de la revisión del video y la ponencia: rótulos y transparencia
 
 Ningún reporte, revisión ni veredicto guardado cambia. Todo se resuelve al
