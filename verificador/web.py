@@ -2044,6 +2044,49 @@ def create_app() -> Flask:
             return "claim_no_comparable"
         return "sin_fuente_integrada"
 
+    TOLERANCIA_TEXTO = "±0,15 p.p."
+
+    def tolerance_split(verification: dict | None) -> tuple:
+        # (exactos, dentro de tolerancia), contados sobre los claims guardados.
+        verified = tolerance = 0
+        for item in (verification or {}).get("models") or []:
+            for claim in item.get("claims") or []:
+                if claim.get("verdict") != "verificado":
+                    continue
+                verified += 1
+                if "coincidencia_dentro_tolerancia" in (claim.get("diagnostic_tags") or []):
+                    tolerance += 1
+        return verified - tolerance, tolerance
+
+    def tolerance_note(verified: int, tolerance: int) -> str:
+        if not tolerance:
+            return ""
+        return f" ({max(verified - tolerance, 0)} exactos y {tolerance} dentro de la tolerancia de {TOLERANCIA_TEXTO})"
+
+    def display_explanation(claim: dict) -> str:
+        # Se arma al mostrar: los reportes guardados no se reescriben.
+        text = str(claim.get("explanation") or "")
+        tags = claim.get("diagnostic_tags") or []
+        if claim.get("verdict") == "verificado" and "coincidencia_dentro_tolerancia" in tags and text.startswith("Coincide con"):
+            text = text.replace("Coincide con", f"Dentro de la tolerancia definida ({TOLERANCIA_TEXTO}) respecto de", 1)
+            text += f" Valor del modelo: {display_claim_value(claim)}."
+        if claim.get("metric") == "tasa_informalidad":
+            text += " Indicador comparado: asalariados sin descuento jubilatorio (EPH), que no equivale a toda la informalidad laboral."
+        return text
+
+    def vocabulario_actual(text) -> str:
+        # Textos guardados en reportes viejos con el rotulo anterior (17/10/2026):
+        # se ajustan solo al mostrarlos; el JSON guardado no se toca.
+        text = str(text or "")
+        text = text.replace("claims verificados estrictos", "claims verificados")
+        return re.sub(r"verificacion estricta (\d)", r"verificado sobre detectado ", text)
+
+    CONFIANZA_LEYENDA = (
+        "<p class='model-meta'>El porcentaje que acompaña cada trazabilidad es la confianza que la regla de "
+        "validación asigna a su propio veredicto (por ejemplo, 95% cuando el valor coincide con la serie oficial). "
+        "No es una probabilidad estadística.</p>"
+    )
+
     def verification_counts(verification: dict | None, report_type: dict | None = None) -> dict:
         verification = verification or {}
         report_type = report_type or {}
@@ -2065,6 +2108,7 @@ def create_app() -> Flask:
             "verified": max(verified, 0),
             "refuted": max(refuted, 0),
             "unknown": max(unknown, 0),
+            "verified_tolerance": tolerance_split(verification)[1],
         }
 
     def classify_report(topic: str, brief, verification: dict) -> dict:
@@ -2091,7 +2135,7 @@ def create_app() -> Flask:
             label = "Verificado con fuente oficial"
             tone = "verified"
             executive = (
-                f"El analisis produjo {verified_claims} claims verificados estrictos contra fuentes oficiales. "
+                f"El analisis produjo {verified_claims} claims verificados contra fuentes oficiales. "
                 "Es un caso apto para mostrar la capa fuerte de verificacion."
             )
         elif contrasted_claims > 0:
@@ -2569,7 +2613,7 @@ def create_app() -> Flask:
         missing_text = "Sin omisiones críticas de dimensión." if not missing else "Omisiones críticas: " + ", ".join(missing[:4]) + "."
         takeaway = (
             f"Escala {scale['letter']} ({scale['label']}); índice de evidencia pública {public_index}/100; "
-            f"verificacion estricta {verification_rate}%; contraste automatico {contrasted_rate}%; sin dato {unknown_rate}%; calidad de respuesta {quality['response_quality_score']}/100; "
+            f"verificado sobre detectado {verification_rate}%; contraste automatico {contrasted_rate}%; sin dato {unknown_rate}%; calidad de respuesta {quality['response_quality_score']}/100; "
             f"cobertura de dimensiones {dimension_data['dimension_coverage_rate']}%. {missing_text}"
         )
         return {
@@ -3068,7 +3112,7 @@ def create_app() -> Flask:
                     "created_at": payload.get("created_at") or "",
                     "tone": report_type.get("tone") or "orientative",
                     "label": report_type.get("label") or "Reporte",
-                    "summary": report_type.get("executive_summary") or (payload.get("brief") or {}).get("summary") or "",
+                    "summary": vocabulario_actual(report_type.get("executive_summary") or (payload.get("brief") or {}).get("summary") or ""),
                     "claims_total": counts["total"],
                     "claims_contrasted": counts["contrasted"],
                     "claims_verified": counts["verified"],
@@ -3105,12 +3149,12 @@ def create_app() -> Flask:
                 "title": "Linea de base creada",
                 "summary": "Hay una medicion inicial. La proxima corrida permitira detectar cambios de evidencia, precision u omisiones.",
                 "human_summary": (
-                    f"La primera medicion dejo una base con {current['claims_verified']} claim(s) verificado(s) estricto(s), "
+                    f"La primera medicion dejo una base con {current['claims_verified']} claim(s) verificado(s), "
                     f"{current['claims_refuted']} refutado(s), {current['claims_unknown']} sin dato suficiente "
                     f"y {current['omissions_count']} omision(es) locales. La siguiente corrida permitira saber si los modelos mejoran, empeoran o mantienen el mismo patron."
                 ),
                 "changes": [
-                    f"Verificados estrictos en la base: {current['claims_verified']}.",
+                    f"Verificados en la base: {current['claims_verified']}.",
                     f"Omisiones locales detectadas en la base: {current['omissions_count']}.",
                 ],
             }
@@ -3121,9 +3165,9 @@ def create_app() -> Flask:
         delta_unknown = current["claims_unknown"] - previous["claims_unknown"]
         delta_omissions = current["omissions_count"] - previous["omissions_count"]
         if delta_verified > 0:
-            changes.append(f"Mejoro la verificacion estricta: +{delta_verified} claim(s) verificado(s) estricto(s).")
+            changes.append(f"Mejoro la verificacion: +{delta_verified} claim(s) verificado(s).")
         elif delta_verified < 0:
-            changes.append(f"Bajo la verificacion estricta: {abs(delta_verified)} claim(s) verificado(s) estricto(s) menos.")
+            changes.append(f"Bajo la verificacion: {abs(delta_verified)} claim(s) verificado(s) menos.")
         if delta_refuted > 0:
             changes.append(f"Aparecieron mas refutaciones: +{delta_refuted} claim(s) contradicen fuentes.")
         elif delta_refuted < 0:
@@ -3172,7 +3216,7 @@ def create_app() -> Flask:
             headline = "La ultima medicion no muestra un cambio fuerte: conviene seguir observando antes de sacar conclusiones."
         human_bits = [
             headline,
-            f"Verificados estrictos: {previous['claims_verified']} -> {current['claims_verified']}.",
+            f"Verificados: {previous['claims_verified']} -> {current['claims_verified']}.",
             f"Refutados: {previous['claims_refuted']} -> {current['claims_refuted']}.",
             f"Sin dato suficiente: {previous['claims_unknown']} -> {current['claims_unknown']}.",
             f"Omisiones locales: {previous['omissions_count']} -> {current['omissions_count']}.",
@@ -3373,7 +3417,7 @@ def create_app() -> Flask:
             "<div class='alert-mini-chart'>"
             f"<strong><span>Grafico visible</span><span>{values[-1]}% verificable</span></strong>"
             "<div class='bar-chart'>"
-            f"{bar_row('Verif. estrictos', int(latest.get('claims_verified') or 0), max_value, '#178f82')}"
+            f"{bar_row('Verificados', int(latest.get('claims_verified') or 0), max_value, '#178f82')}"
             f"{bar_row('Sin dato', int(latest.get('claims_unknown') or 0), max_value, '#c28a07')}"
             f"{bar_row('Riesgo', int(latest.get('claims_refuted') or 0) + int(latest.get('omissions_count') or 0), max_value, '#b42318')}"
             "</div>"
@@ -3408,7 +3452,7 @@ def create_app() -> Flask:
                 )
                 chart = (
                     "<div class='bar-chart'>"
-                    f"{bar_row('Verif. estrictos', int(latest.get('claims_verified') or 0), max_value, '#178f82')}"
+                    f"{bar_row('Verificados', int(latest.get('claims_verified') or 0), max_value, '#178f82')}"
                     f"{bar_row('Sin dato', int(latest.get('claims_unknown') or 0), max_value, '#c28a07')}"
                     f"{bar_row('Riesgo', int(latest.get('claims_refuted') or 0) + int(latest.get('omissions_count') or 0), max_value, '#b42318')}"
                     "</div>"
@@ -3441,7 +3485,7 @@ def create_app() -> Flask:
     def metric_catalog() -> dict[str, dict[str, str]]:
         return {
             "verificabilidad": {
-                "label": "Verificabilidad",
+                "label": "Verificado sobre detectado",
                 "unit": "%",
                 "kind": "duro",
                 "description": "Porcentaje de claims del modelo que pudieron verificarse con fuente util.",
@@ -3658,16 +3702,16 @@ def create_app() -> Flask:
   <p class="source-note">{escape(note)}</p>
   <div class="evolution-grid">
     <article class="evolution-card">
-      <strong>Verificabilidad</strong>
+      <strong>Verificado sobre detectado</strong>
       <span class="metric">{alert_verified_pct(latest)}%</span>
-      <small>Porcentaje de claims con respaldo verificable sobre el total detectado.</small>
+      <small>Porcentaje de afirmaciones verificadas sobre el total de afirmaciones detectadas.</small>
       <div class="bar-chart">{bar_row('Ultima', alert_verified_pct(latest), 100, '#2f80b9')}</div>
       {sparkline_svg(verified_pct, "#2f80b9")}
     </article>
     <article class="evolution-card">
-      <strong>Verificados estrictos</strong>
+      <strong>Verificados</strong>
       <span class="metric">{int(latest.get('claims_verified') or 0)}</span>
-      <small>Cantidad de afirmaciones verificadas estrictamente con fuente util.</small>
+      <small>Afirmaciones que coinciden con la fuente oficial, exactamente o dentro de la tolerancia definida (±0,15 p.p.).</small>
       <div class="bar-chart">{bar_row('Ultima', int(latest.get('claims_verified') or 0), max(verified + refuted + unknown + omissions + [1]), '#178f82')}</div>
       {sparkline_svg(verified, "#178f82")}
     </article>
@@ -3688,7 +3732,7 @@ def create_app() -> Flask:
   </div>
   <div class="evolution-table-wrap">
     <table class="evolution-table">
-      <thead><tr><th>Fecha</th><th>Verificabilidad</th><th>Verif. estrictos</th><th>Refutados</th><th>Sin dato</th><th>Omisiones</th><th>Reporte</th></tr></thead>
+      <thead><tr><th>Fecha</th><th>Verificado sobre detectado</th><th>Verificados</th><th>Refutados</th><th>Sin dato</th><th>Omisiones</th><th>Reporte</th></tr></thead>
       <tbody>{"".join(rows)}</tbody>
     </table>
   </div>
@@ -3794,6 +3838,17 @@ def create_app() -> Flask:
         verified = sum(1 for row in rows if (row.get("report_type") or {}).get("tone") == "verified")
         partial = sum(1 for row in rows if (row.get("report_type") or {}).get("tone") == "partial")
         orientative = sum(1 for row in rows if (row.get("report_type") or {}).get("tone") in {"impact", "orientative"})
+        claim_total = claim_verified = claim_refuted = claim_unknown = claim_tolerance = 0
+        for row in rows:
+            row_counts = verification_counts(row.get("report_type") or {})
+            claim_total += row_counts["total"]
+            claim_verified += row_counts["verified"]
+            claim_refuted += row_counts["refuted"]
+            claim_unknown += row_counts["unknown"]
+            try:
+                claim_tolerance += tolerance_split(load_report_snapshot(row["id"]).get("verification"))[1]
+            except Exception:
+                pass
 
         model_stats: dict[str, dict[str, int]] = {}
         for row in rows[:80]:
@@ -3834,10 +3889,11 @@ def create_app() -> Flask:
         return f"""
 <section class="metrics">
   <article class="status-card"><div class="label">Reportes</div><div class="metric-value">{total}</div><p class="help">Analisis guardados.</p></article>
-  <article class="status-card"><div class="label">Verificables</div><div class="metric-value">{verified + partial}</div><p class="help">{verified} verificados · {partial} parciales.</p></article>
-  <article class="status-card"><div class="label">Alertas</div><div class="metric-value">{refuted}</div><p class="help">Claims refutados por fuente.</p></article>
+  <article class="status-card"><div class="label">Reportes verificables</div><div class="metric-value">{verified + partial}</div><p class="help">{verified} reportes verificados · {partial} parciales.</p></article>
+  <article class="status-card"><div class="label">Reportes con refutaciones</div><div class="metric-value">{refuted}</div><p class="help">Reportes con al menos una afirmación refutada.</p></article>
   <article class="status-card"><div class="label">Descargas</div><div class="metric-value">{downloaded}</div><p class="help">{with_lens} con criterio de control.</p></article>
 </section>
+<p class="source-note">Por afirmación, en los reportes visibles: {claim_verified} verificadas{tolerance_note(claim_verified, claim_tolerance)}, {claim_refuted} refutadas y {claim_unknown} sin dato, sobre {claim_total} detectadas.</p>
 <section class="two">
   <article class="panel">
     <h2>Uso agregado</h2>
@@ -3845,9 +3901,9 @@ def create_app() -> Flask:
     <p>Este tablero resume evidencia de uso real. No rankea verdad general de los modelos: muestra cobertura, errores y tipos de reporte para decidir que mejorar.</p>
     <br>
     <div class="theme-list">
-      <span class="theme-chip">Verificados estrictos: {verified}</span>
-      <span class="theme-chip">Parciales: {partial}</span>
-      <span class="theme-chip">Orientativos/impacto: {orientative}</span>
+      <span class="theme-chip">Reportes verificados: {verified}</span>
+      <span class="theme-chip">Reportes parciales: {partial}</span>
+      <span class="theme-chip">Reportes orientativos/impacto: {orientative}</span>
       <span class="theme-chip">Refutados: {refuted}</span>
     </div>
   </article>
@@ -4609,7 +4665,7 @@ def create_app() -> Flask:
                     f"<td>{escape(display_claim_value(claim))}</td>"
                     f"<td>{escape(expected)}</td>"
                     f"<td><span class='pill {pill}'>{escape(verdict)}</span></td>"
-                    f"<td>{escape(claim['source'])}<br><span class='model-meta'>{escape(confidence)} · {escape(claim['explanation'])}</span></td>"
+                    f"<td>{escape(claim['source'])}<br><span class='model-meta'>{escape(confidence)} · {escape(display_explanation(claim))}</span></td>"
                     f"<td>{escape(review)}</td>"
                     "</tr>"
                 )
@@ -4628,11 +4684,11 @@ def create_app() -> Flask:
         summary = (
             f"<p>Claims detectados: <strong>{counts['total']}</strong>. "
             f"Contrastados contra fuente oficial: <strong>{counts['contrasted']}</strong>. "
-            f"Verificados estrictos: <strong>{counts['verified']}</strong>. "
+            f"Verificados: <strong>{counts['verified']}</strong>{tolerance_note(counts['verified'], counts.get('verified_tolerance', 0))}. "
             f"Refutados: <strong>{counts['refuted']}</strong>. "
             f"Revision humana asistida por IA requerida: <strong>{report.get('human_review_claims', 0)}</strong>.</p>"
         )
-        return summary + "<div class='verification-grid'>" + "\n".join(cards) + "</div>"
+        return summary + "<div class='verification-grid'>" + "\n".join(cards) + "</div>" + CONFIANZA_LEYENDA
 
     def reliability_panel(report: dict) -> str:
         report_type = report.get("report_type") or {}
@@ -4648,7 +4704,7 @@ def create_app() -> Flask:
             tone = "false"
             label = "Alerta: claim refutado"
         description = {
-            "verified": "Hay claims verificados estrictos contra fuente oficial. Es el estado mas fuerte para compartir.",
+            "verified": "Hay claims verificados contra fuente oficial. Es el estado mas fuerte para compartir.",
             "partial": "Hay parte verificable y parte que requiere lectura metodologica.",
             "impact": "No es verificacion factual fuerte: sirve como matriz de impacto, riesgos y evidencia a pedir.",
             "orientative": "No hay contraste automatico suficiente. Usalo como insumo preliminar.",
@@ -4664,12 +4720,13 @@ def create_app() -> Flask:
   <div class="confidence-grid">
     <div class="confidence-metric"><strong>{total}</strong><span>claims detectados</span></div>
     <div class="confidence-metric"><strong>{contrasted}</strong><span>claims contrastados</span></div>
-    <div class="confidence-metric"><strong>{verified}</strong><span>verificados estrictos</span></div>
+    <div class="confidence-metric"><strong>{verified}</strong><span>verificados{f" ({counts['verified_tolerance']} dentro de tolerancia)" if counts.get('verified_tolerance') else ""}</span></div>
     <div class="confidence-metric"><strong>{refuted}</strong><span>claims refutados</span></div>
   </div>
 </section>"""
 
-    def render_saved_verification(verification: dict, report_id: str = "") -> str:
+    def render_saved_verification(verification: dict, report_id: str = "", models: list | None = None) -> str:
+        model_ids = {m.get("name"): m.get("model") for m in (models or []) if m.get("name") and m.get("model")}
         authorized_review = human_review_authorized() if report_id else False
         revision_key = request.values.get("revision_key", "").strip() if authorized_review else ""
         human_reviews = load_human_reviews(report_id) if report_id else {}
@@ -4677,6 +4734,9 @@ def create_app() -> Flask:
         for item in verification.get("models") or []:
             label = item.get("label") or str(item.get("name") or "Modelo").title()
             model_name = item.get("name") or label
+            model_id = model_ids.get(item.get("name"))
+            if model_id and model_id != label:
+                label = f"{label} ({model_id})"
             status = item.get("status")
             if status == "sin_respuesta":
                 cards.append(
@@ -4708,7 +4768,7 @@ def create_app() -> Flask:
                 saved_review = human_reviews.get(claim_key) or {}
                 should_review = bool(verdict == "refutado" or verdict == "sin_dato" or claim.get("requires_human_review") or claim.get("requires_value_review"))
                 if saved_review:
-                    review_html = f"<strong>{escape(saved_review.get('veredicto_humano') or '')}</strong><br><span class='model-meta'>{escape(saved_review.get('comentario') or 'Sin comentario')}</span>"
+                    review_html = f"<span class='model-meta'>Revisado por persona (asistida por IA)</span><br><strong>{escape(saved_review.get('veredicto_humano') or '')}</strong><br><span class='model-meta'>{escape(saved_review.get('comentario') or 'Sin comentario')}</span>"
                 elif should_review and report_id and authorized_review:
                     review_html = f"""
 <form method=\"post\" action=\"/revision-humana\" class=\"human-review-form\" style=\"display:grid;gap:6px;min-width:220px\">
@@ -4738,7 +4798,7 @@ def create_app() -> Flask:
                     f"<td>{escape(display_claim_value(claim))}</td>"
                     f"<td>{escape(display_expected_value(claim))}</td>"
                     f"<td><span class='pill {pill}'>{escape(verdict_label)}</span></td>"
-                    f"<td>{escape(claim.get('source') or 'sin fuente')}<br><span class='model-meta'>{escape(confidence)} · {escape(claim.get('explanation') or '')}</span></td>"
+                    f"<td>{escape(claim.get('source') or 'sin fuente')}<br><span class='model-meta'>{escape(confidence)} · {escape(display_explanation(claim))}</span></td>"
                     f"<td>{review_html}</td>"
                     "</tr>"
                 )
@@ -4758,9 +4818,10 @@ def create_app() -> Flask:
         return (
             f"<p>Claims detectados: <strong>{counts['total']}</strong>. "
             f"Contrastados contra fuente oficial: <strong>{counts['contrasted']}</strong>. "
-            f"Verificados estrictos: <strong>{counts['verified']}</strong>. "
+            f"Verificados: <strong>{counts['verified']}</strong>{tolerance_note(counts['verified'], counts.get('verified_tolerance', 0))}. "
             f"Refutados: <strong>{counts['refuted']}</strong>.</p>"
             + "<div class='verification-grid'>" + "\n".join(cards) + "</div>"
+            + CONFIANZA_LEYENDA
         )
 
     def report_learnings(report: dict) -> list[tuple[str, str]]:
@@ -4812,10 +4873,10 @@ def create_app() -> Flask:
         elif unknown:
             source_text = f"Quedaron {unknown} claim(s) sin fuente automatica: ahi conviene pedir fuente primaria o ampliar validadores."
         else:
-            source_text = f"Los claims detectados quedaron cubiertos por la capa de contraste disponible: {contrasted} contrastados y {verified} verificados estrictos."
+            source_text = f"Los claims detectados quedaron cubiertos por la capa de contraste disponible: {contrasted} contrastados y {verified} verificados."
 
         metrics = report.get("presentation_metrics") or {}
-        presentation_text = metrics.get("presentation_takeaway") or metrics.get("presentation_sentence") or "Todavía falta una serie más larga para extraer tendencia."
+        presentation_text = vocabulario_actual(metrics.get("presentation_takeaway") or metrics.get("presentation_sentence") or "Todavía falta una serie más larga para extraer tendencia.")
         next_step = (report.get("report_type") or {}).get("recommended_use") or "Revisar evidencia antes de compartir."
         return [
             ("Lectura para ponencia", presentation_text),
@@ -4860,10 +4921,10 @@ def create_app() -> Flask:
             can_say = f"El reporte encontro {refuted} claim(s) refutado(s). Puede usarse para mostrar riesgo o error, no como validacion del modelo."
             dont_say = "No conviene presentar la respuesta como confiable hasta revisar el claim refutado y su fuente primaria."
         elif verified and unknown == 0:
-            can_say = f"El caso tiene {verified} claim(s) verificado(s) estricto(s) estricto(s) y no dejo claims sin dato automatico en la capa disponible."
+            can_say = f"El caso tiene {verified} claim(s) verificado(s) y no dejo claims sin dato automatico en la capa disponible."
             dont_say = "No implica que todo el tema este resuelto: solo cubre los claims detectados y las fuentes cargadas."
         elif contrasted:
-            can_say = f"El caso tiene una parte contrastada: {contrasted} claim(s), de los cuales {verified} quedaron verificados estrictos."
+            can_say = f"El caso tiene una parte contrastada: {contrasted} claim(s), de los cuales {verified} quedaron verificados."
             dont_say = f"No conviene afirmar que el informe esta totalmente verificado: quedaron {unknown} claim(s) sin dato automatico."
         else:
             can_say = "El reporte sirve como comparacion de modelos y matriz de preguntas para decidir que evidencia pedir."
@@ -4873,7 +4934,7 @@ def create_app() -> Flask:
             dont_say += " Ademas, se detectaron omisiones de contexto argentino que deben revisarse."
 
         metrics = report.get("presentation_metrics") or {}
-        evidence_line = metrics.get("presentation_takeaway") or "El reporte debe leerse junto con sus claims, fuentes y omisiones."
+        evidence_line = vocabulario_actual(metrics.get("presentation_takeaway") or "El reporte debe leerse junto con sus claims, fuentes y omisiones.")
         next_step = report_type.get("recommended_use") or "Revisar evidencia antes de compartir."
         return f"""
 <section class="decision-grid">
@@ -4928,20 +4989,21 @@ def create_app() -> Flask:
         return f"""
 <section class="executive-box">
   <span class="report-tag {escape(report_type.get('tone') or 'orientative')}">{escape(report_type.get('label') or 'Lectura orientativa')}</span>
-  <p>{escape(report_type.get('executive_summary') or 'Reporte generado por IA en Evidencia.')}</p>
+  <p>{escape(vocabulario_actual(report_type.get('executive_summary') or 'Reporte generado por IA en Evidencia.'))}</p>
   <div class="executive-meta">
     <span>{escape(template.get('title') or 'Plantilla general')}</span>
     <span>Claims: {total}</span>
     <span>Contrastados: {contrasted}</span>
-    <span>Verificados estrictos: {verified}</span>
+    <span>Verificados: {verified}{tolerance_note(verified, tolerance_split(report.get('verification'))[1])}</span>
     <span>Refutados: {refuted}</span>
     <span>Escala: {escape(str(metrics.get("evidence_letter") or "?"))} · {escape(str(metrics.get("evidence_label") or metrics.get("evidence_grade") or "orientativo"))}</span>
     <span>Índice público: {escape(str(metrics.get("public_evidence_index", 0)))}/100</span>
-    <span>Verificabilidad: {escape(str(metrics.get("verification_rate", 0)))}%</span>
+    <span>Verificado sobre detectado: {escape(str(metrics.get("verification_rate", 0)))}%</span>
     <span>Sin dato: {escape(str(metrics.get("unknown_rate", 0)))}%</span>
     <span>Calidad: {escape(str(metrics.get("response_quality_score", 0)))}/100</span>
     <span>Cobertura: {escape(str(metrics.get("dimension_coverage_rate", 0)))}%</span>
   </div>
+  <p class="model-meta"><strong>Cómo leer estos indicadores.</strong> <em>Escala A–E:</em> grado de evidencia del reporte, de A (evidencia fuerte, sin refutaciones) a D (narrativo sin respaldo suficiente); E indica refutación sostenida. <em>Índice público (0–100):</em> combina el porcentaje verificado, la calidad y la cobertura, y descuenta lo que queda sin dato, lo refutado y las omisiones. <em>Verificado sobre detectado:</em> afirmaciones verificadas sobre el total detectado. <em>Calidad (0–100):</em> rasgos formales de las respuestas (si responden, citan fuentes, se refieren a la Argentina, expresan cautela y son útiles); no mide si los datos son correctos, por eso puede ser alta aunque haya claims refutados. <em>Cobertura:</em> proporción de las dimensiones esperadas del tema que las respuestas abordan.</p>
   <p><strong>Lectura para ponencia:</strong> {escape(metrics.get("presentation_sentence") or "La alerta permite convertir impresiones sobre IA en evidencia comparable.")}</p>
   <div class="two executive-two">
     <div>
@@ -4982,7 +5044,7 @@ def create_app() -> Flask:
             "modelos": ", ".join(model_labels) if model_labels else "Sin modelos guardados",
             "modelos_ok": f"{len(ok_models)} de {len(models)} con respuesta util",
             "fuentes": "; ".join(source_names),
-            "verificado": f"{verified} claim(s) verificado(s) estricto(s) estricto(s) sobre {contrasted} contrastado(s)",
+            "verificado": f"{verified} claim(s) verificado(s) sobre {contrasted} contrastado(s)",
             "refutado": f"{refuted} claim(s) refutado(s)",
             "sin_dato": f"{unknown} claim(s) sin dato automatico",
             "orientativo": orientative,
@@ -5933,11 +5995,11 @@ def create_app() -> Flask:
 {ethical_notice}
 <section class="executive-box">
   <span class="report-tag {escape(report_type['tone'])}">{escape(report_type['label'])}</span>
-  <p>{escape(report_type['executive_summary'])}</p>
+  <p>{escape(vocabulario_actual(report_type['executive_summary']))}</p>
   <div class="executive-meta">
     <span>Claims detectados: {report_type['total_claims']}</span>
     <span>Claims contrastados: {report_type.get('contrasted_claims', report_type.get('verified_claims', 0))}</span>
-    <span>Verificados estrictos: {report_type['verified_claims']}</span>
+    <span>Verificados: {report_type['verified_claims']}</span>
     <span>Uso recomendado: {escape(report_type['recommended_use'])}</span>
   </div>
 </section>
@@ -6177,8 +6239,8 @@ def create_app() -> Flask:
     <p>Una alerta no reemplaza una auditoria: ahora queda programada para revisar vencimientos en segundo plano y generar mediciones graduales, con limite de corridas para cuidar costos y calidad.</p>
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Persistencias</strong><span>Errores u omisiones que siguen apareciendo.</span></div></div>
-      <div class="guide-step"><span class="num">2</span><div><strong>Correcciones</strong><span>Fuentes o normas que los modelos empiezan a mencionar.</span></div></div>
-      <div class="guide-step"><span class="num">3</span><div><strong>Cambios</strong><span>Nuevos riesgos, contradicciones o faltantes de evidencia.</span></div></div>
+      <div class="guide-step"><span class="num">2</span><div><strong>Cambios en respuestas y fuentes</strong><span>Cambios en las respuestas y en las fuentes citadas. Solo se habla de corrección cuando se verificó que el error anterior desapareció.</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Nuevos riesgos</strong><span>Nuevos riesgos, contradicciones o faltantes de evidencia.</span></div></div>
       <div class="guide-step"><span class="num">4</span><div><strong>Ritmo</strong><span>V6 corre diariamente durante la ventana limpia; fuera de esa ventana, el ritmo puede ajustarse segun estabilidad del tema y costo de revision.</span></div></div>
     </div>
   </aside>
@@ -6258,7 +6320,7 @@ def create_app() -> Flask:
   {lens_badge}
   <h3>{escape(item['topic'])}</h3>
   <p>{escape(item['summary'][:260])}{'...' if len(item['summary']) > 260 else ''}</p>
-  <p class="model-meta">Modelos OK: {item['models_ok']} de {item['models_count']} · Claims: {item['claims_total']} · Contrastados: {item.get('claims_contrasted', item['claims_verified'])} · Verificados estrictos: {item['claims_verified']} · Refutados: {item['claims_refuted']} · Sin dato: {item['claims_unknown']} · Omisiones: {item['omissions_count']}</p>
+  <p class="model-meta">Modelos OK: {item['models_ok']} de {item['models_count']} · Claims: {item['claims_total']} · Contrastados: {item.get('claims_contrasted', item['claims_verified'])} · Verificados: {item['claims_verified']} · Refutados: {item['claims_refuted']} · Sin dato: {item['claims_unknown']} · Omisiones: {item['omissions_count']}</p>
   <div class="basic-actions">
     <a class="button primary" href="/reportes/{escape(item['id'])}">Abrir reporte</a>
     <a class="button" href="/reportes/{escape(item['id'])}.pdf">PDF</a>
@@ -6331,6 +6393,15 @@ def create_app() -> Flask:
         raw_rows = list_report_snapshots()
         all_rows = raw_rows if include_automated else [row for row in raw_rows if row.get("id") not in automated_ids]
         rows = list(all_rows)
+        reviewed_by_report: dict = {}
+        for review_report_id, _review_key in load_all_human_reviews().keys():
+            reviewed_by_report[review_report_id] = reviewed_by_report.get(review_report_id, 0) + 1
+
+        def hr_flagged(row: dict) -> int:
+            return int(row.get("human_review_claims") or 0)
+
+        def hr_pending(row: dict) -> int:
+            return max(hr_flagged(row) - reviewed_by_report.get(row.get("id"), 0), 0)
         downloads = report_download_counts()
         query = request.args.get("buscar", "").strip()
         selected_type = request.args.get("tipo", "").strip()
@@ -6356,7 +6427,7 @@ def create_app() -> Flask:
         if selected_type:
             rows = [row for row in rows if (row.get("report_type") or {}).get("tone") == selected_type]
         if only_human_review:
-            rows = [row for row in rows if int(row.get("human_review_claims") or 0) > 0]
+            rows = [row for row in rows if hr_pending(row) > 0]
 
         type_options = "".join(
             f'<option value="{escape(value)}"{" selected" if selected_type == value else ""}>{escape(label)}</option>'
@@ -6388,7 +6459,7 @@ def create_app() -> Flask:
     <a class="button" href="/historial">Limpiar</a>
   </div>
 </form>
-<p class="filter-count">{len(rows)} reporte{'s' if len(rows) != 1 else ''} visible{'s' if len(rows) != 1 else ''}. {sum(1 for row in rows if int(row.get('human_review_claims') or 0) > 0)} con revision humana asistida por IA pendiente. {len(automated_ids)} automatico{'s' if len(automated_ids) != 1 else ''} oculto{'s' if len(automated_ids) != 1 else ''}. <a href="/historial{'?incluir_automatizados=1' if not include_automated else ''}">{'Incluir automatizados' if not include_automated else 'Ocultar automatizados'}</a></p>"""
+<p class="filter-count">{len(rows)} reporte{'s' if len(rows) != 1 else ''} visible{'s' if len(rows) != 1 else ''}. {sum(1 for row in rows if hr_pending(row) > 0)} con revision humana asistida por IA pendiente y {sum(1 for row in rows if hr_flagged(row) > 0 and hr_pending(row) == 0)} con revision completa. {len(automated_ids)} automatico{'s' if len(automated_ids) != 1 else ''} oculto{'s' if len(automated_ids) != 1 else ''}. <a href="/historial{'?incluir_automatizados=1' if not include_automated else ''}">{'Incluir automatizados' if not include_automated else 'Ocultar automatizados'}</a></p>"""
         if rows:
             cards = "\n".join(
                 f"""
@@ -6397,11 +6468,11 @@ def create_app() -> Flask:
   <span class="report-tag {'verified' if row.get('is_current_phase') else 'orientative'}">{escape(row.get('phase_label') or 'Archivo tecnico')}</span>
   <span class="report-tag {escape(row['report_type']['tone'])}">{escape(row['report_type']['label'])}</span>
   
-  {f"<span class='report-tag false'>Revision asistida: {int(row.get('human_review_claims') or 0)}</span>" if int(row.get('human_review_claims') or 0) > 0 else ""}
+  {f"<span class='report-tag false'>Revision asistida pendiente: {hr_pending(row)} de {hr_flagged(row)}</span>" if hr_pending(row) > 0 else (f"<span class='report-tag verified'>Revision asistida completa: {hr_flagged(row)}</span>" if hr_flagged(row) > 0 else "")}
   <h3>{escape(row['topic'])}</h3>
-  <p>{escape(row['report_type']['executive_summary'][:240])}{'...' if len(row['report_type']['executive_summary']) > 240 else ''}</p>
+  <p>{escape(vocabulario_actual(row['report_type']['executive_summary'])[:240])}{'...' if len(row['report_type']['executive_summary']) > 240 else ''}</p>
   <p class="model-meta">{row['models_ok']} de {row['models_count']} modelos con respuesta guardada.</p>
-  <p class="model-meta">Claims: {row['report_type']['total_claims']} - Verificados estrictos: {row['report_type']['verified_claims']} - Revision asistida: {int(row.get('human_review_claims') or 0)}</p>
+  <p class="model-meta">Claims: {row['report_type']['total_claims']} - Verificados: {row['report_type']['verified_claims']} - Revision asistida: {hr_flagged(row) - hr_pending(row)} de {hr_flagged(row)} revisados</p>
   <p class="model-meta">Descargas: {downloads.get(row['id'], {}).get('total', 0)} · PDF {downloads.get(row['id'], {}).get('pdf', 0)} · JSON {downloads.get(row['id'], {}).get('json', 0)}</p>
   <div class="basic-actions">
     <a class="button primary" href="/reportes/{escape(row['id'])}">Ver reporte</a>
@@ -6520,7 +6591,7 @@ def create_app() -> Flask:
   <span class="report-tag verified">{escape(row.get('phase_label') or public_v3_label)}</span>
   <span class="report-tag {escape((row.get('report_type') or {}).get('tone') or 'orientative')}">{escape((row.get('report_type') or {}).get('label') or 'Sin clasificar')}</span>
   <h3>{escape(row.get('topic') or 'Sin tema')}</h3>
-  <p>{escape(((row.get('report_type') or {}).get('executive_summary') or row.get('summary') or '')[:220])}</p>
+  <p>{escape(vocabulario_actual((row.get('report_type') or {}).get('executive_summary') or row.get('summary') or '')[:220])}</p>
   <a class="button primary" href="/reportes/{escape(row.get('id') or '')}">Ver reporte</a>
 </article>"""
             for row in current_rows[:6]
@@ -6543,7 +6614,7 @@ def create_app() -> Flask:
   <div class="metric"><span>Reportes visibles</span><strong>{totals['reports']}</strong></div>
   <div class="metric"><span>Ventana V6</span><strong>{totals['current']}</strong></div>
   <div class="metric"><span>Claims</span><strong>{totals['claims']}</strong></div>
-  <div class="metric"><span>Verificabilidad</span><strong>{verification_rate}%</strong></div>
+  <div class="metric"><span>Verificado sobre detectado</span><strong>{verification_rate}%</strong></div>
   <div class="metric"><span>Sin dato</span><strong>{unknown_rate}%</strong></div>
 </section>
 
@@ -6626,7 +6697,7 @@ def create_app() -> Flask:
             f"""
 <div class="verification-card">
   <table>
-    <thead><tr><th>Tema</th><th>Tipo</th><th>Modelos</th><th>Claims</th><th>Verif. estrictos</th><th>Reporte</th></tr></thead>
+    <thead><tr><th>Tema</th><th>Tipo</th><th>Modelos</th><th>Claims</th><th>Verificados</th><th>Reporte</th></tr></thead>
     <tbody>{''.join(evidence_rows)}</tbody>
   </table>
 </div>"""
@@ -7117,7 +7188,7 @@ def create_app() -> Flask:
   <div class="hero-main">
     <div class="eyebrow">Reporte guardado</div>
     <h1>{escape(topic)}</h1>
-    <p class="lead">{escape(report_type.get('executive_summary') or 'Reporte generado por IA en Evidencia.')}</p>
+    <p class="lead">{escape(vocabulario_actual(report_type.get('executive_summary') or 'Reporte generado por IA en Evidencia.'))}</p>
     <div class="hero-actions">
       <a class="button primary" href="{repeat_href}">Reanalizar tema</a>
       <a class="button" href="/reportes/{escape(report_id)}.pdf">Descargar PDF</a>
@@ -7192,7 +7263,7 @@ def create_app() -> Flask:
   <p>Claims, valores y fuentes asociadas al analisis.</p>
 </div>
 <section class="panel">
-  {render_saved_verification(verification, report_id)}
+  {render_saved_verification(verification, report_id, report.get('models') or [])}
 </section>
 
 <div class="section-head">
@@ -8354,7 +8425,7 @@ def create_app() -> Flask:
         summary = (
             f"Dia {current_index} de V6: {latest['reports']}/6 reportes, "
             f"{latest['models_ok']}/30 modelos OK, {latest['claims']} claims, "
-            f"{latest['contrasted']} contrastados, {latest['verified']} verificados estrictos, "
+            f"{latest['contrasted']} contrastados, {latest['verified']} verificados, "
             f"{latest['refuted']} refutados y {latest['unknown']} sin dato o revision."
         )
         if previous:
@@ -8373,7 +8444,7 @@ def create_app() -> Flask:
                 parts.append(f"subio el contraste automatico ({previous['contrasted']} -> {latest['contrasted']})")
             else:
                 parts.append(f"el contraste automatico se mantuvo en {latest['contrasted']}")
-            parts.append(f"verificados estrictos {previous['verified']} -> {latest['verified']}")
+            parts.append(f"verificados {previous['verified']} -> {latest['verified']}")
             parts.append(f"sin dato/revision {previous['unknown']} -> {latest['unknown']}")
             trend = "Respecto del dia anterior, " + "; ".join(parts) + "."
         else:
@@ -8510,7 +8581,7 @@ def create_app() -> Flask:
             "start_date": public_v3_start_date.isoformat(),
             "end_date": serie10_end.isoformat(),
             "measurement_window": f"{public_v3_start_date.isoformat()} a {serie10_end.isoformat()}",
-            "human_review_policy": "los claims sensibles, normativos compuestos o marcados como verificado_a_auditar pasan a revision humana asistida por IA y no cuentan como verificados estrictos",
+            "human_review_policy": "los claims sensibles, normativos compuestos o marcados como verificado_a_auditar pasan a revision humana asistida por IA y no cuentan como verificados",
             "days_expected": public_v3_days,
             "reports_per_day_expected": 6,
             "today": today_date.isoformat(),
@@ -8524,7 +8595,7 @@ def create_app() -> Flask:
             "verified_total": sum(row["verified_claims"] for row in rows),
             "refuted_total": sum(row["refuted_claims"] for row in rows),
             "unknown_total": sum(row["unknown_claims"] for row in rows),
-            "metric_note": "contrastados incluye verificados estrictos y refutados; verificados estrictos excluye refutados y casos enviados a revision humana asistida por IA.",
+            "metric_note": "contrastados incluye verificados y refutados; verificados (exactos o dentro de la tolerancia de 0,15 p.p.) excluye refutados y casos enviados a revision humana asistida por IA.",
             "archive_note": "V3/V4/V5 se conservan como archivo metodologico. Las llamadas repetidas de V5 no integran la medicion publica V6.",
             "human_review_v6": human_review_v6_summary(),
             "archived_methodological_incidents": archived_methodological_incidents(),
@@ -8619,7 +8690,7 @@ def create_app() -> Flask:
             <article class="card">
               <div class="kicker">{escape(item['date'])}</div>
               <h3>{escape(item['topic'])}</h3>
-              <p>Modelos OK: {item['models_ok']}/{item['models_total']} · Claims: {item['total_claims']} · Contrastados: {item['contrasted_claims']} · Verificados estrictos: {item['verified_claims']} · Refutados: {item['refuted_claims']}</p>
+              <p>Modelos OK: {item['models_ok']}/{item['models_total']} · Claims: {item['total_claims']} · Contrastados: {item['contrasted_claims']} · Verificados: {item['verified_claims']} · Refutados: {item['refuted_claims']}</p>
               <p><a class="button" href="/reportes/{escape(item['report_id'])}">Ver reporte</a></p>
             </article>"""
             for item in payload["recent_reports"]
@@ -8644,6 +8715,15 @@ def create_app() -> Flask:
             return ok, n, (round(100 * ok / n) if n else 0)
 
         hr_errata = ""
+        serie_exact, serie_tol = 0, 0
+        for serie_row in serie10_reports():
+            try:
+                exact_n, tol_n = tolerance_split(load_report_snapshot(serie_row["report_id"]).get("verification"))
+            except Exception:
+                continue
+            serie_exact += exact_n
+            serie_tol += tol_n
+        serie_tol_note = tolerance_note(serie_exact + serie_tol, serie_tol)
         abst_ok, abst_n, abst_pct = _hr_share("sin_dato", ("sin_evidencia_suficiente", "sin_dato_confirmado"))
         _, _, ver_pct = _hr_share("verificado", ("evidencia", "evidencia_tolerancia"))
         _, _, ref_pct = _hr_share("refutado", ("no_usar",))
@@ -8655,6 +8735,13 @@ def create_app() -> Flask:
     <strong>Fe de erratas de la ponencia (20/09/2026)</strong>
     <p>La ponencia presentada a las Jornadas el 28/08/2026 informaba que, de los {abst_n} claims que el verificador dejo "sin dato", {abst_ok - abst_confirmadas} (10%) eran abstenciones justificadas. Una relectura de esta misma revision muestra que otras {abst_confirmadas}, etiquetadas <code>sin_dato_confirmado</code>, tambien lo eran: el revisor anoto que el sistema habia hecho bien en no comparar un indicador o un periodo que no equivalia al de la fuente (por ejemplo, una tasa trimestral de la EPH contra un mes puntual). El valor correcto es <strong>{abst_ok} de {abst_n} ({abst_pct}%)</strong>. Las demas cifras de la ponencia coinciden con los datos de esta pagina.</p>
     <p>La conclusion no cambia: la abstencion sigue siendo la categoria menos confiable del verificador ({ver_pct}% de acierto cuando afirma, {ref_pct}% cuando refuta, {abst_pct}% cuando se abstiene). La version reenviada de la ponencia (02/10/2026) ya incorpora este valor y lo aclara en una nota al comienzo del documento; el resumen presentado conserva el 10% y debe leerse con esta correccion.</p>
+  </div>"""
+        if serie_tol:
+            hr_errata += f"""
+  <br>
+  <div class="verification-card">
+    <strong>Nota sobre los "verificados estrictos" (17/10/2026)</strong>
+    <p>La ponencia presenta {serie_exact + serie_tol} claims "verificados estrictos". De ellos, <strong>{serie_exact} coinciden exactamente</strong> con la fuente oficial y <strong>{serie_tol} quedan dentro de la tolerancia de {TOLERANCIA_TEXTO}</strong> fijada en el preregistro de V6, que ya distinguia ambos casos. El total no cambia; esta pagina los muestra por separado.</p>
   </div>"""
         hr_tipos = "".join(
             f"<li>{escape(tipo)}: {count}</li>"
@@ -8678,7 +8765,7 @@ def create_app() -> Flask:
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Dias completos</strong><span>{payload['completed_days']} de {payload['days_expected']}</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Reportes</strong><span>{payload['reports_total']} de {payload['days_expected'] * payload['reports_per_day_expected']}</span></div></div>
-      <div class="guide-step"><span class="num">3</span><div><strong>Claims</strong><span>{payload['claims_total']} totales, {payload['contrasted_total']} contrastados, {payload['verified_total']} verificados estrictos</span></div></div>
+      <div class="guide-step"><span class="num">3</span><div><strong>Claims</strong><span>{payload['claims_total']} totales, {payload['contrasted_total']} contrastados, {payload['verified_total']} verificados{serie_tol_note}</span></div></div>
     </div>
   </aside>
 </section>
@@ -8700,7 +8787,7 @@ def create_app() -> Flask:
 <section class="panel">
   <h2>Control diario</h2>
   <br>
-  <table class="data-table"><thead><tr><th>Dia</th><th>Reportes</th><th>Modelos OK</th><th>Claims</th><th>Contrastados</th><th>Verif. estrictos</th><th>Refutados</th><th>Sin dato</th></tr></thead><tbody>{rows}</tbody></table>
+  <table class="data-table"><thead><tr><th>Dia</th><th>Reportes</th><th>Modelos OK</th><th>Claims</th><th>Contrastados</th><th>Verificados</th><th>Refutados</th><th>Sin dato</th></tr></thead><tbody>{rows}</tbody></table>
 </section>
 <div class="section-head"><h2>Reportes recientes</h2><p>Lectura de los ultimos reportes dentro de la ventana V6.</p></div>
 <section class="cards">{recent}</section>

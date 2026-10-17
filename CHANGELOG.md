@@ -1,3 +1,43 @@
+## 2026-10-17 — Etapa 1 de la revisión del video y la ponencia: rótulos y transparencia
+
+Ningún reporte, revisión ni veredicto guardado cambia. Todo se resuelve al
+mostrar las páginas; los JSON descargables quedan intactos.
+
+- **Verificados exactos y dentro de la tolerancia.** "Verificados estrictos"
+  pasa a "Verificados" en toda la app y, donde hay claims, se muestra el
+  desglose. En V6: **181 = 173 exactos + 8 dentro de la tolerancia de
+  ±0,15 p.p.** (tolerancia fijada en `PREREGISTRO_V6.md`, que ya distinguía
+  `coincidencia_exacta` de `coincidencia_dentro_tolerancia`). La ponencia
+  entregada presenta los 181 como "verificados estrictos": se agrega una nota
+  visible en `/serie10` en lugar de recalcular nada.
+- **Trazabilidad.** Si el veredicto es aproximado, dice "Dentro de la
+  tolerancia definida (±0,15 p.p.) respecto de ..." con el valor del modelo,
+  en vez de "Coincide". En informalidad nombra el indicador comparado
+  (asalariados sin descuento jubilatorio, que no equivale a toda la
+  informalidad).
+- **Historial.** Las tarjetas que contaban reportes se rotulan como reportes
+  ("Reportes con refutaciones": al menos una afirmación refutada) y se agregan
+  los totales por afirmación. "Pendiente" ahora cuenta claims marcados sin
+  revisión guardada: en V6, 0 pendientes y 42 reportes con revisión completa.
+  Las notas guardadas se marcan "Revisado por persona (asistida por IA)".
+- **Indicadores.** "Verificabilidad" pasa a "Verificado sobre detectado". El
+  reporte ejecutivo explica Escala A–E, Índice público, Calidad (rasgos
+  formales; no mide si los datos son correctos) y Cobertura. Los porcentajes
+  de la trazabilidad llevan leyenda: confianza asignada por la regla, no es
+  una probabilidad estadística.
+- **Modelos.** Cada bloque de claims muestra el modelo exacto, por ejemplo
+  "DeepSeek (deepseek-chat)".
+- **Alertas.** "Correcciones" pasa a "Cambios en respuestas y fuentes"; se
+  habla de corrección solo si se verificó que el error anterior desapareció.
+- Se corrigen textos duplicados ("estricto(s) estricto(s)"). Los resúmenes
+  guardados en reportes viejos con el rótulo anterior se ajustan al mostrarse.
+- Verificado: 255 tests en verde (como `verificador`); `/serie10`,
+  `/historial`, `/alertas` y un reporte V6 renderizados con datos reales.
+  Copia previa: `backups/web.py.before_etapa1_rotulos_*`.
+
+Pendiente: Etapa 2 (validador: subocupación demandante, claims compuestos;
+solo corridas nuevas) y Etapa 3 (tildes en la interfaz).
+
 ## 2026-10-13 — La app web deja de correr como root
 
 Sin ventana activa. Ningún reporte, revisión ni veredicto cambia.
