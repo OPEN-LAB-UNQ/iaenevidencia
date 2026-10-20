@@ -1,3 +1,20 @@
+## 2026-10-19 — Crédito institucional: producto de Open Lab
+
+Mismo criterio que Rizoma ("Producto desarrollado desde Open Lab"), con los dos
+impulsores del proyecto:
+
+- Descripción de la página (`meta description`): "... Producto de Open Lab."
+- Portada: nota "Producto desarrollado desde Open Lab, con Maximiliano Perez y
+  Enrique Alvarez Paz."
+- "Sobre el proyecto": bloque "Origen institucional".
+- "Contacto": la referencia sugerida pasa a "Producto de Open Lab, impulsado
+  por Maximiliano Perez y Enrique Alvarez Paz".
+- Pie nuevo en todas las páginas: "IA en Evidencia · Producto de Open Lab, con
+  Maximiliano Perez y Enrique Alvarez Paz."
+
+Sin cambios de datos. 263 tests en verde. Copia previa:
+`backups/web.py.before_openlab_*`.
+
 ## 2026-10-17 — Etapas 2 y 3 de la revisión: validador y tildes en la interfaz
 
 Ningún reporte guardado se recalcula. Los veredictos de V6 quedan como están:

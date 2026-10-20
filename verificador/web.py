@@ -1235,6 +1235,19 @@ textarea:focus {
     radial-gradient(circle at 82% 18%, rgba(117,170,219,.22), transparent 34%),
     radial-gradient(circle at 15% 88%, rgba(246,180,14,.12), transparent 26%);
 }
+.institutional-note {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.site-footer {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 22px 24px;
+  color: var(--muted);
+  font-size: 12px;
+}
 .hero-note {
   margin-top: 18px;
   display: inline-flex;
@@ -3942,6 +3955,7 @@ def create_app() -> Flask:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="IA en Evidencia compara lo que responden modelos de IA sobre temas públicos de la Argentina, contrasta sus afirmaciones con fuentes oficiales y audita a su propio verificador. Producto de Open Lab.">
   <title>{escape(title)}</title>
   <link rel="icon" href="/favicon.ico" type="image/svg+xml">
   <style>{CSS}</style>
@@ -3957,6 +3971,7 @@ def create_app() -> Flask:
     </div>
   </header>
   <main>{body}</main>
+  <footer class="site-footer">IA en Evidencia · Producto de Open Lab, con Maximiliano Perez y Enrique Alvarez Paz.</footer>
   <div class="processing-overlay" role="status" aria-live="polite" aria-label="Procesando">
     <div class="processing-card">
       <div class="processing-spinner" aria-hidden="true"></div>
@@ -5365,6 +5380,7 @@ def create_app() -> Flask:
       <a class="button" href="{analysis_link('IA en recursos humanos y gestion de personas en el trabajo')}">Probar caso laboral</a>
       <a class="button" href="/ejes">Ver método</a>
     </div>
+    <div class="institutional-note">Producto desarrollado desde <strong>Open Lab</strong>, con <strong>Maximiliano Perez</strong> y <strong>Enrique Alvarez Paz</strong>.</div>
   </div>
   <aside class="guide">
     <h2>Como leerlo</h2>
@@ -7903,6 +7919,11 @@ def create_app() -> Flask:
   </aside>
 </section>
 
+<section class="panel institutional-origin">
+  <div class="kicker">Origen institucional</div>
+  <p>IA en Evidencia es un producto desarrollado desde <strong>Open Lab</strong>, con <strong>Maximiliano Perez</strong> y <strong>Enrique Alvarez Paz</strong>. Su propósito es producir evidencia legible sobre lo que responden los modelos de IA en temas públicos y de trabajo, con fuentes oficiales y control humano asistido por IA.</p>
+</section>
+
 <section class="metrics">
   <article class="status-card"><div class="label">Modelos</div><div class="metric-value">5</div><p class="help">ChatGPT, Claude, Gemini, Llama/Ollama y DeepSeek.</p></article>
   <article class="status-card"><div class="label">Ejes</div><div class="metric-value">3</div><p class="help">Comparación, verificación y condiciones de control.</p></article>
@@ -7975,6 +7996,7 @@ def create_app() -> Flask:
   </div>
   <aside class="guide">
     <h2>Equipo impulsor</h2>
+    <p class="model-meta">Producto desarrollado desde <strong>Open Lab</strong>.</p>
     <p><strong>Maximiliano Perez</strong></p>
     <p class="model-meta">Impulsor del proyecto IA en Evidencia.</p>
     <p><a href="mailto:maximilianoperez1981@gmail.com">maximilianoperez1981@gmail.com</a></p>
@@ -8042,7 +8064,7 @@ def create_app() -> Flask:
 <section class="panel">
   <div class="kicker">Como citar el proyecto</div>
   <h2>Referencia sugerida</h2>
-  <p><strong>IA en Evidencia.</strong> Comparación de modelos generativos, verificación pública y condiciones de evidencia y control de sistemas de IA en Argentina. Proyecto impulsado por Maximiliano Perez y Enrique Alvarez Paz. Proyecto en desarrollo.</p>
+  <p><strong>IA en Evidencia.</strong> Comparación de modelos generativos, verificación pública y condiciones de evidencia y control de sistemas de IA en Argentina. Producto de Open Lab, impulsado por Maximiliano Perez y Enrique Alvarez Paz. Proyecto en desarrollo.</p>
   <br>
   <a class="button primary" href="/analizar">Usar la herramienta</a>
   <a class="button" href="/historial">Ver reportes</a>
