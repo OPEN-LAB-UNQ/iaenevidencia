@@ -128,6 +128,8 @@ INDEC_INFLATION = {
     "2026-06": InflationRecord("2026-06", 1.9, 33.5),
     "2026-07": InflationRecord("2026-07", 2.1, 33.8),
     "2026-08": InflationRecord("2026-08", 1.7, 33.5),
+    "2026-09": InflationRecord("2026-09", 1.9, 33.4),
+    "2026-10": InflationRecord("2026-10", 2.2, 33.1),
 }
 # END INDEC_INFLATION
 

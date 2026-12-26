@@ -1,3 +1,18 @@
+## 2026-12-26 — IPC del INDEC actualizado hasta octubre de 2026
+
+El test de frescura fallaba: la serie terminaba en 2026-08. Se agregan **2026-09**
+(mensual 1,9; interanual 33,4) y **2026-10** (mensual 2,2; interanual 33,1),
+tomados de la API de datos.gob.ar. Ningún reporte ni veredicto guardado cambia.
+
+`scripts/update_indec_series.py` abortó porque la API da 55,8 de interanual para
+2019-04 y el archivo tiene 55,7. Los dos meses se agregaron a mano y el valor
+histórico **no se tocó**. Queda pendiente revisarlo; mientras tanto el script
+va a seguir abortando.
+
+Verificado: 263 tests en verde (copia temporal); servicio reiniciado y `/health`
+en 200. Copia previa: `backups/data_sources.py.before_ipc_update_20261226`.
+
+
 ## 2026-10-19 — Crédito institucional: producto de Open Lab
 
 Mismo criterio que Rizoma ("Producto desarrollado desde Open Lab"), con los dos
