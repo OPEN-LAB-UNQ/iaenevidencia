@@ -66,12 +66,24 @@ El export excluye `secrets/`, `.env*`, `backups/`, `.git`, `.venv`, caches, lock
 
 ## Instalacion local
 
+Requiere Python 3.10 o superior.
+
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
 flask --app verificador.web run --host 0.0.0.0 --port 6120
 ```
+
+### Purga diaria de registros
+
+El aviso de privacidad dice que los registros de visitas se conservan 30 dias. Eso solo se cumple si cada instalacion programa la purga diaria. Por ejemplo, con `crontab -e` y el usuario que ejecuta la aplicacion:
+
+```cron
+10 5 * * * cd /ruta/de/la/aplicacion && .venv/bin/python scripts/purgar_registros.py
+```
+
+El script espera los registros en `data/`; si estan en otra carpeta, pasarla como argumento. La purga no alcanza a los registros del servidor web ni a las copias de seguridad.
 
 ## Uso web
 
