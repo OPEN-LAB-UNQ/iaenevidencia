@@ -1686,6 +1686,15 @@ body.processing button[type="submit"] {
 """
 
 
+def contact_link(variable: str, label: str = "", css: str = "") -> str:
+    """Correo de contacto configurable; sin configurar queda el campo a completar."""
+    email = (os.getenv(variable) or "").strip()
+    if not email:
+        return "[CORREO DE CONTACTO]"
+    attr = f' class="{css}"' if css else ""
+    return f'<a{attr} href="mailto:{escape(email)}">{escape(label or email)}</a>'
+
+
 def create_app() -> Flask:
     logging.basicConfig(
         level=logging.INFO,
@@ -3971,7 +3980,7 @@ def create_app() -> Flask:
     </div>
   </header>
   <main>{body}</main>
-  <footer class="site-footer">IA en Evidencia · Producto de Open Lab, con Maximiliano Perez y Enrique Alvarez Paz.</footer>
+  <footer class="site-footer">IA en Evidencia · Producto de Open Lab, con Maximiliano Perez y Enrique Alvarez Paz.<br>Este sitio es de acceso restringido y no permite crear usuarios. Este servicio se ofrece hoy en América Latina. Todavía no se ofrece en la Unión Europea, el resto de Europa ni Estados Unidos.</footer>
   <div class="processing-overlay" role="status" aria-live="polite" aria-label="Procesando">
     <div class="processing-card">
       <div class="processing-spinner" aria-hidden="true"></div>
@@ -5412,7 +5421,7 @@ def create_app() -> Flask:
     <article class="object-card">
       <div class="kicker">Capa 1</div>
       <h3>Comparar modelos</h3>
-      <p>La misma consigna se envia a cuatro IA. El reporte muestra diferencias, omisiones, contradicciones, tono de certeza y nivel de contextualizacion argentina.</p>
+      <p>La misma consigna se envia a cinco IA. El reporte muestra diferencias, omisiones, contradicciones, tono de certeza y nivel de contextualizacion argentina.</p>
       <a class="button" href="/ejes/modelos">Ver capa 1</a>
     </article>
     <article class="object-card">
@@ -7766,7 +7775,7 @@ def create_app() -> Flask:
             "claim_text": request.form.get("claim_text", "").strip()[:1000],
             "veredicto_humano": veredicto,
             "comentario": request.form.get("comentario", "").strip()[:280],
-            "reviewer": "Maximiliano",
+            "reviewer": os.getenv("IAEV_REVIEWER_NAME") or "[FIRMA DE REVISIÓN]",
         }
         append_human_review(item)
         key = request.form.get("revision_key", "").strip()
@@ -7990,7 +7999,7 @@ def create_app() -> Flask:
     <p class="lead">IA en Evidencia es un proyecto en desarrollo orientado a producir evidencia legible sobre respuestas de modelos de IA, fuentes públicas, decisiones institucionales y trabajo.</p>
     <div class="product-statement"><strong>El valor del sistema esta en documentar condiciones de prueba, mostrar limites y separar verificación de interpretación.</strong></div>
     <div class="hero-actions">
-      <a class="button primary" href="mailto:maximilianoperez1981@gmail.com">Enviar consulta</a>
+      {contact_link("IAEV_CONTACT_EMAIL", "Enviar consulta", "button primary")}
       <a class="button" href="/sobre">Sobre el proyecto</a>
     </div>
   </div>
@@ -7999,10 +8008,10 @@ def create_app() -> Flask:
     <p class="model-meta">Producto desarrollado desde <strong>Open Lab</strong>.</p>
     <p><strong>Maximiliano Perez</strong></p>
     <p class="model-meta">Impulsor del proyecto IA en Evidencia.</p>
-    <p><a href="mailto:maximilianoperez1981@gmail.com">maximilianoperez1981@gmail.com</a></p>
+    <p>{contact_link("IAEV_CONTACT_EMAIL")}</p>
     <p><strong>Enrique Alvarez Paz</strong></p>
     <p class="model-meta">Coimpulsor del proyecto IA en Evidencia.</p>
-    <p><a href="mailto:enriquealvarezsantiago@gmail.com">enriquealvarezsantiago@gmail.com</a></p>
+    <p>{contact_link("IAEV_CONTACT_EMAIL_2")}</p>
     <div class="guide-list">
       <div class="guide-step"><span class="num">1</span><div><strong>Consultas</strong><span>Uso del sistema, reportes y presentaciones.</span></div></div>
       <div class="guide-step"><span class="num">2</span><div><strong>Mejoras</strong><span>Fuentes nuevas, casos de prueba y alertas.</span></div></div>

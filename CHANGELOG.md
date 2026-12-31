@@ -1,3 +1,8 @@
+## 2026-12-31 — Textos legales y contacto configurable
+
+El pie de todas las páginas y el README dicen dónde se ofrece el servicio. Los correos de contacto y la firma de las revisiones pasan a configurarse en `.env`. "cuatro IA" pasa a "cinco IA". Los créditos de autoría no cambian.
+
+
 ## 2026-12-26 — IPC del INDEC actualizado hasta octubre de 2026
 
 El test de frescura fallaba: la serie terminaba en 2026-08. Se agregan **2026-09**
