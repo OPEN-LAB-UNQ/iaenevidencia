@@ -21,6 +21,7 @@ from .audit import AuditLogger
 from .briefing import build_policy_brief, normalize_text
 from .config import load_settings
 from .db import Store
+from .privacidad import ai_notice, automated_ids_from, downloads_from, ip_code, load_summary, parse_lines, privacy_body, truncate_ip
 from .extractor import ClaimExtractor, bloque_verificable
 from .llm.registry import build_llm_provider
 from .pdf_report import build_analysis_pdf, build_executive_pdf
@@ -1866,14 +1867,17 @@ def create_app() -> Flask:
                 clean[key] = _clip(source.get(key))
         return clean
 
+    def _client_ip() -> str:
+        return request.headers.get("X-Forwarded-For", request.remote_addr or "").split(",")[0].strip()
+
     def _request_context() -> dict:
         return {
             "path": request.path,
             "method": request.method,
             "session_id": getattr(g, "session_id", request.cookies.get("iaev_session", "")),
-            "remote_addr": request.headers.get("X-Forwarded-For", request.remote_addr or "").split(",")[0].strip(),
-            "user_agent": _clip(request.headers.get("User-Agent", ""), 600),
-            "referrer": _clip(request.headers.get("Referer", ""), 800),
+            "remote_addr": truncate_ip(_client_ip()),
+            "ip_code": ip_code(_client_ip(), app.secret_key),
+            "client": "automatico" if is_crawler_request() else "persona",
         }
 
     def audit_event(event: str, payload: dict | None = None) -> None:
@@ -1970,7 +1974,7 @@ def create_app() -> Flask:
         response.set_cookie(
             "iaev_session",
             getattr(g, "session_id", ""),
-            max_age=60 * 60 * 24 * 365,
+            max_age=60 * 60 * 24 * 30,
             httponly=False,
             samesite="Lax",
         )
@@ -3760,54 +3764,20 @@ def create_app() -> Flask:
   </div>
 </section>"""
 
-    def report_download_counts() -> dict[str, dict[str, int]]:
+    def _super_records() -> list[dict]:
         path = settings.audit_log.parent / "superbitacora.jsonl"
-        counts: dict[str, dict[str, int]] = {}
-        if not path.exists():
-            return counts
         try:
-            lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+            return list(parse_lines(path.read_text(encoding="utf-8", errors="ignore").splitlines()))
         except OSError:
-            return counts
-        for line in lines[-3000:]:
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if record.get("event") != "report.downloaded":
-                continue
-            payload = record.get("payload") or {}
-            report_id = payload.get("report_id")
-            fmt = payload.get("format")
-            if not report_id:
-                continue
-            bucket = counts.setdefault(report_id, {"total": 0, "pdf": 0, "json": 0})
-            bucket["total"] += 1
-            if fmt in {"pdf", "json"}:
-                bucket[fmt] += 1
-        return counts
+            return []
+
+    def report_download_counts() -> dict[str, dict[str, int]]:
+        saved = load_summary(settings.audit_log.parent)["descargas"]
+        return downloads_from(_super_records(), {key: dict(value) for key, value in saved.items()})
 
     def automated_report_ids() -> set[str]:
-        path = settings.audit_log.parent / "superbitacora.jsonl"
-        ids: set[str] = set()
-        if not path.exists():
-            return ids
-        try:
-            lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
-        except OSError:
-            return ids
-        for line in lines[-5000:]:
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if record.get("event") != "analysis.completed":
-                continue
-            payload = record.get("payload") or {}
-            report_id = payload.get("report_id")
-            if report_id and looks_like_crawler_ua(payload.get("user_agent", "")):
-                ids.add(str(report_id))
-        return ids
+        saved = set(load_summary(settings.audit_log.parent)["automatizados"])
+        return saved | automated_ids_from(_super_records(), looks_like_crawler_ua)
 
     def recent_analysis_count(minutes: int = 30) -> int:
         path = settings.audit_log.parent / "superbitacora.jsonl"
@@ -3815,7 +3785,7 @@ def create_app() -> Flask:
             return 0
         cutoff = datetime.now(timezone.utc) - timedelta(minutes=minutes)
         current_session = getattr(g, "session_id", request.cookies.get("iaev_session", ""))
-        current_ip = request.headers.get("X-Forwarded-For", request.remote_addr or "").split(",")[0].strip()
+        current_code = ip_code(_client_ip(), app.secret_key)
         count = 0
         try:
             lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
@@ -3835,7 +3805,7 @@ def create_app() -> Flask:
                 continue
             if ts < cutoff:
                 continue
-            if payload.get("session_id") == current_session or payload.get("remote_addr") == current_ip:
+            if payload.get("session_id") == current_session or payload.get("ip_code") == current_code:
                 count += 1
         return count
 
@@ -3980,7 +3950,7 @@ def create_app() -> Flask:
     </div>
   </header>
   <main>{body}</main>
-  <footer class="site-footer">IA en Evidencia · Producto de Open Lab, con Maximiliano Perez y Enrique Alvarez Paz.<br>Este sitio es de acceso restringido y no permite crear usuarios. Este servicio se ofrece hoy en América Latina. Todavía no se ofrece en la Unión Europea, el resto de Europa ni Estados Unidos.</footer>
+  <footer class="site-footer">IA en Evidencia · Producto de Open Lab, con Maximiliano Perez y Enrique Alvarez Paz.<br>Este sitio es de acceso restringido y no permite crear usuarios. Este servicio se ofrece hoy en América Latina. Todavía no se ofrece en la Unión Europea, el resto de Europa ni Estados Unidos.<br><a href="/privacidad">Aviso de privacidad</a></footer>
   <div class="processing-overlay" role="status" aria-live="polite" aria-label="Procesando">
     <div class="processing-card">
       <div class="processing-spinner" aria-hidden="true"></div>
@@ -6126,6 +6096,7 @@ def create_app() -> Flask:
       <button class="button primary" type="submit">Analizar con tres capas</button>
       <a class="button" href="/analizar">Limpiar</a>
     </div>
+    {ai_notice()}
   </form>
 </section>
 {prefill_notice}
@@ -7842,6 +7813,10 @@ def create_app() -> Flask:
             as_attachment=True,
             download_name=filename,
         )
+
+    @app.get("/privacidad")
+    def privacidad():
+        return layout("Aviso de privacidad - IA en Evidencia", "/privacidad", privacy_body())
 
     @app.get("/como-usar")
     def como_usar():

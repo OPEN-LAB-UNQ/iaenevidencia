@@ -1,3 +1,7 @@
+## 2026-12-31 — Registros mínimos, avisos de IA y de privacidad
+
+Los registros guardan la IP recortada y un código diario, sin navegador ni página de origen. Se borran a los 30 días (`scripts/purgar_registros.py`); antes se guardan en `data/registros_resumen.json` los reportes automáticos y los totales de descargas. Cookie de sesión: 30 días. Página `/privacidad` y aviso de IA bajo el formulario. Los reportes, las afirmaciones y las series no cambian.
+
 ## 2026-12-31 — Textos legales y contacto configurable
 
 El pie de todas las páginas y el README dicen dónde se ofrece el servicio. Los correos de contacto y la firma de las revisiones pasan a configurarse en `.env`. "cuatro IA" pasa a "cinco IA". Los créditos de autoría no cambian.
