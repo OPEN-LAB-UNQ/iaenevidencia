@@ -161,3 +161,7 @@ Quien descarga, instala o usa este programa por su cuenta, sea una persona o una
 ## Contacto y firma de revisiones
 
 Cada instalación define `IAEV_CONTACT_EMAIL`, `IAEV_CONTACT_EMAIL_2` e `IAEV_REVIEWER_NAME` en su `.env`.
+
+## Licencia
+
+Código publicado con licencia [MIT](LICENSE). Esta licencia vale también para las versiones anteriores de este repositorio, publicadas antes de que se incorporara el archivo `LICENSE`.
